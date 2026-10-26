@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..config import Config
+from ..models import StructuredPaper
 from ..parsing.pdf import parse_file
+from ..parsing.registry import document_parser_identity, parse_for_paper
 from .manager import parse_frontmatter
 
 
@@ -390,6 +392,12 @@ def _validated_document(config: Config, record: Dict[str, Any]) -> Any:
                 digest.update(chunk)
         if digest.hexdigest() != sid:
             return None
+        extraction = config.root / "data" / "extractions" / (sid + ".json")
+        if extraction.is_file():
+            payload = _read_json(extraction)
+            if str(payload.get("source_hash") or "") != sid:
+                return None
+            return parse_for_paper(path, StructuredPaper.from_dict(payload))
         return parse_file(path)
     except (OSError, ValueError, RuntimeError):
         return None
@@ -440,6 +448,7 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
             document = _validated_document(config, record)
             if document is None:
                 continue
+            parser_identity = document_parser_identity(document)
             paper = connection.execute("SELECT title FROM papers WHERE id=?", (sid,)).fetchone()
             title = str(paper["title"]) if paper else ""
             pages = {int(value.number): value.text for value in document.pages}
@@ -456,12 +465,16 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
                             or reviewed.get("statement") != claim.get("statement")):
                         continue
                 span = claim.get("evidence") or {}
+                if any(span.get(key) and span[key] != parser_identity.get(key)
+                       for key in ("parser_id", "parser_version")):
+                    continue
                 try:
                     number, start, end = int(span.get("page_number")), int(span.get("char_start")), int(span.get("char_end"))
                     quote = str(span.get("quote") or span.get("evidence_text") or "")
                     if quote and 0 <= start < end <= len(pages.get(number, "")) and pages[number][start:end] == quote:
                         result.append(_evidence_row(record, title, number, start, end, quote, "supported",
-                                                    claim_id=claim.get("claim_id"), statement=claim.get("statement") or ""))
+                                                    claim_id=claim.get("claim_id"), statement=claim.get("statement") or "",
+                                                    **parser_identity))
                         break
                 except (TypeError, ValueError):
                     continue
@@ -477,7 +490,8 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
                     start, end = max(0, match.start() - 140), min(len(text), match.end() + 220)
                     # Exact slice: boundaries are never supplied by a model.
                     result.append(_evidence_row(record, title, number, start, end, text[start:end], "raw_excerpt",
-                                                match_term=term, note="仅用于比较名称与原文上下文，不是已审核事实。"))
+                                                match_term=term, note="仅用于比较名称与原文上下文，不是已审核事实。",
+                                                **parser_identity))
                     found = True
                     break
                 if found:

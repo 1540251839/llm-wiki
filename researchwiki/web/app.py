@@ -25,8 +25,9 @@ from ..graph.research import project_research_graph
 from ..index.database import Database, IngestJobConflict
 from ..index.source_text import chunk_settings
 from ..llm.client import LLMClient
+from ..models import StructuredPaper
 from ..parsing.pdf import parse_file
-from ..parsing.registry import available_parsers
+from ..parsing.registry import available_parsers, parse_for_paper
 from ..retrieval.search import fusion_settings
 from ..secrets import read_deepseek_key, save_deepseek_key, delete_deepseek_key
 from ..wiki.manager import parse_frontmatter
@@ -777,8 +778,20 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         path = Path(response.path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != paper_id:
             raise HTTPException(status_code=409, detail="Source hash changed; original evidence cannot be verified")
+        cache = config.root / "data" / "extractions" / (paper_id + ".json")
         try:
-            document = parse_file(path, backend=parser_id) if parser_id else parse_file(path)
+            if not parser_id and cache.is_file():
+                # Bibliography and older Wiki links predate parser query args.
+                # Their offsets belong to the extraction, not the UI default.
+                try:
+                    payload = json.loads(cache.read_text(encoding="utf-8"))
+                    if not isinstance(payload, dict) or payload.get("source_hash") != paper_id:
+                        raise ValueError("Extraction source identity changed")
+                    document = parse_for_paper(path, StructuredPaper.from_dict(payload))
+                except (OSError, ValueError, TypeError, RuntimeError) as exc:
+                    raise HTTPException(status_code=409, detail="Stored evidence parser cannot be verified; re-extract the source") from exc
+            else:
+                document = parse_file(path, backend=parser_id) if parser_id else parse_file(path)
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if parser_version and document.parser_version != parser_version:

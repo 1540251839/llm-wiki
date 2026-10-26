@@ -256,6 +256,58 @@ def test_evidence_revalidates_hash_and_exact_slice_without_promoting_keyword(lib
     assert entity_evidence(config, entity_inventory(config)[0]) == []
 
 
+def test_entity_evidence_preserves_historical_parser_and_rejects_stale_identity(library, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from researchwiki.models import Page, ParsedDocument
+    from researchwiki.parsing import ParserAdapter, register_parser
+    from researchwiki.parsing import registry
+    from researchwiki.web.app import _public_evidence
+
+    monkeypatch.setattr(registry, "_PARSERS", {})
+    config, _, _, add, source, save = library
+    quote = "GCG uses the coordinate gradient to optimize the attack."
+    sid, _ = source("LAYOUT HEADER\n" + quote)
+
+    def custom_layout(path):
+        text = path.read_text().replace("LAYOUT HEADER\n", "")
+        return ParsedDocument(text, [Page(1, text)])
+
+    identity = {"parser_id": "entity-layout", "parser_version": "text-paragraphs-1"}
+    register_parser(ParserAdapter(identity["parser_id"], identity["parser_version"], (".txt",), custom_layout))
+    cache = config.root / "data" / "extractions" / (sid + ".json")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"title": "A Grounded Study", "source_hash": sid, "extraction_meta": identity}
+    cache.write_text(json.dumps(payload))
+    claim = supported_claim(sid, quote)
+    claim["evidence"].update(identity)
+    _, _, _, page = add("GCG", source_ids=[sid], claims=[claim])
+
+    # The current auto backend has different offsets; evidence must use the
+    # historical adapter, even when it shares the builtin text version.
+    evidence = entity_evidence(config, entity_inventory(config)[0])
+    assert {item["kind"] for item in evidence} == {"supported", "raw_excerpt"}
+    assert all(item["parser_id"] == identity["parser_id"] and
+               item["parser_version"] == identity["parser_version"] and
+               quote[item["char_start"]:item["char_end"]] == item["text"] for item in evidence)
+    for item in evidence:
+        query = parse_qs(urlsplit(_public_evidence(config, item)["evidence_url"]).query)
+        assert query["parser_id"] == [identity["parser_id"]]
+        assert query["parser_version"] == [identity["parser_version"]]
+
+    page["claims"][0]["evidence"]["parser_id"] = "text"
+    save()
+    assert [item["kind"] for item in entity_evidence(config, entity_inventory(config)[0])] == ["raw_excerpt"]
+    page["claims"][0]["evidence"].update(identity)
+    save()
+    assert any(item["kind"] == "supported" for item in entity_evidence(config, entity_inventory(config)[0]))
+    register_parser(ParserAdapter(identity["parser_id"], "layout-v2", (".txt",), custom_layout), replace=True)
+    assert entity_evidence(config, entity_inventory(config)[0]) == []
+    register_parser(ParserAdapter(identity["parser_id"], identity["parser_version"], (".txt",), custom_layout), replace=True)
+    payload["source_hash"] = "0" * 64
+    cache.write_text(json.dumps(payload))
+    assert entity_evidence(config, entity_inventory(config)[0]) == []
+
+
 def test_invalid_supported_quote_can_only_return_unreviewed_excerpt(library):
     config, _, _, add, source, _ = library
     text = "GCG is a named method in this source."

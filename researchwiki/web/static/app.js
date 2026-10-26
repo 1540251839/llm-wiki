@@ -493,8 +493,9 @@ function entityEvidenceMarkup(evidence) {
     const supported = item.kind === "supported";
     const page = Number(item.page || item.page_number), start = Number(item.char_start), end = Number(item.char_end);
     const source = item.source_id ? encodeURIComponent(item.source_id) : "";
+    const parserQuery = `${item.parser_id ? `&parser_id=${encodeURIComponent(item.parser_id)}` : ""}${item.parser_version ? `&parser_version=${encodeURIComponent(item.parser_version)}` : ""}`;
     const fileURL = source && verified ? `/api/documents/${source}/file?inline=true${Number.isFinite(page) && page > 0 ? `#page=${page}` : ""}` : "";
-    const exactURL = fileURL && Number.isFinite(page) && page > 0 && Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end > start ? `/api/documents/${source}/evidence?page=${page}&start=${start}&end=${end}` : "";
+    const exactURL = fileURL && Number.isFinite(page) && page > 0 && Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end > start ? `/api/documents/${source}/evidence?page=${page}&start=${start}&end=${end}${parserQuery}` : "";
     return `<article class="entity-evidence"><div class="entity-evidence-head"><span class="badge ${supported && verified ? "ok" : "warning"}">${supported ? "已支持论断" : "原文摘录 · 不等于已支持"}</span>${!verified ? '<span class="badge error">来源哈希未核验</span>' : ""}</div><strong>${escapeHTML(item.source_title || item.source_id || "原始资料")}</strong><small>${Number.isFinite(page) && page > 0 ? `第 ${page} 页` : "未提供页码"}${Number.isFinite(start) && Number.isFinite(end) && end > start ? ` · 字符 ${start}–${end}` : ""}</small><blockquote>${escapeHTML(item.text || item.excerpt || "未提供证据文本")}</blockquote><div class="evidence-actions">${fileURL ? `<a href="${fileURL}" target="_blank" rel="noopener">查看原文 ↗</a>` : ""}${exactURL ? `<a href="${exactURL}" target="_blank" rel="noopener">定位精确片段 ↗</a>` : ""}</div></article>`;
   }).join("");
 }

@@ -150,6 +150,15 @@ def test_build_switches_raw_index_parser_but_keeps_wiki_evidence_identity(tmp_pa
         assert {row["parser_version"] for row in rows} == {"layout-v1"}
     finally:
         database.close()
+    client = TestClient(create_app(tmp_path))
+    # Older bibliography links omit identity; the extraction selects its
+    # historical layout even though the rebuilt raw index now uses auto/text.
+    link = f"/api/documents/{source_id}/evidence?page=1&start=0&end=14"
+    assert client.get(link).json()["text"] == "Research Study"
+    assert client.get(link).json()["parser_id"] == "research-layout"
+    assert client.get(link + "&parser_id=text").json()["text"].startswith("HEADER")
+    register_parser(ParserAdapter("research-layout", "layout-v2", (".txt",), custom_layout), replace=True)
+    assert client.get(link).status_code == 409
 
 
 def test_ranking_card_escapes_untrusted_signal_and_does_not_claim_truth():

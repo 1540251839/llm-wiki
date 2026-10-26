@@ -118,6 +118,8 @@ assert(raw.includes('/api/documents/paper-two/evidence?page=3&start=15&end=55'))
 assert(raw.includes('#page=3'));
 const supported = sandbox.entityEvidenceMarkup(detail.left_evidence);
 assert(supported.includes('已支持论断'));
+const custom = sandbox.entityEvidenceMarkup([{...detail.left_evidence[0],parser_id:'layout-engine',parser_version:'v1 & verified'}]);
+assert(custom.includes('&parser_id=layout-engine&parser_version=v1%20%26%20verified'));
 const invalid = sandbox.entityEvidenceMarkup([{...detail.left_evidence[0],source_hash_verified:false}]);
 assert(invalid.includes('来源哈希未核验'));
 assert(!invalid.includes('href='));
