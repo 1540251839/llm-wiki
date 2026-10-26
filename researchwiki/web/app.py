@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import threading
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,10 +23,14 @@ from ..config import Config, load_config
 from ..graph import extract_graph
 from ..graph.research import project_research_graph
 from ..index.database import Database, IngestJobConflict
+from ..index.source_text import chunk_settings
 from ..llm.client import LLMClient
 from ..parsing.pdf import parse_file
+from ..parsing.registry import available_parsers
+from ..retrieval.search import fusion_settings
 from ..secrets import read_deepseek_key, save_deepseek_key, delete_deepseek_key
 from ..wiki.manager import parse_frontmatter
+from ..wiki.governance import EntityGovernanceService, GovernanceConflict
 from ..verification import ClaimsService
 
 
@@ -55,6 +59,42 @@ class ClaimReviewRequest(BaseModel):
 
 class DeepSeekCredentialRequest(BaseModel):
     api_key: SecretStr = Field(min_length=8, max_length=512)
+
+
+class EntityPreviewRequest(BaseModel):
+    left_id: str = Field(min_length=1, max_length=100)
+    right_id: str = Field(min_length=1, max_length=100)
+    target_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=0)
+    fingerprint: str = Field(min_length=1, max_length=128)
+    reason: str = Field(default="", max_length=2000)
+
+
+class EntityAliasRequest(BaseModel):
+    canonical_id: str = Field(min_length=1, max_length=100)
+    alias: str = Field(min_length=1, max_length=300)
+    revision: int = Field(ge=0)
+    reason: str = Field(default="", max_length=2000)
+
+
+class EntityCommitRequest(BaseModel):
+    preview_token: str = Field(min_length=1, max_length=200)
+    confirm: bool = False
+    reason: str = Field(default="", max_length=2000)
+
+
+class EntityRejectRequest(BaseModel):
+    pair_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=0)
+    fingerprint: str = Field(min_length=1, max_length=128)
+    reason: str = Field(default="", max_length=2000)
+
+
+class EntityUndoRequest(BaseModel):
+    operation_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=0)
+    confirm: bool = False
+    reason: str = Field(default="", max_length=2000)
 
 
 def _check_local_settings_write(request: Request) -> None:
@@ -152,6 +192,20 @@ def _document(
                 result["extraction"] = None
         else:
             result["extraction"] = None
+        extraction = result.get("extraction") or {}
+        if isinstance(extraction, dict) and extraction.get("source_hash") == result["id"]:
+            metadata = extraction.get("extraction_meta")
+            result["bibliographic"] = metadata.get("bibliographic") or {} if isinstance(metadata, dict) else {}
+        if not result.get("bibliographic") and re.fullmatch(r"[a-f0-9]{64}", result["id"]):
+            sidecar = config.root / "data" / "bibliography" / (result["id"] + ".json")
+            try:
+                value = json.loads(sidecar.read_text(encoding="utf-8"))
+                if (isinstance(value, dict) and value.get("source_id") == result["id"]
+                        and value.get("source_hash") == result["id"]
+                        and all(value.get(name) == result.get(name) for name in ("title", "authors", "year"))):
+                    result["bibliographic"] = value.get("provenance") or {}
+            except (OSError, ValueError, TypeError):
+                pass
     return result
 
 
@@ -223,6 +277,9 @@ def _public_evidence(config: Config, evidence: Dict[str, Any]) -> Dict[str, Any]
         page = max(1, int(value.get("page_number") or 1))
         value["file_url"] = f"/api/documents/{source_id}/file?inline=true#page={page}"
         value["evidence_url"] = f"/api/documents/{source_id}/evidence?page={page}&start={int(value.get('char_start') or 0)}&end={int(value.get('char_end') or 0)}"
+        parser = {key: value[key] for key in ("parser_id", "parser_version") if value.get(key)}
+        if parser:
+            value["evidence_url"] += "&" + urlencode(parser)
     return value
 
 
@@ -261,6 +318,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app = FastAPI(title="ResearchWiki", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.ingest_executor = ingest_executor
+    entity_governance = EntityGovernanceService(config)
+    app.state.entity_governance = entity_governance
     identity_db = Database(config.db_path)
     try:
         library_id = identity_db.library_id
@@ -284,7 +343,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             "retrieval": {
                 "type": "hybrid",
                 "lexical": "sqlite-fts5",
-                "vector_enabled": bool(config.vector_config.get("enabled", False)),
+                "vector_enabled": config.vector_config.get("enabled") is True,
                 "graph_expansion": bool(config.retrieval.get("graph_expansion", True)),
                 "max_context_chars": int(config.retrieval.get("max_context_chars", 48000)),
             },
@@ -711,21 +770,26 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
 
     @app.get("/api/documents/{paper_id}/evidence")
     def get_document_evidence(paper_id: str, page: int = Query(default=1, ge=1),
-                             start: int = Query(default=0, ge=0), end: int = Query(default=0, ge=0)) -> Dict[str, Any]:
+                             start: int = Query(default=0, ge=0), end: int = Query(default=0, ge=0),
+                             parser_id: str = Query(default="", max_length=80),
+                             parser_version: str = Query(default="", max_length=160)) -> Dict[str, Any]:
         response = download_document(paper_id, inline=True)
         path = Path(response.path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != paper_id:
             raise HTTPException(status_code=409, detail="Source hash changed; original evidence cannot be verified")
         try:
-            document = parse_file(path)
+            document = parse_file(path, backend=parser_id) if parser_id else parse_file(path)
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if parser_version and document.parser_version != parser_version:
+            raise HTTPException(status_code=409, detail="Parser version changed; rebuild the source index before citing this span")
         target = next((value for value in document.pages if value.number == page), None)
         if target is None or start > len(target.text) or (end and (end < start or end > len(target.text))):
             raise HTTPException(status_code=422, detail="Evidence locator is outside the parsed source")
         stop = min(end or start + 4000, len(target.text), start + 10000)
         return {"source_id": paper_id, "page_number": page, "char_start": start, "char_end": stop,
                 "text": target.text[start:stop], "source_hash_verified": True,
+                "parser_id": document.parser_id, "parser_version": document.parser_version,
                 "pagination": "physical" if path.suffix.lower() == ".pdf" else "logical",
                 "file_url": f"/api/documents/{paper_id}/file?inline=true#page={page}"}
 
@@ -783,13 +847,64 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    def governance_call(operation, mutation: bool = False):
+        acquired = False
+        try:
+            if mutation:
+                acquired = _INGEST_LOCK.acquire(blocking=False)
+                if not acquired:
+                    raise GovernanceConflict("正在导入、编译或审核，请稍后重试。")
+            return operation()
+        except GovernanceConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (ValueError, OSError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            if acquired:
+                _INGEST_LOCK.release()
+
+    @app.get("/api/entities/governance")
+    def get_entity_governance(type: str = Query(default="", pattern="^(|method|dataset|topic)$"),
+                              q: str = Query(default="", max_length=200),
+                              limit: int = Query(default=100, ge=1, le=500)) -> Dict[str, Any]:
+        return governance_call(lambda: entity_governance.list(type, q, limit))
+
+    @app.get("/api/entities/candidates/{pair_id}")
+    def get_entity_candidate(pair_id: str) -> Dict[str, Any]:
+        return governance_call(lambda: entity_governance.detail(pair_id))
+
+    @app.post("/api/entities/preview")
+    def preview_entity_merge(request: EntityPreviewRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.preview(**request.model_dump()))
+
+    @app.post("/api/entities/aliases/preview")
+    def preview_entity_alias(request: EntityAliasRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.preview_alias(**request.model_dump()))
+
+    @app.post("/api/entities/merge")
+    def confirm_entity_merge(request: EntityCommitRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.commit(**request.model_dump()), True)
+
+    @app.post("/api/entities/reject")
+    def reject_entity_merge(request: EntityRejectRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.reject(**request.model_dump()), True)
+
+    @app.post("/api/entities/undo")
+    def undo_entity_change(request: EntityUndoRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.undo(**request.model_dump()), True)
+
     @app.get("/api/wiki/pages")
     def list_wiki_pages(
         q: str = Query(default="", max_length=200),
         type: str = Query(default="", max_length=32),
         limit: int = Query(default=100, ge=1, le=500),
     ) -> Dict[str, Any]:
-        # Stable page identity remains its original name; Chinese aliases are display-only.
+        # Stable entity identity is canonical; declared aliases remain searchable.
         manifest = CompilationService(config).manifest()
         labels = {
             str(item.get("path") or ""): str(item.get("display_title") or item.get("title") or "")
@@ -804,9 +919,10 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         db = Database(config.db_path)
         try:
             if q.strip() and re.search(r"[\u3400-\u9fff]", q):
-                # The SQL title index uses original names; include Chinese display aliases.
+                # Retain display-title matches and declared Chinese synonyms.
+                alias_matches = {row["id"] for row in db.list_wiki_pages(query=q, page_type=type, limit=100000)}
                 all_pages = [localized(row) for row in db.list_wiki_pages(page_type=type, limit=100000)]
-                found = [item for item in all_pages if q.casefold() in
+                found = [item for item in all_pages if item["id"] in alias_matches or q.casefold() in
                          (item["title"] + " " + item["display_title"]).casefold()]
                 total = len(found)
                 pages = found[:limit]
@@ -821,6 +937,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     def get_wiki_page(page_id: int) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
+            original_page_id = page_id
+            page_id = entity_governance.redirect_page_id(page_id, db)
             page = db.get_wiki_page(page_id)
             related = db.related_pages(page_id) if page else []
             backlinks = [dict(row) for row in db.conn.execute(
@@ -831,6 +949,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             db.close()
         if not page:
             raise HTTPException(status_code=404, detail="Wiki page not found")
+        if original_page_id != page_id:
+            page["redirected_from"] = original_page_id
         page["path"] = _relative_name(config.root, str(page.get("path") or ""))
         metadata = parse_frontmatter(str(page.get("content") or ""))
         page["display_title"] = str(metadata.get("display_title") or page["title"])
@@ -868,8 +988,9 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     ) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
+            center = entity_governance.redirect_graph_center(center, db)
             return project_research_graph(db, config.root, center=center or None,
-                                          depth=depth, limit=limit)
+                                          depth=depth, limit=limit, wiki_root=config.wiki_root)
         finally:
             db.close()
 
@@ -959,8 +1080,9 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "locator": row["locator"], "char_start": row["char_start"],
                 "char_end": row["char_end"], "excerpt": row["excerpt"],
                 "source_hash_verified": row["source_hash_verified"], "parser_version": row["parser_version"],
+                "parser_id": row.get("parser_id", ""), "section": row.get("section", ""),
                 "evidence_key": row["evidence_key"], "evidence_type": "original_text",
-                "evidence_url": f"/api/documents/{row['source_id']}/evidence?page={page}&start={row['char_start']}&end={row['char_end']}",
+                "evidence_url": _public_evidence(config, row)["evidence_url"],
                 "file_url": f"/api/documents/{row['source_id']}/file?inline=true#page={page}",
             })
         return {"items": items, "total": len(items), "source_kind": "original_text"}
@@ -995,6 +1117,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     @app.get("/api/settings")
     def settings() -> Dict[str, Any]:
         llm = LLMClient(config.llm)
+        chunking = config.retrieval.get("chunking") or {}
+        rerank = config.retrieval.get("rerank") or {}
         return {
             "llm": {
                 "provider": llm.provider,
@@ -1004,6 +1128,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "timeout_seconds": llm.timeout_seconds,
             },
             "wiki": {"language": config.wiki_language, "original_text_preserved": True},
+            "parser": {"backend": config.parser.get("backend", "auto"), "available": available_parsers()},
             "credentials": {"stored_locally": bool(read_deepseek_key(config.root)),
                             "configured": llm.enabled},
             "retrieval": {
@@ -1011,6 +1136,12 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "graph_expansion": bool(config.retrieval.get("graph_expansion", True)),
                 "vector_enabled": bool(config.vector_config.get("enabled", False)),
                 "max_context_chars": int(config.retrieval.get("max_context_chars", 48000)),
+                "chunking": chunk_settings(chunking),
+                "fusion": fusion_settings(config.retrieval.get("fusion")),
+                "rerank_enabled": rerank.get("enabled") is True,
+                "rerank_configured": bool(rerank.get("base_url") and rerank.get("model")),
+                "mmr_enabled": True,
+                "parent_context_enabled": bool((config.retrieval.get("expansion") or {}).get("parent", True)),
             },
         }
 

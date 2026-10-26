@@ -25,8 +25,8 @@ from .extraction.synthesis import load_topic_synthesis
 from .extraction.quality import QualityGateError, assess_paper
 from .index.database import Database
 from .models import ParsedDocument, StructuredPaper
-from .parsing.pdf import parse_file
-from .wiki.entities import ENTITY_TYPES, EntityRegistry
+from .parsing.registry import parse_for_paper, document_parser_identity
+from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
     wiki_links,
@@ -76,7 +76,7 @@ class CompilationService:
         self.wiki = WikiManager(config.wiki_root)
         self.state_dir = config.root / "data" / "compilation"
         self.manifest_path = config.wiki_root / "manifest.json"
-        self.entities = EntityRegistry()
+        self.entities = load_entity_registry(config.root, wiki_root=config.wiki_root)
 
     def _relative(self, path: Path) -> str:
         try:
@@ -152,7 +152,7 @@ class CompilationService:
                     if issue.get("severity") == "warning":
                         diagnostics.append({"severity": "warning", "code": "source_quality_warning", "source_id": source_id,
                                             "message": issue.get("message", "结构化缓存尚不完整。"), "quality_code": issue.get("code")})
-                document = parse_file(raw)
+                document = parse_for_paper(raw, paper)
                 if not any(page.text.strip() for page in document.pages) and paper.extraction_mode != "basic":
                     raise ValueError("原始资料没有可定位的文本，请先处理 OCR。")
                 # Absolute input paths are runtime details, not content identity.
@@ -214,6 +214,7 @@ class CompilationService:
             end -= 1
         paragraph = len(re.findall(r"\n\s*\n", page.text[:start])) + 1
         return {
+            **document_parser_identity(source.document),
             "source_id": source.source_id, "source_path": source.raw_path,
             "page_number": page.number, "paragraph": paragraph,
             "char_start": start, "char_end": end,
@@ -286,7 +287,7 @@ class CompilationService:
                         spec["claims"].append((source, claim))
                     if not any(item[0].source_id == source.source_id for item in spec["contributors"]):
                         values = {"method": paper.methods, "dataset": paper.datasets, "topic": paper.topics}[kind]
-                        original = next((value for value in values if EntityRegistry().resolve(kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
+                        original = next((value for value in values if self.entities.resolve(kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
                         spec["contributors"].append((source, getattr(original, "description", ""), getattr(original, "role", "")))
         return sorted(specs.values(), key=lambda item: item["id"])
 
@@ -365,6 +366,10 @@ class CompilationService:
         name = spec["title"]
         if self.config.wiki_language != "zh-CN" or spec["type"] == "paper":
             return name
+        registered = self.entities.resolve(spec["type"], name)
+        preferred = registered.get("name_zh")
+        if preferred:
+            return name if normalize_name(preferred) == normalize_name(name) else f"{preferred}（{name}）"
         labels = []
         for source, _, _ in spec["contributors"]:
             paper = source.paper
@@ -389,7 +394,8 @@ class CompilationService:
         for source, claim in claims:
             span = claim["evidence"]
             start, end = int(span["char_start"]), int(span["char_end"])
-            evidence.append({"claim_id": claim["claim_id"], "source_id": source.source_id,
+            evidence.append({**document_parser_identity(source.document),
+                             "claim_id": claim["claim_id"], "source_id": source.source_id,
                              "source_path": source.raw_path, "page_number": int(span["page_number"]),
                              "paragraph": span.get("paragraph"), "char_start": start, "char_end": end,
                              "locator": f"page:{int(span['page_number'])}#chars={start}-{end}",
@@ -494,10 +500,66 @@ class CompilationService:
         generated = "---\n" + yaml.safe_dump(front, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + "\n".join(lines).rstrip()
         return generated, evidence
 
+    def _append_redirect_notes(self, spec: Dict[str, Any], content: str) -> str:
+        """Copy confirmed merged-page notes into the private notes area once.
+
+        The historical page is never edited/deleted. Copies are append-only so
+        subsequent compilation/undo cannot overwrite a user's newer annotation.
+        This area is excluded from factual QA and graph evidence by contract.
+        """
+        if spec["type"] not in ENTITY_TYPES or NOTE_END not in content:
+            return content
+        redirects = {item["from_id"]: item["to_id"] for item in self.entities.redirects}
+
+        def distance_to_target(item: Dict[str, Any]) -> int:
+            current, distance = item["to_id"], 0
+            while current in redirects and current != spec["id"]:
+                current, distance = redirects[current], distance + 1
+            return distance
+
+        # Copy the immediate predecessor first. It may already contain copies
+        # of ancestors' notes, whose markers then suppress separate copies.
+        for redirect in sorted(self.entities.redirects,
+                               key=lambda item: (distance_to_target(item), item["from_id"])):
+            if self.entities.resolve_id(redirect["to_id"]) != spec["id"]:
+                continue
+            relative = redirect.get("from_path")
+            if not relative:
+                continue
+            source_path = self.config.root / relative
+            if (not source_path.resolve().is_relative_to(self.config.wiki_root.resolve())
+                    or source_path.suffix != ".md" or source_path == spec["path"] or not source_path.is_file()):
+                continue
+            marker = "<!-- entity-merge-notes:" + redirect["from_id"] + ":start -->"
+            if marker in content:
+                continue
+            original = source_path.read_text(encoding="utf-8")
+            front = parse_frontmatter(original)
+            if (front.get("generated_by") not in {COMPILER, LEGACY_COMPILER}
+                    or front.get("id") != redirect["from_id"]
+                    or front.get("type") != spec["type"]):
+                continue
+            notes = self.wiki._user_notes(original)
+            body = notes[len(NOTE_START): -len(NOTE_END)].strip()
+            # An undo/re-merge can leave a valid preserved copy in the target.
+            # Remove only duplicate copied blocks in the incoming notes; never
+            # edit source notes or erase newer annotations in the target.
+            for identity in re.findall(r"<!-- entity-merge-notes:([^\s<>]+):start -->", content):
+                block = re.escape("<!-- entity-merge-notes:" + identity + ":start -->")
+                block += r"[\s\S]*?" + re.escape("<!-- entity-merge-notes:" + identity + ":end -->")
+                body = re.sub(block, "", body).strip()
+            if not body:
+                continue
+            name = str(front.get("title") or front.get("name") or source_path.stem).replace("\n", " ")
+            addition = ("\n\n### 合并保留的个人笔记：" + name + "\n\n" + marker + "\n"
+                        + body + "\n<!-- entity-merge-notes:" + redirect["from_id"] + ":end -->\n\n")
+            content = content.replace(NOTE_END, addition + NOTE_END, 1)
+        return content
+
     def _prepare(self) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
         # A service may be reused after inputs change. Seen identities only belong
         # to this preparation, not earlier previews.
-        self.entities = EntityRegistry()
+        self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
         sources, inventory, diagnostics = self._sources()
         previous = self.manifest()
         if self.manifest_path.exists() and previous.get("compiler") not in {COMPILER, LEGACY_COMPILER}:
@@ -518,10 +580,12 @@ class CompilationService:
             relative = self._relative(path)
             generated, evidence = self._render(spec, title_by_id)
             content = self.wiki._compose(path, generated)
+            content = self._append_redirect_notes(spec, content)
             old = path.read_text(encoding="utf-8") if path.exists() else None
             changes["created" if old is None else "unchanged" if old == content else "updated"].append(relative)
             planned[path] = content
             pages.append({"id": spec["id"], "title": spec["title"], "display_title": self._display_title(spec), "type": spec["type"], "path": relative,
+                          "aliases": list(spec.get("aliases") or []),
                           "sources": [item[0].source_id for item in spec["contributors"]], "links": wiki_links(generated),
                           "generated_sha256": _digest(self.wiki._generated_part(content)), "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(), "evidence": evidence,
                           "claim_ids": [claim["claim_id"] for _, claim in spec["claims"]],
@@ -564,7 +628,11 @@ class CompilationService:
         stable_sources = [{"id": source.source_id, "sha256": source.source_id, "title": source.paper.title,
                            "path": source.raw_path, "extraction_sha256": source.extraction_hash,
                            "claims_sha256": _digest(source.claims)} for source in sources]
-        input_digest = _digest({"compiler": COMPILER, "sources": stable_sources})
+        # Identity/alias policy affects the projection even when raw extraction
+        # caches are unchanged. A rebuild must not silently reuse an old split.
+        input_digest = _digest({"compiler": COMPILER, "sources": stable_sources,
+                                "entities": self.entities.records(),
+                                "entity_policy": self.entities.policy_fingerprint})
         content_digest = _digest([{key: page[key] for key in ("id", "path", "generated_sha256")} for page in pages])
         excluded_wiki_paths = []
         for relative in sorted(excluded_paths):

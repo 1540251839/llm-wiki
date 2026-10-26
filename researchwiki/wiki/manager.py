@@ -22,7 +22,9 @@ def now_iso() -> str:
 
 
 def normalize_name(value: str) -> str:
-    return re.sub(r"[^\w]+", " ", value.casefold()).strip()
+    # Scientific variants such as LoRA++, C++ and C# are not plain LoRA/C.
+    # Ordinary punctuation/case normalization keeps existing base IDs stable.
+    return re.sub(r"[^\w+#]+", " ", value.casefold()).strip()
 
 
 def slugify(value: str) -> str:

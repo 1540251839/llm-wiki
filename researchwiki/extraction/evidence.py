@@ -5,6 +5,7 @@ import re
 from typing import Any, Dict, List
 
 from ..models import ParsedDocument
+from ..parsing.registry import document_parser_identity
 
 ALLOWED_FIELDS = re.compile(
     r"^(?:title|abstract|abstract_zh|keywords|research_problem|methodology|"
@@ -29,6 +30,7 @@ def locate_quote(document: ParsedDocument, quote: str) -> Dict[str, Any]:
             a,b = found.span()
             return {
                 "status": "quote_matched", "page": page.number,
+                **document_parser_identity(document),
                 "char_start": a, "char_end": b,
                 "quote": page.text[a:b],
                 "locator": f"page:{page.number}#chars={a}-{b}",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -26,8 +27,17 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "response_reserve_chars": 6000,
         "max_page_chars": 9000,
         "graph_expansion": True,
+        "chunking": {"max_chars": 512, "overlap_chars": 80, "parent_chars": 1600},
+        "fusion": {"rank_constant": 60, "keyword_weight": 0.3,
+                   "vector_weight": 0.7, "graph_weight": 0.05},
+        "rerank": {"enabled": False, "base_url": "", "model": "",
+                   "timeout_seconds": 15, "max_candidates": 40},
+        "ranking": {"rerank_weight": 0.6, "retrieval_weight": 0.3,
+                    "source_weight": 0.1, "wiki_boost": 0.05, "mmr_lambda": 0.75},
+        "expansion": {"parent": True, "neighbors": 0, "max_chars": 2400},
         "vector": {
             "enabled": False,
+            "include_sources": True,
             "provider": "openai",
             "model": "text-embedding-3-small",
             "base_url": "https://api.openai.com/v1",
@@ -38,10 +48,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "quality_mode": "basic",
         "max_attempts": 3,
         "max_chunk_chars": 12000,
+        "analysis_max_output_tokens": 2048,
         "min_chunk_chars": 2000,
         "max_split_depth": 2,
     },
-    "parser": {"backend": "pymupdf", "grobid_url": ""},
+    "parser": {"backend": "auto", "grobid_url": ""},
 }
 
 
@@ -175,14 +186,16 @@ def load_config(root: Union[str, Path] = ".") -> Config:
                 data = loaded
         except ImportError:
             data = _simple_yaml(config_path.read_text(encoding="utf-8"))
-    merged = dict(DEFAULT_CONFIG)
+    # Each workspace owns its nested settings. Mutating one Config must not
+    # change defaults (or another workspace's Wiki root/vector configuration).
+    merged = deepcopy(DEFAULT_CONFIG)
     for key, value in data.items():
         if isinstance(value, dict):
-            merged[key] = dict(DEFAULT_CONFIG.get(key, {}), **value)
+            merged[key] = dict(deepcopy(DEFAULT_CONFIG.get(key, {})), **value)
         else:
             merged[key] = value
+    file_env = _load_env_file(root_path)
     if not merged["llm"].get("api_key"):
-        file_env = _load_env_file(root_path)
         provider = str(merged["llm"].get("provider") or "").lower()
         provider_keys = {
             "deepseek": ("DEEPSEEK_API_KEY",),
@@ -196,6 +209,11 @@ def load_config(root: Union[str, Path] = ".") -> Config:
             if value:
                 merged["llm"] = dict(merged["llm"], api_key=value)
                 break
+    rerank = merged["retrieval"].get("rerank")
+    if isinstance(rerank, dict) and not rerank.get("api_key"):
+        key = file_env.get("RERANK_API_KEY") or os.environ.get("RERANK_API_KEY")
+        if key:
+            merged["retrieval"]["rerank"] = dict(rerank, api_key=key)
     # Explicitly saved local API key takes precedence over inherited shell/.env
     # credentials so the web settings page remains consistent after a restart.
     saved_key = read_deepseek_key(root_path)

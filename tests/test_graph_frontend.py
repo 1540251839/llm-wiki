@@ -21,7 +21,7 @@ function element(key) {
     const classes = new Set(key === '#graph-g6' ? ['hidden'] : []);
     const el = {
       innerHTML: '', textContent: '', value: '', clientWidth: 920, style: {},
-      attributes: {}, listeners: {}, disabled: false,
+      attributes: {}, listeners: {}, disabled: false, capturedPointers: new Set(),
       classList: {
         add: (...values) => values.forEach(value => classes.add(value)),
         remove: (...values) => values.forEach(value => classes.delete(value)),
@@ -33,8 +33,15 @@ function element(key) {
         },
       },
       setAttribute: (name, value) => { el.attributes[name] = String(value); },
+      getAttribute: name => el.attributes[name],
       addEventListener: (name, callback) => { el.listeners[name] = callback; },
       closest: () => element('#stage-body'),
+      getBoundingClientRect: () => ({left: 10, top: 20,
+        width: state.graph.dimensions?.width || el.clientWidth,
+        height: state.graph.dimensions?.height || 600}),
+      setPointerCapture: id => el.capturedPointers.add(id),
+      hasPointerCapture: id => el.capturedPointers.has(id),
+      releasePointerCapture: id => el.capturedPointers.delete(id),
     };
     elements.set(key, el);
   }
@@ -66,12 +73,32 @@ let response = payload;
 const sandbox = {
   state, window: {setTimeout, clearTimeout},
   $: element, $$: (selector, root) => {
-    if (selector !== '[data-graph-paper]' || !root) return [];
-    return [...root.innerHTML.matchAll(/data-graph-paper="([^"]+)"/g)].map(match => {
-      const button = element('paper-button:' + match[1]);
-      button.dataset = {graphPaper: match[1]};
-      return button;
-    });
+    if (!root) return [];
+    if (selector === '[data-graph-paper]') {
+      return [...root.innerHTML.matchAll(/data-graph-paper="([^"]+)"/g)].map(match => {
+        const button = element('paper-button:' + match[1]);
+        button.dataset = {graphPaper: match[1]};
+        return button;
+      });
+    }
+    if (selector === '[data-graph-node]') {
+      return [...root.innerHTML.matchAll(/<g\b[^>]*data-graph-node="([^"]+)"[^>]*>/g)].map(match => {
+        const node = element('svg-node:' + match[1]);
+        node.dataset = {graphNode: match[1]};
+        node.tagName = 'g'; node.closest = () => node;
+        return node;
+      });
+    }
+    if (selector === '[data-graph-edge]') {
+      return [...root.innerHTML.matchAll(/<(path|g)\b[^>]*data-graph-edge="([^"]+)"[^>]*>/g)].map(match => {
+        const edge = element('svg-edge:' + match[1] + ':' + match[2]);
+        edge.dataset = {graphEdge: match[2], source: match[0].match(/data-source="([^"]+)"/)?.[1],
+          target: match[0].match(/data-target="([^"]+)"/)?.[1]};
+        edge.tagName = match[1];
+        return edge;
+      });
+    }
+    return [];
   },
   escapeHTML: value => String(value ?? '').replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -97,6 +124,17 @@ function assertSvgObjects(expectedNodes, expectedEdges) {
   assert(!/NaN|Infinity|undefined/.test(markup));
   assert(!element('#graph-canvas').classList.contains('hidden'));
   assert(element('#graph-g6').classList.contains('hidden'));
+}
+function pointerEvent(target, x, y, pointerId = 7) {
+  return {currentTarget: element('#graph-canvas'), target, clientX: x, clientY: y,
+    pointerId, button: 0, buttons: 1, pointerType: 'mouse',
+    preventDefault() {}, stopPropagation() {}};
+}
+function screenPoint(position) {
+  const {width, height} = state.graph.dimensions;
+  const bounds = element('#graph-canvas').getBoundingClientRect();
+  return {x: bounds.left + state.graph.panX + width / 2 + (position.x - width / 2) * state.graph.scale,
+    y: bounds.top + state.graph.panY + height / 2 + (position.y - height / 2) * state.graph.scale};
 }
 """
 
@@ -219,8 +257,20 @@ assert.strictEqual(state.graph.edges.length, 2);
 assertSvgObjects(response.nodes, edges);
 assert(element('#graph-global').classList.contains('active'));
 assert(element('#graph-global').textContent.includes('切换局部'));
-assert(element('#graph-canvas').innerHTML.includes('暂无可展示关系的对象'));
-assert(element('#graph-stage-subtitle').textContent.includes('关系不补造'));
+assert(!element('#graph-canvas').innerHTML.includes('graph-section-title'));
+assert(element('#graph-stage-subtitle').textContent.includes('力导向'));
+assert(element('#graph-stage-subtitle').textContent.includes('不补造'));
+""")
+
+
+@pytest.mark.parametrize("center", ["__all__", ""])
+def test_all_svg_graphs_use_circles_not_cards(run_graph_js, center):
+    run_graph_js("await sandbox.loadGraph(" + repr(center) + ");\n" + r"""
+const markup = element('#graph-canvas').innerHTML;
+assert.strictEqual((markup.match(/<circle class="graph-node-core"/g) || []).length, nodes.length);
+assert(!markup.includes('<rect class="graph-node-card"'));
+assert(!markup.includes('graph-section-title'));
+assertSvgObjects(nodes, edges);
 """)
 
 
@@ -254,6 +304,41 @@ await sandbox.loadGraph();
 const markup = element('#graph-canvas').innerHTML;
 assert(markup.includes('&lt;script&gt;'));
 assert(!markup.includes('<script>'));
+""")
+
+
+def test_graph_search_matches_declared_aliases_without_extra_nodes(run_graph_js):
+    run_graph_js(r"""
+response = {...payload, nodes: nodes.map(node => node.type === 'METHOD'
+  ? {...node, name: '低秩适配（LoRA）', original_name: 'LoRA', aliases: ['Low-Rank Adaptation (LoRA)', '低秩适应']}
+  : node)};
+await sandbox.loadGraph();
+const method = state.graph.nodes.find(node => node.type === 'METHOD');
+assert(sandbox.graphNodeMatches(method, 'low-rank adaptation'));
+assert(sandbox.graphNodeMatches(method, '低秩适应'));
+assert(!sandbox.graphNodeMatches(method, 'qlora'));
+element('#graph-search').value = 'Low-Rank Adaptation';
+sandbox.renderGraph();
+assert.strictEqual(element('#graph-status').textContent, '1 个匹配对象');
+assertSvgObjects(response.nodes, edges);
+""")
+
+
+def test_wiki_source_count_does_not_count_several_quotes_as_several_papers(run_graph_js):
+    run_graph_js(r"""
+const start = source.indexOf('function wikiSourceCount(');
+const end = source.indexOf('function evidenceMarkup(', start);
+vm.runInContext(source.slice(start, end), sandbox);
+const citations = [1, 2, 3].map(page => ({source_id:'paper-a', page_number:page}));
+assert.strictEqual(sandbox.wikiSourceCount(citations), 1);
+assert.strictEqual(citations.length, 3, 'Distinct evidence objects must remain intact');
+assert.strictEqual(sandbox.wikiSourceCount([...citations,{source_id:'paper-b'}]), 2);
+assert.strictEqual(sandbox.wikiSourceCount([]), 0);
+assert.strictEqual(sandbox.wikiSourceCount([
+  {file_url:'/api/documents/paper-a/file#page=1'},
+  {file_url:'/api/documents/paper-a/file#page=2'},
+]), 1);
+assert(source.includes('state.modelConfigured && sourceCount >= 2'));
 """)
 
 
@@ -334,13 +419,217 @@ const positions = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
 assert.strictEqual(positions.size, response.nodes.length);
 for (const [id, position] of positions) {
   assert(response.nodes.some(node => node.id === id));
-  for (const field of ['x', 'y', 'w', 'h']) assert(Number.isFinite(position[field]), id + ':' + field);
+  for (const field of ['x', 'y', 'r', 'w', 'h']) assert(Number.isFinite(position[field]), id + ':' + field);
+  assert(position.r > 0);
 }
 assert(Number.isFinite(state.graph.dimensions.width));
 assert(Number.isFinite(state.graph.dimensions.height));
 assert.strictEqual(state.graph.dimensions.mobile, element('#graph-canvas').clientWidth < 680);
+assert.strictEqual(state.graph.dimensions.height, state.graph.dimensions.mobile ? 460 : 600);
+assert.strictEqual(element('#graph-canvas').style.height, state.graph.dimensions.height + 'px');
 assert.strictEqual(before, JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges}));
 assertSvgObjects(response.nodes, edges);
+""")
+
+
+def test_force_layout_is_deterministic_and_cached_across_ui_changes(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const positions = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
+const snapshot = () => JSON.stringify(Array.from(sandbox.graphPositions(state.graph.nodes, state.graph.edges)));
+const before = snapshot();
+assert(state.graph.layout, 'Offline force positions must have a cache');
+const cache = state.graph.layout.positions;
+await sandbox.selectGraphNode(nodes[1].id);
+element('#graph-search').value = '真实';
+sandbox.renderGraph();
+state.graph.scale = 1.4;
+state.graph.panX = 27;
+state.graph.panY = -13;
+sandbox.renderGraph();
+assert.strictEqual(snapshot(), before, 'Selection, search and zoom must not move node coordinates');
+assert.strictEqual(state.graph.layout.positions, cache, 'Non-structural UI changes must reuse the force cache');
+state.graph.layout = null;
+state.graph.layouts?.clear();
+assert.strictEqual(snapshot(), before, 'Identical graph inputs must produce deterministic positions');
+""")
+
+
+def test_force_layout_responds_to_true_edges_without_mutating_graph_data(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const before = JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges});
+const disconnected = sandbox.graphPositions(state.graph.nodes, []);
+const disconnectedPositions = new Map(Array.from(disconnected, ([id, position]) => [id, {...position}]));
+const linked = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
+assert(nodes.some(node => Math.hypot(linked.get(node.id).x - disconnectedPositions.get(node.id).x,
+  linked.get(node.id).y - disconnectedPositions.get(node.id).y) > 1), 'Real springs must affect the layout');
+for (const a of nodes) for (const b of nodes) {
+  if (a.id >= b.id) continue;
+  const u = linked.get(a.id), v = linked.get(b.id);
+  assert(Math.hypot(u.x - v.x, u.y - v.y) >= u.r + v.r - 2, 'Collision force must keep node circles distinct');
+}
+assert.strictEqual(JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges}), before);
+""")
+
+
+def test_circle_edges_start_and_end_at_node_boundaries(run_graph_js):
+    run_graph_js(r"""
+const a = {x: 110, y: 120, r: 18, w: 36, h: 36};
+const b = {x: 310, y: 270, r: 26, w: 52, h: 52};
+const geometry = sandbox.graphEdgeGeometry(a, b);
+assert(Number.isFinite(geometry.x) && Number.isFinite(geometry.y));
+assert(!/NaN|Infinity/.test(geometry.path));
+const numbers = geometry.path.match(/-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/gi).map(Number);
+const start = {x: numbers[0], y: numbers[1]};
+const end = {x: numbers.at(-2), y: numbers.at(-1)};
+const distance = (u, v) => Math.hypot(u.x - v.x, u.y - v.y);
+assert(Math.abs(distance(start, a) - a.r) <= 6, 'Source edge must exit the circle perimeter');
+assert(Math.abs(distance(end, b) - b.r) <= 10, 'Target edge must enter the circle perimeter with arrow clearance');
+assert(distance(start, a) > 0 && distance(end, b) > 0);
+""")
+
+
+@pytest.mark.parametrize("zoom", [1, 1.6])
+def test_dragging_a_node_changes_only_its_cached_position(run_graph_js, zoom):
+    run_graph_js("state.graph.scale = " + str(zoom) + ";\n" + r"""
+await sandbox.loadGraph('__all__');
+state.graph.scale = """ + str(zoom) + r""";
+state.graph.panX = 21; state.graph.panY = -8;
+const positions = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
+const original = new Map(Array.from(positions, ([id, position]) => [id, {...position}]));
+const node = sandbox.$$('[data-graph-node]', element('#graph-canvas')).find(item => item.dataset.graphNode === nodes[0].id);
+const point = screenPoint(positions.get(nodes[0].id));
+sandbox.graphPointerDown(pointerEvent(node, point.x, point.y));
+sandbox.graphPointerMove(pointerEvent(node, point.x + 48 * state.graph.scale, point.y + 22 * state.graph.scale));
+sandbox.graphPointerUp(pointerEvent(node, point.x + 48 * state.graph.scale, point.y + 22 * state.graph.scale));
+const moved = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
+assert(Math.abs(moved.get(nodes[0].id).x - original.get(nodes[0].id).x - 48) < .01);
+assert(Math.abs(moved.get(nodes[0].id).y - original.get(nodes[0].id).y - 22) < .01);
+for (const id of [nodes[1].id, nodes[2].id]) {
+  assert.strictEqual(moved.get(id).x, original.get(id).x);
+  assert.strictEqual(moved.get(id).y, original.get(id).y);
+}
+assert.strictEqual(state.graph.panX, 21);
+assert.strictEqual(state.graph.panY, -8);
+assert(!state.graph.selectedId, 'A node drag must not be treated as a click or open its detail');
+assert.strictEqual(node.attributes.transform, `translate(${moved.get(nodes[0].id).x} ${moved.get(nodes[0].id).y})`);
+assert.strictEqual(element('svg-edge:path:' + edges[0].id).attributes.d,
+  sandbox.graphEdgeGeometry(moved.get(edges[0].source), moved.get(edges[0].target)).path);
+assert.strictEqual(element('#graph-canvas').capturedPointers.size, 0);
+assertSvgObjects(nodes, edges);
+""")
+
+
+def test_pointer_cancel_and_other_pointer_ids_do_not_select_or_move_nodes(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const node = sandbox.$$('[data-graph-node]', element('#graph-canvas'))[0];
+const before = JSON.stringify(Array.from(state.graph.layout.positions));
+sandbox.graphPointerDown(pointerEvent(node, 100, 120, 7));
+sandbox.graphPointerMove(pointerEvent(node, 180, 190, 8));
+sandbox.graphPointerUp(pointerEvent(node, 180, 190, 8));
+assert.strictEqual(JSON.stringify(Array.from(state.graph.layout.positions)), before);
+assert(state.graph.dragging, 'Another pointer must not end the active drag');
+sandbox.graphPointerUp({...pointerEvent(node, 100, 120, 7), type: 'pointercancel'});
+assert(!state.graph.selectedId);
+assert(!state.graph.dragging);
+assert.strictEqual(element('#graph-canvas').capturedPointers.size, 0);
+sandbox.graphPointerDown({...pointerEvent(node, 100, 120, 9), button: 2});
+assert(!state.graph.dragging, 'A secondary mouse button must not start a graph drag');
+assert.strictEqual(element('#graph-canvas').capturedPointers.size, 0);
+""")
+
+
+def test_node_keyboard_access_remains_available(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const node = sandbox.$$('[data-graph-node]', element('#graph-canvas')).find(item => item.dataset.graphNode === nodes[1].id);
+assert(node.listeners.keydown);
+let prevented = false;
+node.listeners.keydown({key: 'Enter', preventDefault() { prevented = true; }});
+assert(prevented);
+assert.strictEqual(state.graph.selectedId, nodes[1].id);
+assert(element('#graph-detail').innerHTML.includes(nodes[1].name));
+""")
+
+
+def test_drag_handles_svg_css_scaling_and_zoom_together(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const svg = element('#graph-canvas');
+svg.getBoundingClientRect = () => ({left: 10, top: 20, width: 460, height: 300});
+state.graph.scale = 2;
+const node = sandbox.$$('[data-graph-node]', svg).find(item => item.dataset.graphNode === nodes[0].id);
+const before = {...state.graph.layout.positions.get(nodes[0].id)};
+sandbox.graphPointerDown(pointerEvent(node, 100, 120));
+sandbox.graphPointerMove(pointerEvent(node, 118, 132));
+sandbox.graphPointerUp(pointerEvent(node, 118, 132));
+const after = state.graph.layout.positions.get(nodes[0].id);
+assert(Math.abs(after.x - before.x - 18) < .01, 'viewBox/CSS ratio and zoom must cancel here');
+assert(Math.abs(after.y - before.y - 12) < .01);
+""")
+
+
+def test_a_node_pointer_click_still_opens_the_details(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const positions = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
+const node = sandbox.$$('[data-graph-node]', element('#graph-canvas')).find(item => item.dataset.graphNode === nodes[1].id);
+const point = screenPoint(positions.get(nodes[1].id));
+sandbox.graphPointerDown(pointerEvent(node, point.x, point.y));
+sandbox.graphPointerUp(pointerEvent(node, point.x, point.y));
+assert.strictEqual(state.graph.selectedId, nodes[1].id);
+assert(element('#graph-detail').innerHTML.includes(nodes[1].name));
+assert.strictEqual(element('#graph-canvas').capturedPointers.size, 0);
+""")
+
+
+def test_dense_mobile_graph_keeps_all_objects_with_compact_labels(run_graph_js):
+    run_graph_js(r"""
+element('#graph-canvas').clientWidth = 358;
+const many = Array.from({length: 40}, (_, i) => ({
+  id: 'research:dense' + i, name: '完整对象名称_' + i, type: 'METHOD',
+}));
+response = {...payload, nodes: [...nodes, ...many]};
+await sandbox.loadGraph('__all__');
+assert(state.graph.dimensions.compact);
+assertSvgObjects(response.nodes, edges);
+assert(element('#graph-canvas').innerHTML.includes('class="graph-compact"'));
+assert(element('.graph-canvas-hint').innerHTML.includes('点击圆点读详情'));
+element('#graph-search').value = '完整对象名称_7';
+sandbox.renderGraph();
+assert(element('#graph-canvas').innerHTML.includes('search-match'));
+assert(element('#graph-status').textContent.includes('1 个匹配对象'));
+""")
+
+
+def test_returning_to_global_clears_local_selection_not_other_papers(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('');
+assert.strictEqual(state.graph.selectedId, nodes[0].id);
+const otherPaper = {id: 'research:other-paper', name: '另一篇真实论文', type: 'PAPER'};
+response = {...payload, nodes: [...nodes, otherPaper]};
+await sandbox.loadGraph('__all__');
+assert.strictEqual(state.graph.selectedId, '');
+assertSvgObjects(response.nodes, edges);
+assert(!element('#graph-canvas').innerHTML.includes('graph-force-node selected'));
+assert(element('#graph-paper-list').innerHTML.includes(otherPaper.id));
+""")
+
+
+def test_dragging_the_background_pans_without_moving_nodes(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const before = JSON.stringify(Array.from(sandbox.graphPositions(state.graph.nodes, state.graph.edges)));
+const background = {closest() { return null; }};
+sandbox.graphPointerDown(pointerEvent(background, 40, 50));
+sandbox.graphPointerMove({...pointerEvent(background, 72, 68), movementX: 32, movementY: 18});
+sandbox.graphPointerUp(pointerEvent(background, 72, 68));
+assert.strictEqual(state.graph.panX, 32);
+assert.strictEqual(state.graph.panY, 18);
+assert.strictEqual(JSON.stringify(Array.from(sandbox.graphPositions(state.graph.nodes, state.graph.edges))), before);
+assert.strictEqual(element('#graph-canvas').capturedPointers.size, 0);
 """)
 
 

@@ -1,5 +1,7 @@
 # ResearchWiki 0.4 数据流
 
+检索增强流程：查询词项/论文范围 → 并行词法与可选查询嵌入 → Wiki/原文加权 RRF → 哈希、解析版本与切片验证 → 可选重排和 MMR → 有界父块/邻居上下文 → 预算裁剪与证据编号 → 生成或本地摘录。大块深读与小块检索独立，详见 [学术检索流水线](academic-rag.md)。
+
 ## 写入链
 
 1. 文件 SHA-256 固化原件；解析保留原始页文本、章节块和字符位置。
@@ -20,6 +22,12 @@ Wiki 独立搜索 → FTS/加权词法/图关系/可选向量 RRF
 ```
 
 检索键带类型和证据身份，不能混用 Wiki 与原文整数主键。证据编号指向实际装入上下文的论断/片段；源文件相同不代表是同一证据。supported 与 raw_excerpt 分开表达，引用定位有效不证明模型推断成立。
+
+## 实体身份治理
+
+活动 manifest 与 SQLite 的交集 → 离线相似候选 → 两侧有效原文证据 → 人工预览与确认 → 持久化别名/稳定 ID/重定向 → 原子重编译 Wiki、证据索引与图谱。格式匹配使用 Unicode 规范化，但原文与原 Claim 身份不改。不同论文的论断仍按原 source/claim ID 独立保留，不因实体合并升级审核或综合研究结论。
+
+`GET /api/entities/governance` 和 `/api/entities/candidates/{pair_id}` 只读；`POST /api/entities/preview` 与 `/api/entities/aliases/preview` 返回 10 分钟、单次有效预览令牌；`POST /api/entities/merge` 明确确认后发布；`POST /api/entities/reject` 保存带证据指纹的保持独立决定；`POST /api/entities/undo` 仅撤销最新未撤销操作。过期、重复提交、证据或规则变化、未结束的导入任务返回冲突；编译失败恢复策略、Wiki、论断和 SQLite。撤销恢复旧身份规则后编译当前语料，不恢复旧资料快照或删除笔记。
 
 用户笔记、待核验模型解释、矛盾/缺证据论断不进入事实 prompt。原件修改、解析偏移失效或来源已删除时排除证据。无密钥返回原文/已支持事实摘录，无证据拒答；SSE status → sources → delta → result，失败 reset 清除部分生成后回退。
 

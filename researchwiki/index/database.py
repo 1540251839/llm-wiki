@@ -8,8 +8,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
-from ..wiki.manager import WikiManager, parse_frontmatter, wiki_links
-from .source_text import source_chunks
+from ..wiki.manager import WikiManager, normalize_name, parse_frontmatter, wiki_links
+from .source_text import source_chunks, chunk_settings, chunker_identity
 
 
 _CJK_TOKEN = re.compile(r"[\u3400-\u9fff]+")
@@ -83,6 +83,7 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.path))
         self.conn.row_factory = sqlite3.Row
+        self.conn.create_function("normalize_name", 1, lambda value: normalize_name(str(value or "")), deterministic=True)
         self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.fts_available = True
@@ -128,6 +129,11 @@ class Database:
           char_end INTEGER NOT NULL,
           content TEXT NOT NULL,
           UNIQUE(source_id, page_number, chunk_index)
+        );
+        CREATE TABLE IF NOT EXISTS source_chunk_index_state (
+          source_id TEXT PRIMARY KEY, chunker_version TEXT NOT NULL,
+          parser_id TEXT NOT NULL, parser_version TEXT NOT NULL,
+          source_hash TEXT NOT NULL, chunk_count INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS sources (
           id TEXT PRIMARY KEY, sha256 TEXT NOT NULL UNIQUE,
@@ -218,6 +224,17 @@ class Database:
         for name in ("source_hash", "parser_version", "page_digest"):
             if name not in source_chunk_columns:
                 self.conn.execute("ALTER TABLE source_chunks ADD COLUMN " + name + " TEXT NOT NULL DEFAULT ''")
+        for name, kind in (
+            ("parser_id", "TEXT NOT NULL DEFAULT ''"),
+            ("chunker_version", "TEXT NOT NULL DEFAULT ''"),
+            ("section", "TEXT NOT NULL DEFAULT ''"),
+            ("parent_index", "INTEGER"),
+            ("parent_char_start", "INTEGER"), ("parent_char_end", "INTEGER"),
+            ("parent_content", "TEXT NOT NULL DEFAULT ''"),
+            ("previous_chunk_index", "INTEGER"), ("next_chunk_index", "INTEGER"),
+        ):
+            if name not in source_chunk_columns:
+                self.conn.execute("ALTER TABLE source_chunks ADD COLUMN " + name + " " + kind)
         if "error_message" not in paper_columns:
             self.conn.execute("ALTER TABLE papers ADD COLUMN error_message TEXT")
         page_source_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(page_sources)")}
@@ -232,6 +249,11 @@ class Database:
         ):
             if name not in page_source_columns:
                 self.conn.execute("ALTER TABLE page_sources ADD COLUMN " + name + " " + kind)
+        for table in ("page_sources", "page_evidence"):
+            columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(" + table + ")")}
+            for name in ("parser_id", "parser_version"):
+                if name not in columns:
+                    self.conn.execute("ALTER TABLE " + table + " ADD COLUMN " + name + " TEXT NOT NULL DEFAULT ''")
         edge_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(graph_edges)")}
         for name, kind in (("locator", "TEXT"), ("char_start", "INTEGER"), ("char_end", "INTEGER"), ("confidence", "TEXT")):
             if name not in edge_columns:
@@ -255,10 +277,13 @@ class Database:
         except sqlite3.OperationalError:
             self.fts_available = False
         try:
+            source_fts_existed = self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='source_chunks_fts'").fetchone()
             self.conn.execute(
                 "CREATE VIRTUAL TABLE IF NOT EXISTS source_chunks_fts USING fts5("
                 "content, content='source_chunks', content_rowid='id')"
             )
+            if not source_fts_existed:
+                self.conn.execute("INSERT INTO source_chunks_fts(source_chunks_fts) VALUES('rebuild')")
         except sqlite3.OperationalError:
             self.source_fts_available = False
         self.conn.commit()
@@ -310,18 +335,42 @@ class Database:
             "SELECT count(*) FROM source_chunks WHERE source_id=?", (source_id,)
         ).fetchone()[0])
 
-    def index_source_chunks(self, source_id: str, pages: Iterable[Any], parser_version: str = "") -> int:
+    def source_index_current(self, source_id: str, chunk_config: Optional[Dict[str, Any]] = None,
+                             parser_id: str = "") -> bool:
+        """Old unversioned indexes remain readable but need an offline rebuild."""
+        state = self.conn.execute("SELECT * FROM source_chunk_index_state WHERE source_id=?", (source_id,)).fetchone()
+        source = self.get_source(source_id)
+        if not state or not source or source.get("deleted_at"):
+            return False
+        from ..parsing.registry import parser_for_path
+        try:
+            parser = parser_for_path(str(source.get("raw_path") or ""), parser_id or None)
+        except ValueError:
+            return False
+        return (state["chunker_version"] == chunker_identity(chunk_config)
+                and state["parser_id"] == parser.name and state["parser_version"] == parser.version
+                and state["source_hash"] == source["sha256"]
+                and state["chunk_count"] == self.count_source_chunks(source_id))
+
+    def index_source_chunks(self, source_id: str, pages: Iterable[Any], parser_version: str = "",
+                            chunk_config: Optional[Dict[str, Any]] = None, blocks: Optional[Iterable[Any]] = None,
+                            parser_id: str = "") -> int:
         """Replace one source's exact page slices (never calls an LLM).
 
         A separate source index is deliberately independent of generated Wiki
         pages. Deep enrichment cannot silently hide unquoted source content.
         """
         pages = list(pages)
-        entries = list(source_chunks(pages))
-        from ..parsing.pdf import PARSER_VERSION, TEXT_PARSER_VERSION
+        settings = chunk_settings(chunk_config)
+        entries = list(source_chunks(pages, **settings, blocks=list(blocks or [])))
+        from ..parsing.registry import parser_for_path
         source = self.get_source(source_id)
         raw = Path(str((source or {}).get("raw_path") or ""))
-        parser_version = parser_version or (PARSER_VERSION if raw.suffix.lower() == ".pdf" else TEXT_PARSER_VERSION)
+        parser = parser_for_path(raw, parser_id or None)
+        parser_id = parser.name
+        parser_version = parser_version or parser.version
+        if parser_version != parser.version:
+            raise ValueError("The indexed parser version does not match the selected parser")
         source_hash = str((source or {}).get("sha256") or source_id)
         if not raw.is_file() or hashlib.sha256(raw.read_bytes()).hexdigest() != source_hash:
             raise ValueError("Source original is missing or its hash changed")
@@ -341,17 +390,24 @@ class Database:
             self.conn.execute("DELETE FROM source_chunks WHERE source_id=?", (source_id,))
             for item in entries:
                 cursor = self.conn.execute(
-                    """INSERT INTO source_chunks(source_id,page_number,chunk_index,char_start,char_end,content,source_hash,parser_version,page_digest)
-                       VALUES(?,?,?,?,?,?,?,?,?)""",
+                    """INSERT INTO source_chunks(source_id,page_number,chunk_index,char_start,char_end,content,
+                       source_hash,parser_version,page_digest,parser_id,chunker_version,section,parent_index,
+                       parent_char_start,parent_char_end,parent_content,previous_chunk_index,next_chunk_index)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (source_id, item["page_number"], item["chunk_index"],
                      item["char_start"], item["char_end"], item["content"], source_hash,
-                     parser_version, digests[item["page_number"]]),
+                     parser_version, digests[item["page_number"]], parser_id, item["chunker_version"],
+                     item["section"], item["parent_index"], item["parent_char_start"], item["parent_char_end"],
+                     item["parent_content"], item["previous_chunk_index"], item["next_chunk_index"]),
                 )
                 if self.source_fts_available:
                     self.conn.execute(
                         "INSERT INTO source_chunks_fts(rowid,content) VALUES(?,?)",
                         (cursor.lastrowid, item["content"]),
                     )
+            self.conn.execute("""INSERT OR REPLACE INTO source_chunk_index_state
+                (source_id,chunker_version,parser_id,parser_version,source_hash,chunk_count) VALUES(?,?,?,?,?,?)""",
+                (source_id, chunker_identity(settings), parser_id, parser_version, source_hash, len(entries)))
         return len(entries)
 
     def delete_source_chunks(self, source_id: str) -> None:
@@ -366,6 +422,62 @@ class Database:
                         (row["id"], row["content"]),
                     )
             self.conn.execute("DELETE FROM source_chunks WHERE source_id=?", (source_id,))
+            self.conn.execute("DELETE FROM source_chunk_index_state WHERE source_id=?", (source_id,))
+            if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_embeddings'").fetchone():
+                self.conn.execute("DELETE FROM source_embeddings WHERE source_id=?", (source_id,))
+
+    def _validated_source_chunk(self, row: Dict[str, Any], cache: Dict[Any, Any]) -> Dict[str, Any]:
+        item = dict(row)
+        # A source-chunk SQLite id is never a Wiki page id.
+        item.pop("id", None)
+        source_id = str(item.get("source_id") or "")
+        parser_id = str(item.get("parser_id") or "")
+        key = (source_id, parser_id)
+        if key not in cache:
+            try:
+                raw = Path(str(item.get("raw_path") or ""))
+                if not raw.is_file() or hashlib.sha256(raw.read_bytes()).hexdigest() != str(item.get("sha256") or ""):
+                    cache[key] = None
+                else:
+                    from ..parsing.pdf import parse_file
+                    parsed = parse_file(raw, backend=parser_id or None)
+                    cache[key] = ({int(page.number): page.text for page in parsed.pages}, parsed.parser_version)
+            except (OSError, ValueError, RuntimeError):
+                cache[key] = None
+        original = cache[key]
+        if original is None or item.get("source_hash") != item.get("sha256") or item.get("parser_version") != original[1]:
+            return {}
+        page_text = original[0].get(int(item["page_number"]), "")
+        start, end = int(item["char_start"]), int(item["char_end"])
+        if not 0 <= start < end <= len(page_text) or page_text[start:end] != item.get("content"):
+            return {}
+        if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != item.get("page_digest"):
+            return {}
+        first, last = item.get("parent_char_start"), item.get("parent_char_end")
+        if not (isinstance(first, int) and isinstance(last, int) and 0 <= first <= start < end <= last <= len(page_text)
+                and page_text[first:last] == item.get("parent_content")):
+            # Older indexes have no parent metadata; corrupted expansion is
+            # excluded while a separately verified child remains usable.
+            item.update(parent_index=None, parent_char_start=None, parent_char_end=None, parent_content="")
+        item["source_hash_verified"] = True
+        item["evidence_text"] = item["content"]
+        item["locator"] = f"page:{item['page_number']}#chars={start}-{end}"
+        return item
+
+    def source_chunk_context(self, source_id: str, page_number: int, chunk_index: int) -> Dict[str, Any]:
+        """Return a verified child/parent plus at most two same-page neighbors."""
+        rows = self.conn.execute("""SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256
+            FROM source_chunks c JOIN sources s ON s.id=c.source_id LEFT JOIN papers p ON p.id=c.source_id
+            WHERE c.source_id=? AND c.page_number=? AND c.chunk_index BETWEEN ? AND ?
+            AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED' ORDER BY c.chunk_index""",
+            (source_id, page_number, max(0, chunk_index - 1), chunk_index + 1)).fetchall()
+        cache: Dict[Any, Any] = {}
+        values = [self._validated_source_chunk(dict(row), cache) for row in rows]
+        center = next((item for item in values if item and item["chunk_index"] == chunk_index), {})
+        if not center:
+            return {}
+        center["neighbors"] = [item for item in values if item and item["chunk_index"] != chunk_index]
+        return center
 
     def search_source_chunks(self, query: str, limit: int = 8, source_id: str = "") -> List[Dict[str, Any]]:
         """Retrieve immutable source excerpts independently of Wiki generation."""
@@ -380,8 +492,7 @@ class Database:
             params.append(source_id)
         where = " AND ".join(conditions)
         prefix = (
-            "SELECT c.source_id,c.page_number,c.chunk_index,c.char_start,c.char_end,"
-            "c.content,c.source_hash,c.parser_version,c.page_digest,p.title,s.original_name,s.raw_path,s.sha256 "
+            "SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256 "
             "FROM source_chunks c "
             "LEFT JOIN papers p ON p.id=c.source_id "
             "JOIN sources s ON s.id=c.source_id "
@@ -411,30 +522,11 @@ class Database:
         result: List[Dict[str, Any]] = []
         validated: Dict[str, Any] = {}
         for row in rows:
-            item = dict(row)
-            content = item.pop("content")
+            item = self._validated_source_chunk(dict(row), validated)
+            if not item:
+                continue
+            content = item["content"]
             source_key = str(item["source_id"])
-            if source_key not in validated:
-                try:
-                    raw = Path(str(item.get("raw_path") or ""))
-                    if not raw.is_file() or hashlib.sha256(raw.read_bytes()).hexdigest() != str(item.get("sha256") or ""):
-                        validated[source_key] = None
-                    else:
-                        from ..parsing.pdf import parse_file, PARSER_VERSION, TEXT_PARSER_VERSION
-                        parsed = parse_file(raw)
-                        version = PARSER_VERSION if raw.suffix.lower() == ".pdf" else TEXT_PARSER_VERSION
-                        validated[source_key] = ({int(page.number): page.text for page in parsed.pages}, version)
-                except (OSError, ValueError, RuntimeError):
-                    validated[source_key] = None
-            original = validated[source_key]
-            if original is None or item.get("source_hash") != item.get("sha256") or item.get("parser_version") != original[1]:
-                continue
-            page_text = original[0].get(int(item["page_number"]), "")
-            start, stop = int(item["char_start"]), int(item["char_end"])
-            if not 0 <= start < stop <= len(page_text) or page_text[start:stop] != content:
-                continue
-            if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != item.get("page_digest"):
-                continue
             at = content.casefold().find(text.casefold())
             if at < 0:
                 at = next((content.casefold().find(t.casefold()) for t in _fallback_search_terms(text)
@@ -818,8 +910,12 @@ class Database:
         clauses: List[str] = []
         params: List[Any] = []
         if query.strip():
-            clauses.append("title LIKE ?")
-            params.append("%" + query.strip() + "%")
+            clauses.append("""(wiki_pages.title LIKE ? OR normalize_name(wiki_pages.title) LIKE ?
+                           OR EXISTS (SELECT 1 FROM aliases a WHERE a.entity_id=wiki_pages.id
+                                      AND (a.alias LIKE ? OR normalize_name(a.alias) LIKE ?)))""")
+            raw_query = "%" + query.strip() + "%"
+            normalized_query = "%" + (normalize_name(query) or query.strip()) + "%"
+            params.extend((raw_query, normalized_query, raw_query, normalized_query))
         if page_type.strip():
             clauses.append("type = ?")
             params.append(page_type.strip())
@@ -834,8 +930,12 @@ class Database:
         clauses: List[str] = []
         params: List[Any] = []
         if query.strip():
-            clauses.append("title LIKE ?")
-            params.append("%" + query.strip() + "%")
+            clauses.append("""(wiki_pages.title LIKE ? OR normalize_name(wiki_pages.title) LIKE ?
+                           OR EXISTS (SELECT 1 FROM aliases a WHERE a.entity_id=wiki_pages.id
+                                      AND (a.alias LIKE ? OR normalize_name(a.alias) LIKE ?)))""")
+            raw_query = "%" + query.strip() + "%"
+            normalized_query = "%" + (normalize_name(query) or query.strip()) + "%"
+            params.extend((raw_query, normalized_query, raw_query, normalized_query))
         if page_type.strip():
             clauses.append("type = ?")
             params.append(page_type.strip())
@@ -865,6 +965,7 @@ class Database:
         rows = self.conn.execute(
             """SELECT ps.source_id,ps.source_path,ps.locator,ps.page_number,
                       ps.section,ps.evidence_text,ps.char_start,ps.char_end,ps.paragraph,ps.confidence,
+                      ps.parser_id,ps.parser_version,
                       s.original_name,s.raw_path,s.sha256
                FROM page_sources ps LEFT JOIN sources s ON s.id=ps.source_id
                WHERE ps.page_id=? AND s.deleted_at IS NULL ORDER BY s.original_name,ps.source_id""",
@@ -872,7 +973,7 @@ class Database:
         ).fetchall()
         return verified + [dict(row) for row in rows if row["source_id"] not in verified_ids]
 
-    def enrich_source_evidence(self, source_id: str, pages: Iterable[Any]) -> int:
+    def enrich_source_evidence(self, source_id: str, pages: Iterable[Any], parser_id: str = "", parser_version: str = "") -> int:
         """Attach a reproducible page/character locator to every derived Wiki page.
 
         The locator points into the immutable parsed source, not into generated Wiki
@@ -936,10 +1037,10 @@ class Database:
             section = title if exact else "source excerpt (fallback)"
             self.conn.execute(
                 """UPDATE page_sources SET locator=?,page_number=?,section=?,evidence_text=?,
-                     char_start=?,char_end=?,paragraph=?,confidence=? WHERE page_id=? AND source_id=?""",
+                     char_start=?,char_end=?,paragraph=?,confidence=?,parser_id=?,parser_version=? WHERE page_id=? AND source_id=?""",
                 (locator, page_number, section, evidence, paragraph_start, char_end,
                  len(re.findall(r"\n\s*\n", text[:paragraph_start])) + 1,
-                 "keyword_hit" if exact else "source_excerpt_fallback", int(row["id"]), source_id),
+                 "keyword_hit" if exact else "source_excerpt_fallback", parser_id, parser_version, int(row["id"]), source_id),
             )
             updated += 1
         self.conn.commit()
@@ -1176,6 +1277,11 @@ class Database:
                     source_by_path[str(value)] = source_id
                     source_by_path[Path(str(value)).as_posix()] = source_id
         page_ids: Dict[str, int] = {}
+        title_targets: Dict[str, set] = {}
+        alias_targets: Dict[str, set] = {}
+        # Aliases describe the current page set only. Rebuilding them removes
+        # renamed/removed aliases and orphan rows without invalidating chunks.
+        self.conn.execute("DELETE FROM aliases")
         changed_count = 0
         for path in pages:
             content = path.read_text(encoding="utf-8")
@@ -1191,6 +1297,24 @@ class Database:
                 cursor = self.conn.execute("INSERT INTO wiki_pages(title,type,path,created_at,updated_at) VALUES(?,?,?,datetime('now'),datetime('now'))", (title, page_type, str(path)))
                 page_id = int(cursor.lastrowid)
             page_ids[str(path)] = page_id
+            title_key = normalize_name(title)
+            if title_key:
+                title_targets.setdefault(title_key, set()).add(page_id)
+            declared_aliases = front.get("aliases") or []
+            if isinstance(declared_aliases, str):
+                declared_aliases = [declared_aliases]
+            elif not isinstance(declared_aliases, list):
+                declared_aliases = []
+            display_title = front.get("display_title")
+            values = [value.strip() for value in declared_aliases if isinstance(value, str) and value.strip()]
+            if isinstance(display_title, str) and display_title.strip():
+                values.append(display_title.strip())
+            for alias in dict.fromkeys(values):
+                alias_key = normalize_name(alias)
+                if not alias_key:
+                    continue
+                self.conn.execute("INSERT OR IGNORE INTO aliases(entity_id,alias) VALUES(?,?)", (page_id, alias))
+                alias_targets.setdefault(alias_key, set()).add(page_id)
             changed = not old or old["content_hash"] != content_hash
             if changed:
                 changed_count += 1
@@ -1249,13 +1373,18 @@ class Database:
                 self.conn.execute("DELETE FROM wiki_fts WHERE page_id=?", (page_id,))
         self.conn.execute("DELETE FROM links")
         link_count = 0
-        by_title = {str(self.conn.execute("SELECT title FROM wiki_pages WHERE id=?", (page_id,)).fetchone()[0]).lower(): page_id for page_id in page_ids.values()}
         for path, source_id in page_ids.items():
             for target in wiki_links(Path(path).read_text(encoding="utf-8")):
-                target_id = by_title.get(target.lower())
-                if target_id and target_id != source_id:
-                    self.conn.execute("INSERT OR IGNORE INTO links(source_id,target_id,relation) VALUES(?,?,?)", (source_id, target_id, "REFERENCES"))
-                    link_count += 1
+                key = normalize_name(target)
+                # An untyped Wiki link cannot distinguish two methods, or a
+                # method and a dataset, sharing a name. Never choose arbitrarily.
+                # A unique canonical title takes precedence over alias matches.
+                targets = title_targets.get(key) or alias_targets.get(key, set())
+                if len(targets) == 1:
+                    target_id = next(iter(targets))
+                    if target_id != source_id:
+                        cursor = self.conn.execute("INSERT OR IGNORE INTO links(source_id,target_id,relation) VALUES(?,?,?)", (source_id, target_id, "REFERENCES"))
+                        link_count += cursor.rowcount
         # Legacy entity pages did not carry sources[] in frontmatter. Propagate
         # provenance across explicit Wiki links after direct mappings are known.
         for _ in range(3):

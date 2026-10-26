@@ -40,6 +40,9 @@ def _source_items(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "evidence_type": str(item.get("evidence_type") or "wiki_excerpt"),
             "verification_status": str(item.get("verification_status") or "source_locator"),
             "claim_id": item.get("claim_id"),
+            "retrieval_signals": list(item.get("retrieval_signals") or []),
+            "ranking_details": dict(item.get("ranking_details") or {}),
+            "expansion": dict(item.get("expansion") or {}),
         }
         value["provenance"] = [{
             "source_id": str(source.get("source_id") or source.get("sha256") or ""),
@@ -51,7 +54,11 @@ def _source_items(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "char_start": int(source.get("char_start") or 0), "char_end": int(source.get("char_end") or 0),
             "confidence": source.get("confidence"),
             "claim_id": source.get("claim_id"), "verification_status": source.get("verification_status"),
+            "parser_id": source.get("parser_id"), "parser_version": source.get("parser_version"),
         } for source in item.get("context_sources", item.get("sources")) or []]
+        child = item.get("matched_child") or {}
+        if child:
+            value["matched_child"] = {key: child[key] for key in ("char_start", "char_end", "section") if key in child}
         values.append(value)
     return values
 
