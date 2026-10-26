@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ..config import Config
 from ..models import ParsedDocument, StructuredPaper
+from ..parsing.registry import document_parser_identity, assert_paper_parser, parse_for_paper
 
 
 SCHEMA_VERSION = 1
@@ -53,7 +54,7 @@ def locate_quote(document: ParsedDocument, quote: str) -> Optional[Dict[str, Any
         if start < 0:
             continue
         first, last = positions[start], positions[start + len(needle) - 1] + 1
-        return {"quote": page.text[first:last], "evidence_text": page.text[first:last],
+        return {**document_parser_identity(document), "quote": page.text[first:last], "evidence_text": page.text[first:last],
                 "page_number": page.number, "page": page.number,
                 "char_start": first, "char_end": last,
                 "paragraph": len(re.findall(r"\n\s*\n", page.text[:first])) + 1,
@@ -163,6 +164,7 @@ def _associations(paper: StructuredPaper, candidate: Dict[str, Any], quote: str 
 
 def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: str,
                  existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    assert_paper_parser(document, paper)
     serial = paper.to_dict()
     serial.pop("source_path", None)
     # Timings/cache counters describe execution, not a new factual extraction.
@@ -212,7 +214,7 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
         requested_quote = str(supplied.get("quote") or candidate.get("quote") or "")
         located = locate_quote(document, requested_quote or statement)
         # LLM-supplied page/character offsets are deliberately discarded.
-        evidence = {"source_id": source_id, **(located or {
+        evidence = {"source_id": source_id, **document_parser_identity(document), **(located or {
             "quote": requested_quote, "evidence_text": requested_quote,
             "page_number": None, "page": None, "char_start": None, "char_end": None,
             "locator": "", "paragraph": None, "located": False, "match": "not_found"})}
@@ -233,11 +235,20 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
                         "proposition": proposition, "proposition_gate": "conservative_syntax_v1",
                         "statement_hash": statement_hash, "evidence_hash": evidence_hash, "verifier_version": VERIFIER_VERSION}
         previous = old.get(claim_id, {}).get("verification") or {}
+        old_evidence = previous_record.get("evidence") or {}
+        old_parser = (str(old_evidence.get("parser_id") or ""), str(old_evidence.get("parser_version") or ""))
+        new_parser = (str(evidence.get("parser_id") or ""), str(evidence.get("parser_version") or ""))
+        # Historical approvals lacking parser fields are compatible only with
+        # the unchanged builtin contracts, never an arbitrary plugin engine.
+        legacy_builtin = new_parser in {("pymupdf", "pymupdf-text-blocks-1"),
+                                        ("text", "text-paragraphs-1"), ("office-xml", "text-paragraphs-1")}
+        same_parser = old_parser == new_parser or (not old_parser[0] and legacy_builtin and
+                      (not old_parser[1] or old_parser[1] == new_parser[1]))
         associations = _associations(paper, candidate, evidence["quote"] if located else "")
         stable_claim = bool(supplement_compatible and same_attributes
                             and content_digest(previous_record.get("entities") or []) == content_digest(associations)
                             and previous.get("verifier_version") == VERIFIER_VERSION)
-        if ((same_extraction or stable_claim) and previous.get("method") == "human_review" and previous.get("statement_hash") == statement_hash
+        if ((same_extraction or stable_claim) and same_parser and previous.get("method") == "human_review" and previous.get("statement_hash") == statement_hash
                 and previous.get("evidence_hash") == evidence_hash and previous.get("status") in STATUSES
                 and (previous.get("status") != "supported" or bool(located))):
             verification = copy.deepcopy(previous)
@@ -299,7 +310,6 @@ class ClaimsService:
         if status not in STATUSES or not reason.strip():
             raise ValueError("审核必须提供有效状态和理由。")
         from ..index.database import Database
-        from ..parsing.pdf import parse_file
         database = Database(self.config.db_path)
         try:
             paper_record = database.get_paper(source_id)
@@ -311,7 +321,8 @@ class ClaimsService:
         if hashlib.sha256(raw.read_bytes()).hexdigest() != source_id:
             raise ValueError("原始文件哈希不符，不能确认事实。")
         paper = StructuredPaper.from_dict(json.loads((self.config.root / "data" / "extractions" / (source_id + ".json")).read_text(encoding="utf-8")))
-        bundle = self.prepare(source_id, paper, parse_file(raw), persist=False)
+        document = parse_for_paper(raw, paper)
+        bundle = self.prepare(source_id, paper, document, persist=False)
         claim = next((item for item in bundle["claims"] if item["claim_id"] == claim_id), None)
         if claim is None:
             raise FileNotFoundError("Claim not found")
@@ -327,7 +338,7 @@ class ClaimsService:
                      "evidence": {"quote": quote if quote is not None else claim["evidence"]["quote"]}}
             corrected = verify_paper(StructuredPaper.from_dict({**paper.to_dict(), "claims": [fixed],
                 "findings": [], "contributions": [], "limitations": [], "abstract": None,
-                "methodology": "", "research_problem": "", "methods": [], "datasets": []}), parse_file(raw), source_id)["claims"][0]
+                "methodology": "", "research_problem": "", "methods": [], "datasets": []}), document, source_id)["claims"][0]
             # Keep identity stable for this reviewed fact; remember the correction
             # in its extraction input for future deterministic recompilation.
             corrected["claim_id"] = claim_id
@@ -344,6 +355,6 @@ class ClaimsService:
         # No corrected factual prose is written into immutable raw files.
         if statement is not None or quote is not None:
             claim["correction"] = {"statement": claim["statement"], "quote": claim["evidence"]["quote"],
-                                   "original_statement_hash": content_digest(next(item["statement"] for item in verify_paper(paper, parse_file(raw), source_id)["claims"] if item["claim_id"] == claim_id))}
+                                   "original_statement_hash": content_digest(next(item["statement"] for item in verify_paper(paper, document, source_id)["claims"] if item["claim_id"] == claim_id))}
         self.write(self.path(source_id), bundle)
         return claim

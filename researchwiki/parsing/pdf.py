@@ -7,8 +7,8 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
-from ..models import DocumentBlock, Page, ParsedDocument
-from ..extraction.quality import assess_document
+from ..models import DocumentAsset, DocumentBlock, Page, ParsedDocument
+from .quality import assess_document
 
 
 PARSER_VERSION = "pymupdf-text-blocks-1"
@@ -81,7 +81,7 @@ def _parsed_text(text: str, source_kind: str) -> ParsedDocument:
     return parsed
 
 
-def parse_file(path: Union[str, Path]) -> ParsedDocument:
+def _builtin_parse_file(path: Union[str, Path]) -> ParsedDocument:
     """Parse a PDF through PyMuPDF, with plain-text support for smoke tests and notes."""
     source = Path(path)
     if not source.exists():
@@ -97,12 +97,27 @@ def parse_file(path: Union[str, Path]) -> ParsedDocument:
             if info.file_size > 20 * 1024 * 1024:
                 raise ValueError("DOCX document body exceeds the 20 MiB parsing limit")
             body = ElementTree.fromstring(archive.read(info))
+            # Keep logical references to embedded media without extracting
+            # files or making network requests. Their bytes remain in the DOCX.
+            assets = []
+            for member in archive.namelist():
+                relative = Path(member)
+                if (member.startswith("word/media/") and ".." not in relative.parts
+                        and not member.endswith("/")):
+                    suffix = relative.suffix.lower()
+                    media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                             ".gif": "image/gif", ".svg": "image/svg+xml", ".webp": "image/webp"}.get(suffix)
+                    if media:
+                        assets.append(DocumentAsset("asset_" + hashlib.sha256(member.encode()).hexdigest()[:16],
+                                                    "zip-member:" + member, media))
         ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
         text = "\n\n".join(
             "".join(paragraph.itertext()).strip()
             for paragraph in body.findall(".//w:p", ns)
         ).strip()
-        return _parsed_text(text, "docx")
+        parsed = _parsed_text(text, "docx")
+        parsed.assets = assets
+        return parsed
     try:
         import pymupdf  # type: ignore
     except ImportError:
@@ -117,11 +132,20 @@ def parse_file(path: Union[str, Path]) -> ParsedDocument:
         blocks: List[DocumentBlock] = []
         section = "front_matter"
         unaligned = 0
+        assets: List[DocumentAsset] = []
         for index, pdf_page in enumerate(document):
             # Keep the previous parser's unsorted text stream. Reordering it
             # would silently invalidate historical evidence character offsets.
             page = Page(number=index + 1, text=pdf_page.get_text("text", sort=False))
             pages.append(page)
+            # Images stay references to the immutable PDF. Do not manufacture
+            # source text from OCR/caption models during offline parsing.
+            for image_index, image in enumerate(pdf_page.get_images(full=True)):
+                xref = int(image[0])
+                assets.append(DocumentAsset(
+                    f"pdf_image_{page.number}_{image_index}_{xref}",
+                    f"pdf-image:page/{page.number}/xref/{xref}", page=page.number,
+                ))
             cursor = 0
             page_blocks: List[DocumentBlock] = []
             for raw in pdf_page.get_text("blocks", sort=False):
@@ -147,6 +171,7 @@ def parse_file(path: Union[str, Path]) -> ParsedDocument:
                         section = value.section
             blocks.extend(page_blocks)
     parsed = ParsedDocument(text="\n\n".join(page.text for page in pages), pages=pages, blocks=blocks)
+    parsed.assets = assets
     parsed.quality = assess_document(parsed, source_kind="pdf")
     parsed.quality["parser_version"] = PARSER_VERSION
     parsed.quality["signals"]["blocks"] = len(blocks)
@@ -154,3 +179,9 @@ def parse_file(path: Union[str, Path]) -> ParsedDocument:
         parsed.quality["issues"].append({"code": "bbox_alignment_unavailable", "severity": "warning",
             "message": "部分版面块无法匹配原有文字流，保留原页字符定位，未猜测其边界框。"})
     return parsed
+
+
+def parse_file(path: Union[str, Path], backend: Optional[str] = None) -> ParsedDocument:
+    """Compatibility entry point for the replaceable offline parser registry."""
+    from .registry import parse_document
+    return parse_document(path, backend=backend)

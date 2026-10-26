@@ -5,7 +5,7 @@ import re
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Sequence, Optional, Set, Tuple
 
 
 ALIASES = {
@@ -116,16 +116,18 @@ def retrieve_evidence(database: Any, question: str, top_k: int = 8, profile: str
     return ranked
 
 
-def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents: Dict[str, Any]) -> Dict[str, Any]:
+def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents: Dict[Any, Any]) -> Dict[str, Any]:
     """Check the current immutable file and parser slice, never a model locator."""
     from ..parsing.pdf import parse_file
     source_id = str(span.get("source_id") or span.get("sha256") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", source_id):
         return {}
-    if source_id not in documents:
+    parser_id = str(span.get("parser_id") or "")
+    cache_key = (source_id, parser_id)
+    if cache_key not in documents:
         record = database.get_source(source_id) or {}
         if not record or record.get("deleted_at"):
-            documents[source_id] = None
+            documents[cache_key] = None
         else:
             raw_path = Path(str(record.get("raw_path") or span.get("raw_path") or ""))
             if not raw_path.is_absolute():
@@ -137,13 +139,16 @@ def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents:
                         digest.update(part)
                 if digest.hexdigest() != source_id:
                     raise ValueError("source hash changed")
-                documents[source_id] = (parse_file(raw_path), record, raw_path)
+                parsed = parse_file(raw_path, backend=parser_id) if parser_id else parse_file(raw_path)
+                documents[cache_key] = (parsed, record, raw_path)
             except (OSError, ValueError, RuntimeError):
-                documents[source_id] = None
-    cached = documents[source_id]
+                documents[cache_key] = None
+    cached = documents[cache_key]
     if cached is None:
         return {}
     document, record, raw_path = cached
+    if span.get("parser_version") and getattr(document, "parser_version", "") and span["parser_version"] != document.parser_version:
+        return {}
     try:
         page_number, start, end = int(span.get("page_number")), int(span.get("char_start")), int(span.get("char_end"))
         page = next(page for page in document.pages if page.number == page_number)
@@ -160,7 +165,8 @@ def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents:
 
 
 def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
-                    evidence_scope: str = "hybrid") -> List[Dict[str, Any]]:
+                    evidence_scope: str = "hybrid",
+                    on_stage: Optional[Callable[[Dict[str, Any]], None]] = None) -> List[Dict[str, Any]]:
     """Recall supported Wiki claims and exact original-text spans in one pass.
 
     A retrieval identity names an evidence object, never a shared SQLite integer
@@ -170,20 +176,30 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
         raise ValueError("evidence_scope must be hybrid or wiki")
     if not question.strip() or top_k <= 0:
         return []
-    from ..retrieval.search import search
+    from ..retrieval.search import search, fusion_settings
+    from ..retrieval.vector import source_vector_search
+    from ..retrieval.ranking import fuse_rankings, rank_evidence
+    def emit(stage: str, status: str = "completed", **detail: Any) -> None:
+        if on_stage:
+            on_stage({"stage": stage, "status": status, **detail})
     top_k = min(int(top_k), 100)
     recall_k = min(100, max(top_k * 4, 24))
     source_scope, residual_question = named_paper_scope(database, question)
+    emit("query_understanding", terms=len(query_terms(question)), scoped_sources=len(source_scope or []))
+    emit("parallel_retrieval", "running")
+    vector_context: Dict[str, Any] = {}
+    fusion = fusion_settings(config.retrieval.get("fusion"))
     wiki_pages = search(database, question, top_k=recall_k,
                         vector_config=config.retrieval.get("vector", {}),
-                        graph_expansion=bool(config.retrieval.get("graph_expansion", True)))
+                        graph_expansion=bool(config.retrieval.get("graph_expansion", True)),
+                        fusion_config=fusion, embedding_context=vector_context)
     try:
         manifest = json.loads((config.wiki_root / "manifest.json").read_text(encoding="utf-8"))
         claims_by_path = {str((config.root / page["path"]).resolve()): page.get("claims", [])
                           for page in manifest.get("pages", []) if isinstance(page, dict)}
     except (OSError, ValueError, TypeError, KeyError):
         claims_by_path = {}
-    documents: Dict[str, Any] = {}
+    documents: Dict[Any, Any] = {}
     supported, seen = [], set()
     for page in wiki_pages:
         path = Path(str(page.get("path") or ""))
@@ -222,6 +238,10 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             raw_rows = [row for source_id in sorted(source_scope)
                         for row in database.search_source_chunks(residual_question or question,
                                    limit=min(40, recall_k), source_id=source_id)]
+        vectors = source_vector_search(database, question, config.retrieval.get("vector", {}), recall_k,
+                                       query_vector=vector_context.get("query_vector", []), source_scope=source_scope)
+        raw_rows = fuse_rankings([("original_text", raw_rows, fusion["keyword_weight"]),
+                                  ("source_vector", vectors, fusion["vector_weight"])], fusion["rank_constant"])
         for row in raw_rows:
             if source_scope is not None and str(row.get("source_id") or "") not in source_scope:
                 continue
@@ -233,13 +253,92 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                 continue
             seen.add(key)
             span.update(confidence="raw_excerpt", verification_status="raw_excerpt", evidence_type="raw_excerpt")
-            original.append({"retrieval_key": key, "evidence_type": "raw_excerpt", "verification_status": "raw_excerpt",
+            row.pop("id", None)
+            row.pop("page_id", None)
+            original.append({**row, "retrieval_key": key, "evidence_type": "raw_excerpt", "verification_status": "raw_excerpt",
                              "title": str(row.get("title") or span["original_name"]), "type": "source",
                              "path": span["raw_path"], "content": span["evidence_text"], "sources": [span],
-                             "retrieval_signals": ["original_text"], "score": float(row.get("score") or 0)})
-    # Supported findings lead; reserve original-text coverage when both exist.
-    wiki_slots = top_k if not original else max(1, top_k - max(1, top_k // 3))
-    values = supported[:wiki_slots] + original[:max(0, top_k - min(len(supported), wiki_slots))]
-    if len(values) < top_k:
-        values.extend(supported[wiki_slots:wiki_slots + top_k - len(values)])
-    return values[:top_k]
+                             "retrieval_signals": row.get("retrieval_signals") or ["original_text"],
+                             "score": float(row.get("score") or 0)})
+    emit("parallel_retrieval", wiki_pages=len(wiki_pages), raw_candidates=len(original),
+         vector_status=vector_context.get("vector_status", "disabled"),
+         parallel_embedding=bool(vector_context.get("parallel_embedding")))
+    emit("evidence_validation", supported_claims=len(supported), valid_raw_excerpts=len(original))
+    # Bound both channels before expensive reranking/MMR, and retain both kinds.
+    candidates = supported[:recall_k] + original[:recall_k]
+    candidates.sort(key=lambda item: -float(item.get("normalized_retrieval_score") or 0))
+    emit("rerank", "running", candidates=len(candidates))
+    ranked, ranking_stats = rank_evidence(question, candidates, recall_k, config.retrieval)
+    emit("rerank", **ranking_stats)
+    expanded, expanded_keys = [], set()
+    for item in ranked:
+        item = _expand_raw_context(config, database, item, documents)
+        if item["retrieval_key"] in expanded_keys:
+            continue
+        expanded_keys.add(item["retrieval_key"])
+        expanded.append(item)
+    selected = expanded[:top_k]
+    if top_k >= 2 and selected:
+        for kind in ("supported_claim", "raw_excerpt"):
+            if not any(item.get("evidence_type") == kind for item in selected):
+                alternate = next((item for item in expanded[top_k:] if item.get("evidence_type") == kind), None)
+                if alternate:
+                    selected[-1] = alternate
+    emit("context_expansion", selected=len(selected), expanded=sum(bool(item.get("expansion")) for item in selected))
+    return selected
+
+
+def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
+                        documents: Dict[Any, Any]) -> Dict[str, Any]:
+    """Expand exact source context only after ranking; never promote its status."""
+    from ..retrieval.ranking import finite_number
+    if item.get("evidence_type") != "raw_excerpt" or not item.get("sources"):
+        return item
+    value = config.retrieval.get("expansion")
+    options = value if isinstance(value, dict) else {}
+    parent_enabled = bool(options.get("parent", True))
+    neighbor_count = int(finite_number(options.get("neighbors"), 0, 0, 2))
+    if not parent_enabled and not neighbor_count:
+        return item
+    maximum = int(finite_number(options.get("max_chars"), 2400, 512, 16000))
+    child = item["sources"][0]
+    source_id, page_number = child["source_id"], int(child["page_number"])
+    context = item
+    get_context = getattr(database, "source_chunk_context", None)
+    # Parent metadata already travelled with the recalled child. Reparse via
+    # the database context helper only when neighbors were explicitly enabled.
+    if neighbor_count and callable(get_context) and item.get("chunk_index") is not None:
+        try:
+            context = get_context(source_id, page_number, int(item["chunk_index"])) or item
+        except (TypeError, ValueError, OSError, RuntimeError):
+            return item
+    start, end = int(child["char_start"]), int(child["char_end"])
+    kind = "neighbors"
+    if parent_enabled and context.get("parent_content"):
+        parent = {**child, "char_start": context.get("parent_char_start"),
+                  "char_end": context.get("parent_char_end"), "evidence_text": context["parent_content"]}
+        valid = _validated_span(config, database, parent, documents)
+        if valid and valid["char_start"] <= start and end <= valid["char_end"] and len(valid["evidence_text"]) <= maximum:
+            start, end, kind = valid["char_start"], valid["char_end"], "parent"
+    for adjacent in list(context.get("neighbors") or [])[:neighbor_count * 2]:
+        neighbor = _validated_span(config, database, {**adjacent, "source_id": source_id}, documents)
+        if not neighbor or neighbor["page_number"] != page_number:
+            continue
+        first, last = min(start, neighbor["char_start"]), max(end, neighbor["char_end"])
+        if last - first <= maximum:
+            start, end = first, last
+    if (start, end) == (child["char_start"], child["char_end"]):
+        return item
+    document = documents[(source_id, str(child.get("parser_id") or ""))][0]
+    page = next(page for page in document.pages if page.number == page_number)
+    quote = page.text[start:end]
+    span = _validated_span(config, database, {**child, "char_start": start, "char_end": end,
+                           "evidence_text": quote, "content": quote, "quote": quote}, documents)
+    if not span:
+        return item
+    return {**item, "content": quote, "sources": [span],
+            "retrieval_key": f"raw:{source_id}:{page_number}:{start}:{end}",
+            "matched_child": {"content": item["content"], "sources": [child],
+                              "char_start": child["char_start"], "char_end": child["char_end"],
+                              "section": item.get("section", "")},
+            "expansion": {"kind": kind, "original_chars": len(item["content"]), "expanded_chars": len(quote)}}

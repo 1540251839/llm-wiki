@@ -13,6 +13,7 @@ const state = {
   libraryId: null,
   currentAnswer: null,
   compilationBusy: false,
+  entities: { revision: null, requestId: 0, detailRequestId: 0, busy: false, selected: null, preview: null, pendingUndo: null, pendingReject: null, data: null },
   graph: { nodes: [], edges: [], visibleTypes: new Set(), scale: 1, panX: 0, panY: 0, dragging: false, center: "", renderer: "svg", g6: null },
 };
 
@@ -27,6 +28,11 @@ const escapeHTML = (value) => String(value ?? "")
   .replaceAll("'", "&#039;");
 
 async function api(path, options = {}) {
+  if (path.startsWith("/api/entities/") && String(options.method || "GET").toUpperCase() !== "GET") {
+    const headers = new Headers(options.headers || {});
+    headers.set("X-RW-Config-Action", "1");
+    options = {...options, headers};
+  }
   const response = await fetch(path, options);
   const type = response.headers.get("content-type") || "";
   const payload = type.includes("application/json") ? await response.json() : await response.text();
@@ -34,7 +40,10 @@ async function api(path, options = {}) {
     let detail = typeof payload === "object" ? payload.detail : payload;
     if (Array.isArray(detail)) detail = detail.map((item) => item?.msg || JSON.stringify(item)).join("；");
     else if (detail && typeof detail === "object") detail = JSON.stringify(detail);
-    throw new Error(detail || `HTTP ${response.status}`);
+    const error = new Error(detail || `HTTP ${response.status}`);
+    error.status = response.status;
+    error.payload = payload;
+    throw error;
   }
   return payload;
 }
@@ -72,7 +81,7 @@ function showView(name) {
   if (!document.getElementById(`view-${name}`)) name = "documents";
   state.activeView = name;
   history.replaceState(null, "", `#${name}`);
-  $$(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === name));
+  $$(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === (name === "entities" ? "wiki" : name)));
   $$(".view").forEach((node) => node.classList.toggle("active", node.id === `view-${name}`));
   const labels = {
     dashboard: ["OVERVIEW", "知识工作台"],
@@ -83,6 +92,7 @@ function showView(name) {
     ask: ["SOURCE-AWARE QA", "可溯源问答"],
     reviews: ["HUMAN REVIEW", "Review 队列"],
     settings: ["RUNTIME", "系统设置"],
+    entities: ["ENTITY GOVERNANCE", "实体去重审核"],
   };
   const label = labels[name] || labels.documents;
   $("#view-eyebrow").textContent = label[0];
@@ -94,6 +104,7 @@ function showView(name) {
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
   if (name === "ask") renderAskHistory();
+  if (name === "entities") loadEntityGovernance();
 }
 
 async function loadHealth() {
@@ -187,7 +198,7 @@ async function loadDocuments() {
     const body = $("#documents-body");
     $("#documents-empty").classList.toggle("hidden", value.items.length > 0);
     body.innerHTML = value.items.map((item) => {
-      const authors = item.authors?.length ? item.authors.slice(0, 2).join("、") : "—";
+      const authors = item.authors?.length ? item.authors.slice(0, 2).join("、")+(item.authors.length>2?` 等 ${item.authors.length} 人`:"") : "待核对";
       return `<tr>
         <td><span class="doc-title">${escapeHTML(item.title)}</span><span class="doc-file">${escapeHTML(item.source_name || item.raw_name || item.id.slice(0, 12))}${item.job?.stage ? ` · ${escapeHTML(item.job.stage)}` : ""}</span></td>
         <td><span class="badge ${statusClass(item.status)}">${statusLabels[item.status] || escapeHTML(item.status)}</span></td>
@@ -221,6 +232,20 @@ function renderJobProgress(job) {
   return `<div class="detail-section"><h3>处理进度与耗时</h3>${progress.total ? `<p>${progress.stage === "analysis" ? "分析" : "抽取"} · 当前第 ${escapeHTML(progress.current || 0)}/${escapeHTML(progress.total)} 块 · 已完成 ${escapeHTML(progress.completed || 0)} · 本次复用 ${escapeHTML(progress.cached || 0)}</p><p>${escapeHTML(statusLabels[progress.status] || progress.status || "处理中")}${progress.split_depth ? ` · 拆分层数 ${escapeHTML(progress.split_depth)}` : ""}</p><small>${escapeHTML(progress.chunk_id || "")}</small>` : ""}${Object.keys(model).length && progress.status !== "started" ? `<p>模型结束原因 ${escapeHTML(model.finish_reason || "未提供")} · 输出 ${escapeHTML(usage.completion_tokens ?? "—")} tokens${progress.status === "cached" ? "（历史缓存，本次未调用模型）" : ` · 请求尝试 ${escapeHTML(model.requests ?? model.request_count ?? model.request_attempts ?? model.http_attempts ?? "—")}`}</p>` : ""}${totals ? `<p>${escapeHTML(totals)}</p>` : ""}${timing ? `<p class="aside-note">${timing}</p>` : ""}</div>`;
 }
 
+function renderBibliographicDetails(item) {
+  const metadata=item.bibliographic || item.extraction?.extraction_meta?.bibliographic;
+  if(!metadata || typeof metadata!=="object")return "";
+  const year=metadata.year||{}, labels={publication_header:"明确的出版/会议记录",publication_date:"出版日期",explicit_publication_year:"明确标注的出版年份",arxiv_first_submission:"arXiv 首次提交年份",first_submission:"首次提交年份",copyright:"版权年份（可进一步核对）"};
+  const history=Array.isArray(year.date_history)?year.date_history:[];
+  const sources=[...(metadata.title?.evidence||[]),...(metadata.authors?.evidence||[]),...(year.selected?[year.selected]:[])];
+  const unique=[...new Map(sources.filter(row=>row?.quote&&Number.isInteger(row.char_start)&&Number.isInteger(row.char_end)).map(row=>[`${row.page}:${row.char_start}:${row.char_end}`,row])).values()];
+  const dateLabel=row=>/last updated|更新/i.test(row.quote||"")?"版本更新年份":/received|收稿/i.test(row.quote||"")?"收稿年份":/accepted|录用/i.test(row.quote||"")?"录用年份":row.kind==="arxiv_version_date"?"arXiv 版本年份":"修订或编辑年份";
+  return `<details class="advanced-details bibliographic-details"><summary>著录依据与日期区分（离线识别）</summary><p class="muted">${escapeHTML((labels[year.selected?.rule]||"缺失或冲突的著录字段保持待核对；不采用文件名、创建日期或参考文献年份。")+(year.selected?.value?` · ${year.selected.value}`:""))}</p>`+
+    history.map(row=>`<p><strong>${escapeHTML(dateLabel(row))}：</strong>${escapeHTML(row.year)} <small>${escapeHTML(row.quote||"")}</small></p>`).join("")+
+    unique.map(row=>`<div class="evidence-item"><p>${escapeHTML(row.quote)}</p><a href="/api/documents/${encodeURIComponent(item.id)}/evidence?page=${Number(row.page)||1}&start=${row.char_start}&end=${row.char_end}" target="_blank" rel="noopener">第 ${Number(row.page)||1} 页 · 字符 ${row.char_start}–${row.char_end} ↗</a></div>`).join("")+
+    '<p class="muted">这些定位用于核对书目信息，不表示研究论断已获支持。</p></details>';
+}
+
 async function openDocument(id) {
   state.documentDetailId = id;
   const dialog = $("#document-dialog");
@@ -239,12 +264,15 @@ async function openDocument(id) {
       <div class="detail-grid">
         <div class="detail-cell"><span>处理状态</span><strong>${escapeHTML(statusLabels[item.status] || item.status)}</strong></div>
         <div class="detail-cell"><span>内容质量</span>${qualityBadge(item.quality)}</div>
+        <div class="detail-cell"><span>作者（按原文顺序）</span><strong>${escapeHTML((item.authors||[]).join("、")||"待核对")}</strong></div>
+        <div class="detail-cell"><span>著录年份</span><strong>${escapeHTML(item.year||"待核对")}</strong></div>
         <div class="detail-cell"><span>原始文件</span><strong>${escapeHTML(item.raw_name || item.source_name || "—")}</strong></div>
         <div class="detail-cell"><span>文档 ID</span><strong title="${escapeHTML(item.id)}">${escapeHTML(item.id.slice(0, 16))}…</strong></div>
         <div class="detail-cell"><span>队列阶段</span><strong>${escapeHTML(job.stage || "—")}</strong></div>
         <div class="detail-cell"><span>处理模式 / 尝试</span><strong>${escapeHTML(extraction.extraction_mode || job.quality_mode || "basic")} · ${escapeHTML(job.attempts || 0)}/${escapeHTML(job.max_attempts || 0)}</strong></div>
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
+      ${renderBibliographicDetails(item)}
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
       ${item.error_message || job.error_message || job.last_error ? `<div class="detail-section"><h3>失败日志</h3><pre class="failure-log">${escapeHTML(item.error_message || job.error_message || job.last_error)}</pre></div>` : ""}
@@ -372,6 +400,298 @@ async function goToWikiTitle(title) {
   if (button) await openWikiPage(button);
 }
 
+const entityTypeLabels = {method: "方法", topic: "主题", dataset: "数据集", paper: "论文"};
+const entityActionLabels = {merge: "合并实体", reject: "保持独立", alias: "登记别名", undo: "回滚"};
+
+function entityId(entity) { return String(entity?.canonical_id || entity?.entity_id || entity?.id || ""); }
+function entityName(entity) { return String(entity?.display_name || entity?.name_zh || entity?.name || entity?.title || entityId(entity)); }
+function entityMessages(items) {
+  return (Array.isArray(items) ? items : []).map(item => typeof item === "string" ? item : item?.message || item?.code || "").filter(Boolean);
+}
+function entityScoreLabel(score) {
+  const value = Number(score);
+  if (!Number.isFinite(value)) return "相似度未提供";
+  return `相似度 ${Math.round(Math.max(0, Math.min(100, value <= 1 ? value * 100 : value)))}%`;
+}
+function entityStatus(message, error = false) {
+  const node = $("#entity-governance-status");
+  node.textContent = message;
+  node.classList.toggle("error", error);
+}
+function entitySetBusy(busy) {
+  state.entities.busy = busy;
+  $$("[data-entity-mutation], [data-entity-pair], #entity-refresh, #entity-type-filter, #entity-search, .entity-review-pane input, .entity-review-pane textarea, .entity-alias-form input", $("#view-entities")).forEach(node => { node.disabled = busy; });
+  const confirm = $("#entity-confirm-merge");
+  if (confirm) confirm.disabled = busy || !$("#entity-confirm-check")?.checked;
+}
+
+function renderEntityCandidates(value) {
+  const root = $("#entity-candidate-list");
+  const items = value.candidates?.items || [];
+  $("#entity-candidate-count").textContent = `${Number(value.candidates?.total ?? items.length)} 组`;
+  root.innerHTML = items.map(candidate => {
+    const reasons = entityMessages(candidate.reasons);
+    const warnings = entityMessages(candidate.warnings);
+    return `<button type="button" class="entity-candidate${state.entities.selected?.pair_id === candidate.pair_id ? " active" : ""}" data-entity-pair="${escapeHTML(candidate.pair_id)}" aria-pressed="${state.entities.selected?.pair_id === candidate.pair_id}"><span class="entity-candidate-type">${escapeHTML(entityTypeLabels[candidate.type] || candidate.type || "知识对象")}</span><strong>${escapeHTML(entityName(candidate.left))}</strong><span class="entity-pair-connector" aria-hidden="true">↔</span><strong>${escapeHTML(entityName(candidate.right))}</strong><small>${escapeHTML(entityScoreLabel(candidate.score))} · 仅匹配线索</small>${reasons.length ? `<span class="entity-candidate-reason">${escapeHTML(reasons.slice(0, 2).join("；"))}</span>` : ""}${warnings.length || candidate.decision_stale ? `<span class="entity-warning">${escapeHTML(warnings[0] || "此前审核后实体已变更，请重新核对")}</span>` : ""}</button>`;
+  }).join("") || '<div class="empty-state"><strong>当前没有待审核候选</strong><p>未发现相似写法不代表已经完成语义去重；已登记别名仍可在下方查阅。</p></div>';
+  $$('[data-entity-pair]', root).forEach(button => button.addEventListener("click", () => openEntityCandidate(button.dataset.entityPair)));
+}
+
+function renderEntityGroups(groups) {
+  const root = $("#entity-group-list");
+  $("#entity-group-count").textContent = `(${groups.length})`;
+  root.innerHTML = groups.map(group => `<details class="entity-group"><summary><span class="entity-candidate-type">${escapeHTML(entityTypeLabels[group.type] || group.type)}</span>${escapeHTML(entityName(group))}<small>${(group.aliases || []).length} 个别名</small></summary><div class="entity-group-body"><code>${escapeHTML(entityId(group))}</code><div class="entity-aliases">${(group.aliases || []).map(alias => `<span>${escapeHTML(alias)}</span>`).join("") || '<small>暂无别名</small>'}</div><form class="entity-alias-form" data-entity-alias-form="${escapeHTML(entityId(group))}"><label>登记确认过的别名<input type="text" name="alias" maxlength="200" required placeholder="例如简称、全称或译名" aria-label="${escapeHTML(entityName(group))}的新别名" /></label><button class="secondary" type="submit" data-entity-mutation>预览登记</button></form><small>不会凭输入自动合并。已属于其他实体的别名需要先审核冲突。</small></div></details>`).join("") || '<div class="empty-state">当前没有登记实体。</div>';
+  $$('[data-entity-alias-form]', root).forEach(form => form.addEventListener("submit", event => previewEntityAlias(event, form)));
+}
+
+function renderEntityHistory(items) {
+  const root = $("#entity-operation-history");
+  root.innerHTML = items.map(item => `<article class="entity-history-item"><div><span class="entity-candidate-type">${escapeHTML(entityActionLabels[item.action] || item.action)}</span><strong>${escapeHTML(item.label || item.target_id || item.pair_id || item.id)}</strong><small>${escapeHTML(formatDate(item.at))}${item.reason ? ` · ${escapeHTML(item.reason)}` : ""}</small>${item.undo_unavailable_reason ? `<small>${escapeHTML(item.undo_unavailable_reason)}</small>` : ""}</div>${item.can_undo ? `<button class="secondary" type="button" data-entity-undo="${escapeHTML(item.id)}" data-entity-mutation>回滚</button>` : '<span class="entity-history-state">已记录</span>'}</article>`).join("") || '<div class="empty-state">尚无人工审核或合并记录。</div>';
+  $$('[data-entity-undo]', root).forEach(button => button.addEventListener("click", () => confirmEntityUndo(button.dataset.entityUndo)));
+}
+
+async function loadEntityGovernance(options = {}) {
+  if (state.entities.busy && !options.afterMutation) return;
+  const requestId = ++state.entities.requestId;
+  ++state.entities.detailRequestId;
+  state.entities.preview = null;
+  state.entities.pendingReject = null;
+  state.entities.pendingUndo = null;
+  const undoPanel = $("#entity-undo-confirmation");
+  if (undoPanel) undoPanel.innerHTML = "";
+  state.entities.selected = null;
+  entityStatus("正在离线计算候选与读取别名记录…");
+  $("#entity-candidate-list").innerHTML = '<div class="empty-state">正在读取…</div>';
+  $("#entity-review-detail").innerHTML = '<div class="empty-state"><strong>先比较，再合并</strong><p>选择候选查看两侧证据；不会自动合并。</p></div>';
+  try {
+    const type = $("#entity-type-filter").value, q = $("#entity-search").value.trim();
+    const value = await api(`/api/entities/governance?type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}&limit=100`);
+    if (requestId !== state.entities.requestId) return;
+    state.entities.revision = value.revision;
+    state.entities.data = value;
+    renderEntityCandidates(value);
+    renderEntityGroups(value.groups || []);
+    renderEntityHistory(value.history || []);
+    entityStatus(`${Number(value.candidates?.total ?? value.candidates?.items?.length ?? 0)} 组待核对 · 已登记 ${value.groups?.length || 0} 个实体 · 没有自动合并`);
+    entitySetBusy(state.entities.busy);
+  } catch (error) {
+    if (requestId !== state.entities.requestId) return;
+    state.entities.data = null;
+    $("#entity-candidate-list").innerHTML = '<div class="empty-state">未能加载候选，请刷新重试。</div>';
+    $("#entity-group-list").innerHTML = "";
+    $("#entity-operation-history").innerHTML = "";
+    $("#entity-candidate-count").textContent = "—";
+    $("#entity-group-count").textContent = "";
+    entityStatus(`读取失败：${error.message}`, true);
+  }
+}
+
+function entityEvidenceMarkup(evidence) {
+  if (!Array.isArray(evidence) || !evidence.length) return '<div class="entity-no-evidence">暂无可核验片段。不要仅凭名称判断为同一实体。</div>';
+  return evidence.map(item => {
+    const verified = item.source_hash_verified === true;
+    const supported = item.kind === "supported";
+    const page = Number(item.page || item.page_number), start = Number(item.char_start), end = Number(item.char_end);
+    const source = item.source_id ? encodeURIComponent(item.source_id) : "";
+    const parserQuery = `${item.parser_id ? `&parser_id=${encodeURIComponent(item.parser_id)}` : ""}${item.parser_version ? `&parser_version=${encodeURIComponent(item.parser_version)}` : ""}`;
+    const fileURL = source && verified ? `/api/documents/${source}/file?inline=true${Number.isFinite(page) && page > 0 ? `#page=${page}` : ""}` : "";
+    const exactURL = fileURL && Number.isFinite(page) && page > 0 && Number.isFinite(start) && start >= 0 && Number.isFinite(end) && end > start ? `/api/documents/${source}/evidence?page=${page}&start=${start}&end=${end}${parserQuery}` : "";
+    return `<article class="entity-evidence"><div class="entity-evidence-head"><span class="badge ${supported && verified ? "ok" : "warning"}">${supported ? "已支持论断" : "原文摘录 · 不等于已支持"}</span>${!verified ? '<span class="badge error">来源哈希未核验</span>' : ""}</div><strong>${escapeHTML(item.source_title || item.source_id || "原始资料")}</strong><small>${Number.isFinite(page) && page > 0 ? `第 ${page} 页` : "未提供页码"}${Number.isFinite(start) && Number.isFinite(end) && end > start ? ` · 字符 ${start}–${end}` : ""}</small><blockquote>${escapeHTML(item.text || item.excerpt || "未提供证据文本")}</blockquote><div class="evidence-actions">${fileURL ? `<a href="${fileURL}" target="_blank" rel="noopener">查看原文 ↗</a>` : ""}${exactURL ? `<a href="${exactURL}" target="_blank" rel="noopener">定位精确片段 ↗</a>` : ""}</div></article>`;
+  }).join("");
+}
+
+function entityComparisonMarkup(entity, evidence, side) {
+  return `<section class="entity-comparison-side"><p class="eyebrow">${side === "left" ? "LEFT ENTITY" : "RIGHT ENTITY"}</p><h4>${escapeHTML(entityName(entity))}</h4><small>${escapeHTML(entityTypeLabels[entity?.type] || entity?.type || "知识对象")} · ${(entity?.sources || []).length} 篇来源 · ${Number(entity?.claims_count || 0)} 条论断（已支持 ${Number(entity?.supported_claims_count || 0)}）</small><div class="entity-aliases">${(entity?.aliases || []).map(alias => `<span>${escapeHTML(alias)}</span>`).join("")}</div>${entity?.wiki_page_id ? `<button type="button" class="text-button" data-entity-page="${escapeHTML(entity.wiki_page_id)}">阅读 Wiki ↗</button>` : ""}${entityEvidenceMarkup(evidence)}</section>`;
+}
+
+async function openEntityCandidate(pairId) {
+  if (state.entities.busy) return;
+  state.entities.pendingReject = null;
+  state.entities.pendingUndo = null;
+  const undoPanel = $("#entity-undo-confirmation");
+  if (undoPanel) undoPanel.innerHTML = "";
+  const requestId = ++state.entities.detailRequestId;
+  state.entities.preview = null;
+  state.entities.selected = null;
+  const root = $("#entity-review-detail");
+  root.innerHTML = '<div class="empty-state">正在读取两侧原文证据…</div>';
+  try {
+    const value = await api(`/api/entities/candidates/${encodeURIComponent(pairId)}`);
+    if (requestId !== state.entities.detailRequestId) return;
+    const candidate = value.candidate;
+    if (!candidate?.left || !candidate?.right) throw new Error("候选详情格式不完整");
+    state.entities.selected = candidate;
+    state.entities.revision = value.revision;
+    renderEntityCandidates(state.entities.data || {candidates: {items: [candidate]}});
+    const messages = [...entityMessages(candidate.reasons), ...entityMessages(candidate.warnings)];
+    root.innerHTML = `<div class="section-head"><div><p class="eyebrow">COMPARE THE EVIDENCE</p><h3>核对是否为同一实体</h3></div><span class="truth-label">${escapeHTML(entityScoreLabel(candidate.score))}</span></div><p class="aside-note">相似度是匹配线索，不是同一实体的概率。方法变体、数据集版本及跨类型同名项应保持独立。</p>${messages.length ? `<ul class="entity-reasons">${messages.map(message => `<li>${escapeHTML(message)}</li>`).join("")}</ul>` : ""}<div class="entity-comparison">${entityComparisonMarkup(candidate.left, value.left_evidence, "left")}${entityComparisonMarkup(candidate.right, value.right_evidence, "right")}</div><form id="entity-review-form"><fieldset><legend>如果确认相同，保留哪个主名？</legend><label><input type="radio" name="entity-target" value="${escapeHTML(entityId(candidate.left))}" checked />${escapeHTML(entityName(candidate.left))}</label><label><input type="radio" name="entity-target" value="${escapeHTML(entityId(candidate.right))}" />${escapeHTML(entityName(candidate.right))}</label></fieldset><label class="entity-reason-field">审核说明（可选）<textarea id="entity-decision-reason" maxlength="500" rows="2" placeholder="记录定义、版本或合并依据"></textarea></label><div class="settings-actions"><button class="primary" type="submit" data-entity-mutation>预览合并影响</button><button class="secondary" type="button" id="entity-reject" data-entity-mutation>不是同一实体 · 保持独立</button></div></form><div id="entity-preview-panel" aria-live="polite"></div>`;
+    $("#entity-review-form").addEventListener("submit", previewEntityMerge);
+    $("#entity-reject").addEventListener("click", rejectEntityCandidate);
+    $$('[data-entity-page]', root).forEach(button => button.addEventListener("click", () => goToWikiPage(button.dataset.entityPage)));
+    $$('input[name="entity-target"]', root).forEach(input => input.addEventListener("change", () => { state.entities.preview = null; $("#entity-preview-panel").innerHTML = ""; }));
+    const heading = $("h3", root);
+    if (heading) { heading.tabIndex = -1; heading.focus?.(); }
+  } catch (error) {
+    if (requestId !== state.entities.detailRequestId) return;
+    if (error.status === 409) return entityMutationError(error);
+    root.innerHTML = `<div class="empty-state">详情读取失败：${escapeHTML(error.message)}</div>`;
+  }
+}
+
+function renderEntityPreview(preview, reason = "") {
+  state.entities.pendingReject = null;
+  state.entities.pendingUndo = null;
+  const undoPanel = $("#entity-undo-confirmation");
+  if (undoPanel) undoPanel.innerHTML = "";
+  const root = $("#entity-preview-panel") || $("#entity-review-detail");
+  const impact = preview.impact || {}, alias = preview.action === "alias" || Boolean(preview.alias);
+  const warnings = entityMessages(preview.warnings);
+  state.entities.preview = preview;
+  root.innerHTML = `<section class="entity-preview"><p class="eyebrow">${alias ? "ALIAS PREVIEW" : "MERGE PREVIEW"}</p><h4>${alias ? "确认登记别名" : "确认合并影响"}</h4><p>主名：<strong>${escapeHTML(entityName(preview.target || preview.left))}</strong>${alias ? ` · 新别名：${escapeHTML(preview.alias || "")}` : ""}</p><div class="entity-impact"><span>知识页 <strong>${escapeHTML(impact.pages_before ?? "—")} → ${escapeHTML(impact.pages_after ?? "—")}</strong></span><span>来源 <strong>${escapeHTML(impact.source_count ?? "—")}</strong></span><span>论断 <strong>${escapeHTML(impact.claim_count ?? "—")}</strong></span><span>手工笔记 <strong>${escapeHTML(impact.notes_count ?? "—")}</strong></span></div>${warnings.length ? `<ul class="entity-reasons">${warnings.map(message => `<li>${escapeHTML(message)}</li>`).join("")}</ul>` : ""}<p class="aside-note">费用 0 · 不调用模型 · 原始名称保留为别名 · 不改变论断、数值或审核状态。后续数据改变可能使回滚需要人工处理。</p><label class="entity-reason-field">确认说明（可选）<textarea id="entity-confirm-reason" maxlength="500" rows="2">${escapeHTML(reason)}</textarea></label><label class="entity-confirm-check"><input type="checkbox" id="entity-confirm-check" />我已核对原文、定义与版本，确认${alias ? "该别名属于此实体" : "两者是同一实体"}，并了解上述影响</label><div class="settings-actions"><button class="primary" id="entity-confirm-merge" type="button" data-entity-mutation disabled>${alias ? "确认登记别名" : "确认合并"}</button><button class="secondary" id="entity-cancel-preview" type="button" data-entity-mutation>取消</button></div></section>`;
+  $("#entity-confirm-check").addEventListener("change", () => { $("#entity-confirm-merge").disabled = state.entities.busy || !$("#entity-confirm-check").checked; });
+  $("#entity-confirm-merge").addEventListener("click", commitEntityPreview);
+  $("#entity-cancel-preview").addEventListener("click", () => { state.entities.preview = null; root.innerHTML = alias ? '<div class="empty-state">已取消登记，可以继续选择候选。</div>' : ""; });
+  const heading = $("h4", root);
+  if (heading) { heading.tabIndex = -1; heading.focus?.(); }
+}
+
+async function entityMutationError(error) {
+  state.entities.preview = null;
+  state.entities.pendingReject = null;
+  state.entities.pendingUndo = null;
+  const undoPanel = $("#entity-undo-confirmation");
+  if (undoPanel) undoPanel.innerHTML = "";
+  if (error.status === 409) {
+    await loadEntityGovernance({afterMutation: true});
+    entityStatus("资料或实体已改变，旧预览已失效。已重新读取，请重新核对再操作。", true);
+  } else {
+    const panel = $("#entity-preview-panel");
+    if (panel) panel.innerHTML = '<div class="entity-no-evidence">旧预览已清除，请刷新记录后重新核对。</div>';
+    entityStatus(`操作未确认成功：${error.message}。请刷新记录核对结果，不要重复提交。`, true);
+  }
+}
+
+async function previewEntityMerge(event) {
+  event.preventDefault();
+  const candidate = state.entities.selected;
+  if (state.entities.busy || !candidate) return;
+  entitySetBusy(true);
+  entityStatus("正在计算合并影响，尚未修改资料…");
+  try {
+    const reason = $("#entity-decision-reason").value.trim();
+    const value = await api("/api/entities/preview", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({left_id: entityId(candidate.left), right_id: entityId(candidate.right), target_id: $('input[name="entity-target"]:checked').value, revision: state.entities.revision, fingerprint: candidate.fingerprint, reason})});
+    if (!value.preview_token) throw new Error("后端未返回有效预览令牌");
+    renderEntityPreview(value, reason);
+    entityStatus("预览已就绪。没有修改资料；只有明确确认后才会合并。");
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
+async function previewEntityAlias(event, form) {
+  event.preventDefault();
+  if (state.entities.busy) return;
+  const alias = $('[name="alias"]', form).value.trim();
+  if (!alias) return;
+  ++state.entities.detailRequestId;
+  state.entities.selected = null;
+  state.entities.preview = null;
+  entitySetBusy(true);
+  entityStatus("正在检查别名冲突，尚未登记…");
+  $("#entity-review-detail").innerHTML = '<div id="entity-preview-panel"><div class="empty-state">正在检查别名与预览影响…</div></div>';
+  try {
+    const value = await api("/api/entities/aliases/preview", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({canonical_id: form.dataset.entityAliasForm, alias, revision: state.entities.revision})});
+    if (!value.preview_token) throw new Error("后端未返回有效预览令牌");
+    renderEntityPreview({...value, action: "alias", alias});
+    entityStatus("别名预览已就绪，核对后可明确确认。");
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
+async function commitEntityPreview() {
+  const preview = state.entities.preview;
+  if (state.entities.busy || !preview?.preview_token || !$("#entity-confirm-check")?.checked) return;
+  entitySetBusy(true);
+  entityStatus("正在原子提交审核结果，请勿重复提交…");
+  try {
+    await api("/api/entities/merge", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({preview_token: preview.preview_token, reason: $("#entity-confirm-reason").value.trim(), confirm: true})});
+    state.entities.preview = null;
+    await loadEntityGovernance({afterMutation: true});
+    await loadOverview();
+    entityStatus("已保存审核结果。原文、研究论断及审核状态保持不变；可在记录中检查回滚条件。");
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
+async function rejectEntityCandidate() {
+  const candidate = state.entities.selected;
+  if (state.entities.busy || !candidate) return;
+  state.entities.pendingReject = {pairId: candidate.pair_id, fingerprint: candidate.fingerprint, revision: state.entities.revision};
+  state.entities.preview = null;
+  state.entities.pendingUndo = null;
+  const undoPanel = $("#entity-undo-confirmation");
+  if (undoPanel) undoPanel.innerHTML = "";
+  const panel = $("#entity-preview-panel"), reason = $("#entity-decision-reason").value.trim();
+  panel.innerHTML = `<section class="entity-preview" role="alertdialog" aria-labelledby="entity-reject-title" aria-describedby="entity-reject-description"><p class="eyebrow">KEEP ENTITIES DISTINCT</p><h4 id="entity-reject-title" tabindex="-1">确认保持两个实体独立</h4><p>${escapeHTML(entityName(candidate.left))} ↔ ${escapeHTML(entityName(candidate.right))}</p><p id="entity-reject-description" class="aside-note">此操作只记录人工审核决定，不删除、合并或改写任何知识页、原文和研究结论。当前定义及证据未变化时，这一对不再提示；可在记录中撤销。请说明版本、范围或定义差异，方便后续复核。</p><label class="entity-reason-field">审核说明（可选）<textarea id="entity-confirm-reject-reason" maxlength="500" rows="2">${escapeHTML(reason)}</textarea></label><div class="settings-actions"><button class="primary" type="button" id="entity-confirm-reject" data-entity-mutation>确认保持独立</button><button class="secondary" type="button" id="entity-cancel-reject" data-entity-mutation>取消</button></div></section>`;
+  $("#entity-confirm-reject").addEventListener("click", commitEntityRejection);
+  $("#entity-cancel-reject").addEventListener("click", () => { state.entities.pendingReject = null; panel.innerHTML = ""; });
+  $("#entity-reject-title")?.focus?.();
+}
+
+async function commitEntityRejection() {
+  const pending = state.entities.pendingReject, candidate = state.entities.selected;
+  if (state.entities.busy || !pending) return;
+  if (!candidate || candidate.pair_id !== pending.pairId || candidate.fingerprint !== pending.fingerprint || state.entities.revision !== pending.revision) {
+    state.entities.pendingReject = null;
+    $("#entity-preview-panel").innerHTML = "";
+    return entityStatus("保持独立的确认已失效，请刷新候选后重新核对。", true);
+  }
+  entitySetBusy(true);
+  try {
+    await api("/api/entities/reject", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pair_id: pending.pairId, revision: pending.revision, fingerprint: pending.fingerprint, reason: $("#entity-confirm-reject-reason").value.trim()})});
+    state.entities.pendingReject = null;
+    await loadEntityGovernance({afterMutation: true});
+    entityStatus("已记录保持独立。当前证据未变化时，这一对不会再提示。");
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
+async function confirmEntityUndo(operationId) {
+  if (state.entities.busy) return;
+  const operation = (state.entities.data?.history || []).find(item => item.id === operationId);
+  if (!operation?.can_undo) return;
+  state.entities.pendingUndo = {operationId, revision: state.entities.revision};
+  state.entities.pendingReject = null;
+  state.entities.preview = null;
+  const previewPanel = $("#entity-preview-panel");
+  if (previewPanel) previewPanel.innerHTML = "";
+  const panel = $("#entity-undo-confirmation");
+  panel.innerHTML = `<section class="entity-preview" role="alertdialog" aria-labelledby="entity-undo-title" aria-describedby="entity-undo-description"><p class="eyebrow">CONFIRM IDENTITY UNDO</p><h4 id="entity-undo-title" tabindex="-1">确认撤销实体操作</h4><p>${escapeHTML(operation.label || entityActionLabels[operation.action] || operation.id)}</p><p id="entity-undo-description" class="aside-note">只撤销最近一项仍可安全恢复的实体身份或审核规则，不删除新导入的资料，不还原旧资料快照。已复制及合并后新增的个人笔记会保留；原始研究论断及审核状态不变。后端会再次检查版本与依赖，条件失效时拒绝操作。</p><div class="settings-actions"><button class="primary" type="button" id="entity-confirm-undo" data-entity-mutation>确认撤销</button><button class="secondary" type="button" id="entity-cancel-undo" data-entity-mutation>取消</button></div></section>`;
+  $("#entity-confirm-undo").addEventListener("click", commitEntityUndo);
+  $("#entity-cancel-undo").addEventListener("click", () => { state.entities.pendingUndo = null; panel.innerHTML = ""; });
+  $("#entity-undo-title")?.focus?.();
+}
+
+async function commitEntityUndo() {
+  const pending = state.entities.pendingUndo;
+  if (state.entities.busy || !pending) return;
+  const operation = (state.entities.data?.history || []).find(item => item.id === pending.operationId);
+  if (!operation?.can_undo || pending.revision !== state.entities.revision) {
+    state.entities.pendingUndo = null;
+    $("#entity-undo-confirmation").innerHTML = "";
+    return entityStatus("撤销确认已失效，请刷新记录后重新核对。", true);
+  }
+  entitySetBusy(true);
+  entityStatus("正在检查回滚条件与恢复记录…");
+  try {
+    await api("/api/entities/undo", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({operation_id: pending.operationId, revision: pending.revision, confirm: true})});
+    state.entities.pendingUndo = null;
+    await loadEntityGovernance({afterMutation: true});
+    await loadOverview();
+    entityStatus("已回滚并保存恢复记录。");
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
 function inlineMarkdown(text, citations = false, citationScope = "qa") {
   let value = escapeHTML(text);
   value = value.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -439,6 +759,11 @@ function sourceFileURL(source) {
   return `${rawURL.split("#")[0]}${source.page_number ? `#page=${encodeURIComponent(source.page_number)}` : ""}`;
 }
 
+function wikiSourceCount(sources) {
+  return new Set(sources.map(source=>source.source_id||source.sha256||source.source_path||
+    source.source_ref||source.path||String(source.file_url||"").split("#")[0]).filter(Boolean)).size;
+}
+
 function evidenceMarkup(source) {
   const fileURL = sourceFileURL(source);
   const fragmentURL = String(source.evidence_url || "").startsWith("/api/documents/") ? source.evidence_url : "";
@@ -462,12 +787,13 @@ async function openWikiPage(button) {
     const relatedCards = (page.related || []).map((item) => `<button class="source-card" type="button" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}"><strong>${escapeHTML(item.title)}</strong><br>${escapeHTML(item.type)} · score ${Number(item.score || 0).toFixed(1)}</button>`).join("");
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
     const displayTitle = page.display_title || page.title;
+    const sourceCount = wikiSourceCount(page.sources || []);
     const nativeTitle = displayTitle !== page.title ? `<p class="wiki-original-title">原始名称：${escapeHTML(page.title)}</p>` : "";
-    const synthesisControl = page.type === "topic" && state.modelConfigured && (page.sources || []).length >= 2
+    const synthesisControl = page.type === "topic" && state.modelConfigured && sourceCount >= 2
       ? '<button class="secondary" id="synthesize-topic" type="button">生成跨论文综合（需复核）</button>' : "";
     root.innerHTML = `
       <header class="wiki-reading-header">
-        <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${(page.sources || []).length} 个来源</p>
+        <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
@@ -662,12 +988,34 @@ async function loadClaims() {
   } catch (error) { root.innerHTML = `<div class="error-state">事实读取失败：${escapeHTML(error.message)}</div>`; }
 }
 
+const ragStageLabels = {
+  query_understanding: "分析问题与论文范围", parallel_retrieval: "检索关键词与语义候选",
+  evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
+  context_expansion: "补充上下文", context_assembly: "整理证据与引用",
+  generation: "根据证据组织回答", evidence: "整理本地证据摘录",
+};
+
+function rankingMarkup(source) {
+  const scores = source.ranking_details;
+  if (!scores || !Number.isFinite(scores.composite)) return "";
+  const signals = {weighted_lexical: "词项", fts: "BM25", vector: "语义", graph: "图谱邻居", original_text: "原文", raw_fts: "原文关键词", raw_vector: "原文语义"};
+  const signalText = (source.retrieval_signals || []).map(value => signals[value] || value).join("、");
+  const expansions = {parent: "已补充所在段落", neighbors: "已补充邻近片段", matched_child: "按预算保留命中片段"};
+  const expansion = expansions[source.expansion?.kind] || "";
+  const fallback = ["unavailable_fallback", "not_configured"].includes(scores.rerank_status) ? " · 模型重排未使用，采用检索与多样性排序" : "";
+  return `<details class="ranking-detail"><summary>检索依据${expansion ? ` · ${escapeHTML(expansion)}` : ""}</summary><p>${escapeHTML(signalText || "关键词检索")} · 排序得分 ${scores.composite.toFixed(3)}${escapeHTML(fallback)}</p><small>得分表示相关性，不表示结论正确的概率。事实审核状态见证据标记。</small></details>`;
+}
+
 function renderAnswer(value, result, mode) {
   const modeLabels = { llm: `${value.provider} · ${value.model}`, local_evidence: "本地证据降级", no_evidence: "无证据拒答" };
   mode.textContent = modeLabels[value.mode] || value.mode;
   result.className = "answer ready";
   const context = value.context || {};
   result.innerHTML = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>${value.fallback_reason ? `<div class="notice">模型生成未完成或引用无效，已切换为可核对的本地证据：${escapeHTML(value.fallback_reason)}</div>` : ""}<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  if (value.retrieval_trace?.length) {
+    const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
+    result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p></details>`);
+  }
   renderEvidence(value.sources || []);
   bindCitations(result);
   bindWikiLinks(result);
@@ -679,7 +1027,7 @@ function renderEvidence(sources) {
   $("#ask-evidence-list").innerHTML = sources.map((source, index) => {
     const raw = ["original_text", "raw", "raw_excerpt"].includes(source.evidence_type) || source.type === "original_text" || !source.page_id;
     const provenance = source.provenance?.length ? source.provenance : raw ? [source] : [];
-    return `<article class="citation-card" id="citation-${Number(source.citation_index || index + 1)}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${Number(source.citation_index || index + 1)}</span><div><strong>${escapeHTML(source.title)}</strong><small>${raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
+    return `<article class="citation-card" id="citation-${Number(source.citation_index || index + 1)}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${Number(source.citation_index || index + 1)}</span><div><strong>${escapeHTML(source.title)}</strong><small>${raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${rankingMarkup(source)}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
   }).join("") || '<div class="empty-state">没有检索到可用证据。试试具体的方法名、数据集名，或先导入相关论文。</div>';
   bindWikiLinks($("#ask-evidence-list"));
 }
@@ -696,7 +1044,7 @@ function bindCitations(root) {
 }
 
 function renderAskHistory() {
-  $("#ask-history-list").innerHTML = state.askHistory.map((item, index) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.mode === "no_evidence" ? "无证据" : `${item.result.sources?.length || 0} 条来源`}</small></button>`).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
+  $("#ask-history-list").innerHTML = state.askHistory.map((item, index) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.mode === "no_evidence" ? "无证据" : `${item.result.sources?.length || 0} 条证据`}</small></button>`).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
   $$('[data-history-index]').forEach((button) => button.addEventListener("click", () => {
     if (state.askController) return toast("请先等待当前回答完成，或点击停止");
     const item = state.askHistory[Number(button.dataset.historyIndex)];
@@ -781,8 +1129,9 @@ async function submitQuestion(event) {
       if (!dataLines || requestId !== state.askRequestId) return;
       const payload = JSON.parse(dataLines);
       if (eventName === "status") {
-        mode.textContent = payload.message;
-        $("#ask-phases").innerHTML = `<span class="badge processing">${escapeHTML(payload.message || payload.stage)}</span>`;
+        const label = payload.message || ragStageLabels[payload.stage] || "正在检索证据";
+        mode.textContent = label;
+        $("#ask-phases").innerHTML = `<span class="badge processing">${escapeHTML(label)}</span>`;
       }
       if (eventName === "sources") renderEvidence(Array.isArray(payload) ? payload : payload.sources || payload.items || []);
       if (eventName === "reset") { streamedText = ""; result.textContent = "正在切换回答方式…"; }
@@ -855,57 +1204,76 @@ function graphLabelLines(value, width, maxLines=2) {
   return lines.length?lines:["未命名对象"];
 }
 
+function graphCompactName(value) {
+  // Keep meaningful short acronyms, but reserve bilingual expansions for the inspector.
+  return String(value).replace(/[（(]([^）)]*)[）)]/gu,(whole,inner)=>
+    /[\u3400-\u9fff]/u.test(value)&&(/[A-Za-z]+\s+[A-Za-z]+/.test(inner)||inner.length>14)?"":whole).trim();
+}
+
 function graphPositions(visible, edges) {
   const graph=state.graph, svg=$("#graph-canvas");
   const width=Math.max(320,svg.clientWidth||920), mobile=width<680;
-  const positions=new Map(); positions.frames=[];
-  const degree=new Map(visible.map(n=>[n.id,0]));
-  edges.forEach(e=>{degree.set(e.source,(degree.get(e.source)||0)+1);degree.set(e.target,(degree.get(e.target)||0)+1);});
-  const ordered=[...visible].sort((a,b)=>a.type.localeCompare(b.type)||a.name.localeCompare(b.name));
-  const add=(node,x,y,center=false)=>positions.set(node.id,{x,y,w:center?(mobile?190:216):(mobile?150:174),h:center?96:72});
-  const arrange=(nodes, top=0)=>{
-    const hub=nodes.find(n=>n.id===graph.center)||nodes.reduce((a,n)=>(!a||(degree.get(n.id)||0)>(degree.get(a.id)||0))?n:a,null);
-    if(!hub)return top;
-    const peers=nodes.filter(n=>n.id!==hub.id);
-    if(mobile || peers.length>10){
-      add(hub,width/2,top+88,true);
-      const cols=mobile?2:Math.max(2,Math.floor((width-36)/192));
-      const rows=Math.ceil(peers.length/cols), cell=(width-32)/cols;
-      peers.forEach((n,i)=>{const col=i%cols,row=Math.floor(i/cols),solo=i===peers.length-1&&peers.length%cols===1;
-        add(n,solo?width/2:16+cell*(col+.5),top+232+row*104);});
-      return top+Math.max(230,232+Math.max(0,rows-1)*104+62);
-    }
-    add(hub,width/2,top+270,true);
-    const rx=Math.max(170,width/2-112),ry=194;
-    peers.forEach((n,i)=>{const angle=-Math.PI/2+i*Math.PI*2/Math.max(1,peers.length);
-      add(n,width/2+Math.cos(angle)*rx,top+270+Math.sin(angle)*ry);});
-    return top+542;
-  };
-  const global=graph.center==="__all__";
-  const connected=ordered.filter(n=>(degree.get(n.id)||0)>0);
-  let height;
-  if(!global && edges.length){
-    height=arrange(ordered);
-  }else{
-    let top=12;
-    if(connected.length){
-      positions.frames.push({title:"已有科研关系",subtitle:connected.length+" 个关联对象",y:20});
-      top=arrange(connected,32)+26;
-    }
-    const isolated=ordered.filter(n=>!positions.has(n.id));
-    if(isolated.length){
-      positions.frames.push({title:connected.length?"暂无可展示关系的对象":"知识对象",subtitle:isolated.length+" 个对象 · 不补造连线",y:top+20});
-      const cols=mobile?2:Math.max(2,Math.floor((width-36)/192)),cell=(width-32)/cols;
-      isolated.forEach((n,i)=>add(n,16+cell*(i%cols+.5),top+86+Math.floor(i/cols)*92));
-      top+=Math.ceil(isolated.length/cols)*92+74;
-    }
-    height=top;
-  }
-  height=Math.max(mobile?430:530,height||430);
-  graph.dimensions={width,height,mobile};
+  const height=mobile?460:600;
+  const compact=mobile&&visible.length>30;
+  graph.dimensions={width,height,mobile,compact};
   svg.setAttribute("viewBox","0 0 "+width+" "+height);
   svg.style.height=height+"px";
-  svg.closest?.(".graph-stage-body")?.classList.toggle("graph-scrollable",height>(mobile?480:650));
+  svg.closest?.(".graph-stage-body")?.classList.remove("graph-scrollable");
+  const ordered=[...visible].sort((a,b)=>a.id.localeCompare(b.id));
+  const links=[...edges].sort((a,b)=>a.id.localeCompare(b.id));
+  const key=JSON.stringify([width,height,graph.center,ordered.map(n=>[n.id,n.type,n.name]),links.map(e=>[e.id,e.source,e.target])]);
+  graph.layouts ||= new Map();
+  if(graph.layout?.key===key)return graph.layout.positions;
+  if(graph.layouts.has(key)){graph.layout={key,positions:graph.layouts.get(key)};return graph.layout.positions;}
+  const positions=new Map();
+  const degree=new Map(visible.map(n=>[n.id,0]));
+  links.forEach(e=>{degree.set(e.source,(degree.get(e.source)||0)+1);degree.set(e.target,(degree.get(e.target)||0)+1);});
+  // Deterministic seeds, followed by real charge, spring and collision forces.
+  // Isolated objects participate in the simulation, never in fabricated links.
+  const particles=ordered.map((node,i)=>{
+    const angle=i*2.39996323+(stableHash(node.id)%1000)/1000*.3;
+    const spread=Math.sqrt((i+.5)/Math.max(1,ordered.length));
+    const paper=node.type==="PAPER",r=paper?24:Math.min(17,12+Math.sqrt(degree.get(node.id)||0));
+    return {id:node.id,x:width/2+Math.cos(angle)*spread*width*.39,
+      y:height*.46+Math.sin(angle)*spread*height*.36,vx:0,vy:0,r,
+      w:paper?(mobile?116:140):(compact?2*r+18:(mobile?76:92)),h:2*r+(compact&&!paper?18:36),labelOffset:compact&&!paper?0:18};
+  });
+  const byId=new Map(particles.map(p=>[p.id,p]));
+  const springs=links.map(e=>[byId.get(e.source),byId.get(e.target)]).filter(([a,b])=>a&&b&&a!==b);
+  for(let tick=0;tick<320;tick++){
+    const alpha=1-tick/400;
+    for(const p of particles){p.vx+=(width/2-p.x)*.0018*alpha;p.vy+=(height*.46-p.y)*.0018*alpha;}
+    for(let i=0;i<particles.length;i++)for(let j=i+1;j<particles.length;j++){
+      const a=particles[i],b=particles[j];let dx=b.x-a.x,dy=b.y-a.y;
+      if(Math.abs(dx)+Math.abs(dy)<.01){dx=.1;dy=.1;}
+      const distance=Math.max(1,Math.hypot(dx,dy));
+      const repulsion=Math.min(12,1800/(distance*distance))*alpha;
+      const fx=dx/distance*repulsion,fy=dy/distance*repulsion;
+      a.vx-=fx;a.vy-=fy;b.vx+=fx;b.vy+=fy;
+      // Reserve room for the external label as well as the circular node.
+      const boxDy=dy+b.labelOffset-a.labelOffset;
+      const overlapX=(a.w+b.w)/2+8-Math.abs(dx),overlapY=(a.h+b.h)/2+9-Math.abs(boxDy);
+      if(overlapX>0&&overlapY>0){
+        if(overlapX<overlapY){const push=Math.sign(dx)*overlapX*.24;a.vx-=push;b.vx+=push;}
+        else{const push=Math.sign(boxDy||dy)*overlapY*.24;a.vy-=push;b.vy+=push;}
+      }
+    }
+    for(const [a,b] of springs){
+      const dx=b.x-a.x,dy=b.y-a.y,distance=Math.hypot(dx,dy)||1;
+      const length=(mobile?108:145)+Math.min(35,(degree.get(a.id)||0)*2);
+      const pull=(distance-length)*.018*alpha;
+      a.vx+=dx/distance*pull;a.vy+=dy/distance*pull;b.vx-=dx/distance*pull;b.vy-=dy/distance*pull;
+    }
+    for(const p of particles){
+      p.vx*=.7;p.vy*=.7;p.x+=Math.max(-10,Math.min(10,p.vx));p.y+=Math.max(-10,Math.min(10,p.vy));
+      p.x=Math.max(p.w/2+14,Math.min(width-p.w/2-14,p.x));
+      p.y=Math.max(p.r+20,Math.min(height-p.r-70,p.y));
+    }
+  }
+  particles.forEach(({id,x,y,r,w,h})=>positions.set(id,{x,y,r,w,h}));
+  graph.layouts.set(key,positions);
+  if(graph.layouts.size>10)graph.layouts.delete(graph.layouts.keys().next().value);
+  graph.layout={key,positions};
   return positions;
 }
 
@@ -924,20 +1292,54 @@ function graphMessage(title, description, error=false) {
   box.classList.remove("hidden");
 }
 
-function graphEdgeGeometry(a,b,mobile) {
-  const dx=b.x-a.x,dy=b.y-a.y;
-  if(mobile){
-    const dir=dy>=0?1:-1, ax=a.x,ay=a.y+dir*a.h/2,bx=b.x,by=b.y-dir*b.h/2;
-    const branch=by-dir*22,sign=bx>=ax?1:-1;
-    const path=Math.abs(bx-ax)<25?`M ${ax} ${ay} L ${bx} ${by}`
-      :`M ${ax} ${ay} L ${ax} ${branch-dir*10} Q ${ax} ${branch} ${ax+sign*10} ${branch} L ${bx-sign*10} ${branch} Q ${bx} ${branch} ${bx} ${branch+dir*10} L ${bx} ${by}`;
-    return {path,x:(ax+bx)/2,y:branch-8};
-  }
-  const exit=(p,x,y)=>{const factor=Math.min((p.w/2+3)/Math.max(1,Math.abs(x)),(p.h/2+3)/Math.max(1,Math.abs(y)));
-    return {x:p.x+x*factor,y:p.y+y*factor};};
-  const s=exit(a,dx,dy),t=exit(b,-dx,-dy);
-  const len=Math.hypot(dx,dy)||1,cx=(s.x+t.x)/2-dy/len*14,cy=(s.y+t.y)/2+dx/len*14;
+function graphEdgeGeometry(a,b) {
+  const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+  const s={x:a.x+dx/len*(a.r+3),y:a.y+dy/len*(a.r+3)};
+  const t={x:b.x-dx/len*(b.r+6),y:b.y-dy/len*(b.r+6)};
+  const cx=(s.x+t.x)/2-dy/len*9,cy=(s.y+t.y)/2+dx/len*9;
   return {path:`M ${s.x} ${s.y} Q ${cx} ${cy} ${t.x} ${t.y}`,x:(s.x+2*cx+t.x)/4,y:(s.y+2*cy+t.y)/4-6};
+}
+
+function refreshGraphGeometry() {
+  const positions=state.graph.layout?.positions;if(!positions)return;
+  $$('[data-graph-node]',$("#graph-canvas")).forEach(el=>{const p=positions.get(el.dataset.graphNode);if(p)el.setAttribute("transform",`translate(${p.x} ${p.y})`);});
+  $$('[data-graph-edge]',$("#graph-canvas")).forEach(el=>{
+    const a=positions.get(el.dataset.source),b=positions.get(el.dataset.target);if(!a||!b)return;
+    const g=graphEdgeGeometry(a,b);el.setAttribute(el.tagName.toLowerCase()==="path"?"d":"transform",el.tagName.toLowerCase()==="path"?g.path:`translate(${g.x} ${g.y})`);
+  });
+}
+
+function graphPointerDown(event) {
+  if(event.button!==undefined&&event.button!==0)return;
+  const graph=state.graph,node=event.target.closest?.('[data-graph-node]');
+  graph.pointer={pointerId:event.pointerId,nodeId:node?.dataset.graphNode||"",startX:event.clientX,startY:event.clientY,lastX:event.clientX,lastY:event.clientY,moved:false};
+  graph.dragging=true;event.currentTarget.setPointerCapture?.(event.pointerId);
+  node?.classList?.add("dragging");
+}
+
+function graphPointerMove(event) {
+  const graph=state.graph,pointer=graph.pointer;if(!graph.dragging||!pointer||event.pointerId!==pointer.pointerId)return;
+  const dx=event.clientX-pointer.lastX,dy=event.clientY-pointer.lastY;
+  if(Math.hypot(event.clientX-pointer.startX,event.clientY-pointer.startY)>4)pointer.moved=true;
+  if(!pointer.moved)return;pointer.lastX=event.clientX;pointer.lastY=event.clientY;
+  const box=event.currentTarget.getBoundingClientRect(),ratio=graph.dimensions.width/(box.width||graph.dimensions.width);
+  if(pointer.nodeId){
+    const position=graph.layout?.positions.get(pointer.nodeId);if(!position)return;
+    position.x+=dx*ratio/graph.scale;position.y+=dy*ratio/graph.scale;refreshGraphGeometry();
+  }else{graph.panX+=dx*ratio;graph.panY+=dy*ratio;$("#graph-stage")?.setAttribute("transform",graphTransform());}
+}
+
+function graphPointerUp(event) {
+  const graph=state.graph,pointer=graph.pointer;if(!pointer||event.pointerId!==pointer.pointerId)return;
+  graph.dragging=false;graph.pointer=null;
+  event.currentTarget.releasePointerCapture?.(event.pointerId);
+  $$('[data-graph-node]',$("#graph-canvas")).forEach(node=>node.classList.remove("dragging"));
+  if(event.type!=="pointercancel"&&pointer.nodeId&&!pointer.moved)selectGraphNode(pointer.nodeId);
+}
+
+function graphNodeMatches(node, query) {
+  const aliases=Array.isArray(node.aliases)?node.aliases:[];
+  return [node.name,node.original_name,...aliases].some(value=>String(value||"").toLocaleLowerCase().includes(query));
 }
 
 function renderGraphMetrics(nodes, edges) {
@@ -973,8 +1375,9 @@ function renderGraph() {
   renderGraphMetrics(nodes,edges);
   const query=$("#graph-search").value.trim().toLocaleLowerCase();
   $("#graph-visible-count").textContent=nodes.length+" 个对象 · "+edges.length+" 条关系";
-  const matches=new Set(nodes.filter(n=>n.name.toLocaleLowerCase().includes(query)).map(n=>n.id));
+  const matches=new Set(nodes.filter(n=>graphNodeMatches(n,query)).map(n=>n.id));
   const peers=new Set(edges.filter(e=>e.source===graph.selectedId||e.target===graph.selectedId).flatMap(e=>[e.source,e.target]));
+  const selectedEdgeCount=edges.filter(e=>e.source===graph.selectedId||e.target===graph.selectedId).length;
   const status=$("#graph-status");
   if(status)status.textContent=query?(matches.size+" 个匹配对象"):(edges.length?"选择对象，追溯关联证据":"当前对象尚未形成可展示的科研关系");
   if(graph.renderer==="g6" && window.G6?.Graph && nodes.length){
@@ -989,32 +1392,30 @@ function renderGraph() {
     graphMessage(graph.nodes.length?"当前筛选没有对象":"还没有知识对象",graph.nodes.length?"勾选对象类型，或返回全局图查看。":"先导入论文，完成知识编译后即可查看关系。");
     return;
   }
-  const frames=(positions.frames||[]).map(f=>'<text class="graph-section-title" x="18" y="'+f.y+'">'+escapeHTML(f.title)+'</text><text class="graph-section-note" x="18" y="'+(f.y+17)+'">'+escapeHTML(f.subtitle)+'</text>').join("");
   const edgeMarkup=edges.map(edge=>{
-    const a=positions.get(edge.source),b=positions.get(edge.target),g=graphEdgeGeometry(a,b,graph.dimensions.mobile);
+    const a=positions.get(edge.source),b=positions.get(edge.target),g=graphEdgeGeometry(a,b);
     const active=edge.source===graph.selectedId||edge.target===graph.selectedId;
-    const dim=query&&!matches.has(edge.source)&&!matches.has(edge.target);
+    const dim=(query&&!matches.has(edge.source)&&!matches.has(edge.target))||(graph.selectedId&&!active);
     const label=edge.label||graphRelationNames[edge.semantic]||edge.semantic;
     const labelWidth=Math.max(52,Array.from(label).reduce((sum,c)=>sum+(/[^\u0000-\u00ff]/.test(c)?9:5),0)+16);
-    return '<path class="graph-edge '+(active?"selected ":"")+(dim?"dim":"")+'" d="'+g.path+'" marker-end="url(#graph-arrow)"><title>'+escapeHTML(label)+'</title></path>'+
-      '<g class="graph-edge-label '+(active?"selected ":"")+(dim?"dim":"")+'" transform="translate('+g.x+' '+g.y+')"><rect x="'+(-labelWidth/2)+'" y="-11" width="'+labelWidth+'" height="21" rx="6"/><text text-anchor="middle" y="3">'+escapeHTML(label)+'</text></g>';
+    const data=' data-graph-edge="'+escapeHTML(edge.id)+'" data-source="'+escapeHTML(edge.source)+'" data-target="'+escapeHTML(edge.target)+'"';
+    return '<path class="graph-edge '+(active?"selected ":"")+(dim?"dim":"")+'"'+data+' d="'+g.path+'" marker-end="url(#graph-arrow)"><title>'+escapeHTML(label)+'</title></path>'+
+      (active&&selectedEdgeCount<=5?'<g class="graph-edge-label selected '+(dim?"dim":"")+'"'+data+' transform="translate('+g.x+' '+g.y+')"><rect x="'+(-labelWidth/2)+'" y="-11" width="'+labelWidth+'" height="21" rx="6"/><text text-anchor="middle" y="3">'+escapeHTML(label)+'</text></g>':"");
   }).join("");
   const nodeMarkup=nodes.map(node=>{
     const p=positions.get(node.id),selected=graph.selectedId===node.id,central=node.id===graph.center;
-    const lines=graphLabelLines(node.name,p.w,central?3:2),start=-p.h/2+42;
-    const muted=query&&!matches.has(node.id);
-    return '<g class="graph-node '+(selected?"selected ":"")+(central?"center ":"")+(peers.has(node.id)&&!selected?"neighbor ":"")+(muted?"dim":"match")+'" data-type="'+escapeHTML(node.type.toLowerCase())+'" data-graph-node="'+escapeHTML(node.id)+'" role="button" tabindex="0" aria-label="'+escapeHTML((graphTypeNames[node.type]||node.type)+" "+node.name)+'" transform="translate('+p.x+' '+p.y+')">'+
-      '<rect class="graph-node-ring" x="'+(-p.w/2-4)+'" y="'+(-p.h/2-4)+'" width="'+(p.w+8)+'" height="'+(p.h+8)+'" rx="16"/>'+
-      '<rect class="graph-node-card" x="'+(-p.w/2)+'" y="'+(-p.h/2)+'" width="'+p.w+'" height="'+p.h+'" rx="12"/>'+
-      '<rect class="graph-node-icon" x="'+(-p.w/2+12)+'" y="'+(-p.h/2+10)+'" width="22" height="22" rx="7"/>'+
-      '<text class="graph-node-icon-label" x="'+(-p.w/2+23)+'" y="'+(-p.h/2+26)+'" text-anchor="middle">'+escapeHTML({PAPER:"P",METHOD:"M",DATASET:"D",TOPIC:"T"}[node.type]||"·")+'</text>'+
-      '<text class="graph-node-kicker" x="'+(-p.w/2+42)+'" y="'+(-p.h/2+25)+'">'+escapeHTML(graphTypeNames[node.type]||node.type)+(central?" · 中心对象":"")+'</text>'+
-      lines.map((line,i)=>'<text class="graph-node-label" x="'+(-p.w/2+13)+'" y="'+(start+i*17)+'">'+escapeHTML(line)+'</text>').join("")+
+    const lines=graphLabelLines(graphCompactName(node.name),graph.dimensions.compact&&node.type!=="PAPER"?102:p.w+26,graph.dimensions.compact&&node.type!=="PAPER"?1:2),start=p.r+16;
+    const muted=query?!matches.has(node.id):(graph.selectedId&&node.id!==graph.selectedId&&!peers.has(node.id));
+    return '<g class="graph-node graph-force-node '+(selected?"selected ":"")+(central?"center ":"")+(query&&matches.has(node.id)?"search-match ":"")+(peers.has(node.id)&&!selected?"neighbor ":"")+(muted?"dim":"match")+'" data-type="'+escapeHTML(node.type.toLowerCase())+'" data-graph-node="'+escapeHTML(node.id)+'" role="button" tabindex="0" aria-label="'+escapeHTML((graphTypeNames[node.type]||node.type)+" "+node.name)+'" transform="translate('+p.x+' '+p.y+')">'+
+      '<circle class="graph-node-halo" r="'+(p.r+7)+'"/>'+
+      '<circle class="graph-node-core" r="'+p.r+'"/>'+
+      '<text class="graph-node-icon-label" y="4" text-anchor="middle">'+escapeHTML({PAPER:"P",METHOD:"M",DATASET:"D",TOPIC:"T"}[node.type]||"·")+'</text>'+
+      lines.map((line,i)=>'<text class="graph-force-label" text-anchor="middle" y="'+(start+i*14)+'">'+escapeHTML(line)+'</text>').join("")+
       '<title>'+escapeHTML(node.name)+'</title></g>';
   }).join("");
-  svg.innerHTML='<defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M 0 0 L 7 3.5 L 0 7 Z" fill="var(--muted)" opacity=".65"/></marker></defs><g id="graph-stage" transform="'+graphTransform()+'">'+frames+edgeMarkup+nodeMarkup+'</g>';
+  svg.innerHTML='<defs><marker id="graph-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M 0 0 L 6 3 L 0 6 Z" fill="var(--muted)" opacity=".6"/></marker></defs><g id="graph-stage" class="'+(graph.dimensions.compact?"graph-compact":"")+'" transform="'+graphTransform()+'">'+edgeMarkup+nodeMarkup+'</g>';
+  $(".graph-canvas-hint").innerHTML='<span aria-hidden="true"></span>'+(graph.dimensions.compact?"点击圆点读详情 · 拖拽 · 缩放":"拖拽节点 · 平移 · 缩放");
   $$('[data-graph-node]',svg).forEach(node=>{
-    node.addEventListener("click",()=>selectGraphNode(node.dataset.graphNode));
     node.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();selectGraphNode(node.dataset.graphNode);}});
   });
 }
@@ -1038,19 +1439,19 @@ function renderG6ResearchGraph(nodes,edges) {
     });
     graph.g6=instance;
     const fail=()=>{if(graph.g6!==instance)return;graph.g6=null;try{instance.destroy();}catch(_){}
-      graph.renderer="svg";$("#graph-enable-g6").textContent="G6 力导向（可选）";renderGraph();toast("G6 暂不可用，已切换本地布局");};
+      graph.renderer="svg";$("#graph-enable-g6").textContent="G6 增强引擎";renderGraph();toast("G6 暂不可用，已切换本地布局（力导向）");};
     instance.on("node:click",ev=>{const id=ev.target?.id||ev.item?.id;if(id)selectGraphNode(id);});
     Promise.resolve(instance.render()).then(()=>{
       if(graph.g6===instance&&graph.selectedId)return instance.setElementState?.(graph.selectedId,["selected"],false);
     }).catch(fail);
-  }catch(error){graph.renderer="svg";graph.g6=null;$("#graph-enable-g6").textContent="G6 力导向（可选）";renderGraph();toast("G6 暂不可用，已切换本地布局");}
+  }catch(error){graph.renderer="svg";graph.g6=null;$("#graph-enable-g6").textContent="G6 增强引擎";renderGraph();toast("G6 暂不可用，已切换本地布局（力导向）");}
 }
 
 async function enableG6ResearchGraph() {
   const btn=$("#graph-enable-g6");
   if(state.graph.renderer==="g6"){
     if(state.graph.g6){state.graph.g6.destroy();state.graph.g6=null;}
-    state.graph.renderer="svg";btn.textContent="G6 力导向（可选）";renderGraph();return;
+    state.graph.renderer="svg";btn.textContent="G6 增强引擎";renderGraph();return;
   }
   if(!window.G6?.Graph){
     btn.disabled=true;btn.textContent="正在加载 G6…";
@@ -1062,10 +1463,10 @@ async function enableG6ResearchGraph() {
         tag.onload=()=>{window.clearTimeout(timer);resolve();};tag.onerror=()=>{window.clearTimeout(timer);tag.remove();reject(new Error("G6 unavailable"));};
         document.head.appendChild(tag);
       });
-    }catch{toast("无法加载 G6，仍可使用本地布局");btn.disabled=false;btn.textContent="G6 力导向（可选）";return;}
+    }catch{toast("无法加载 G6，仍可使用本地力导向布局");btn.disabled=false;btn.textContent="G6 增强引擎";return;}
     btn.disabled=false;
   }
-  state.graph.renderer="g6";btn.textContent="返回本地布局";renderGraph();
+  state.graph.renderer="g6";btn.textContent="返回离线力导向";renderGraph();
 }
 
 async function selectGraphNode(id) {
@@ -1097,6 +1498,7 @@ async function selectGraphNode(id) {
 
 async function loadGraph(center = "__all__") {
   const graph=state.graph,svg=$("#graph-canvas"),request=graph.requestId=(graph.requestId||0)+1;
+  if(graph.emptyDetailHTML===undefined)graph.emptyDetailHTML=$("#graph-detail").innerHTML;
   graphMessage("正在读取图谱","加载真实知识对象与科研关系…");
   try{
     const [value,summary]=await Promise.all([
@@ -1106,8 +1508,10 @@ async function loadGraph(center = "__all__") {
     if(request!==graph.requestId)return;
     graph.libraryStats=summary;
     graph.nodes=value.nodes||[];graph.edges=value.edges||[];graph.center=center==="__all__"?"__all__":value.center||"";
+    graph.layouts=new Map();graph.layout=null;graph.pointer=null;graph.dragging=false;
     graph.visibleTypes=new Set(graph.nodes.map(node=>node.type));graph.scale=1;graph.panX=0;graph.panY=0;
-    if(!graph.nodes.some(n=>n.id===graph.selectedId))graph.selectedId="";
+    if(center==="__all__"||!graph.nodes.some(n=>n.id===graph.selectedId))graph.selectedId="";
+    if(!graph.selectedId)$("#graph-detail").innerHTML=graph.emptyDetailHTML;
     const semantics=[...new Set(graph.edges.map(edge=>edge.semantic))].sort();
     $("#graph-edge-filter").innerHTML='<option value="">全部关系</option>'+semantics.map(key=>'<option value="'+escapeHTML(key)+'">'+escapeHTML(value.relation_labels?.[key]||graphRelationNames[key]||key)+'</option>').join("");
     $("#graph-edge-filter").value="";
@@ -1117,7 +1521,7 @@ async function loadGraph(center = "__all__") {
     $("#graph-global").classList.toggle("active",global);$("#graph-global").textContent=global?"切换局部图":"查看全部论文";
     if($("#graph-view-badge"))$("#graph-view-badge").textContent=global?"全局 · 全部对象":"局部 · 一跳";
     if($("#graph-stage-title"))$("#graph-stage-title").textContent=global?"研究知识全景":"以论文为中心，探索关联";
-    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=global?"全库知识对象分区展示；没有连线的论文仍保留，关系不补造。":"仅展示中心对象及其直接邻居；点击「查看全部论文」返回全局。";
+    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=global?"离线力导向 · 全库对象自然分布，没有关系的对象仍保留，不补造关系。":"离线力导向 · 中心对象与直接邻居；拖拽节点探索，点击对象追溯证据。";
     renderGraph();
     if(!global&&graph.center)await selectGraphNode(graph.center);
     else if(graph.selectedId)await selectGraphNode(graph.selectedId);
@@ -1181,6 +1585,8 @@ async function loadSettings() {
     const configured = Boolean(value.credentials?.configured || value.llm?.configured);
     $("#settings-model").innerHTML = `<div><span>提供方</span><strong>${escapeHTML(value.llm.provider)}</strong></div><div><span>当前模型</span><strong>${escapeHTML(value.llm.model)}</strong></div><div><span>连接状态</span><strong>${configured ? "已配置密钥" : "未配置密钥"}</strong></div><div><span>本机保存</span><strong>${value.credentials?.stored_locally ? "已保存（不显示密钥）" : "无本地凭据文件"}</strong></div>`;
     $("#settings-retrieval").innerHTML = `<div><span>知识语言</span><strong>${value.wiki?.language === "zh-CN" ? "中文优先 · 英文原文保留" : "English"}</strong></div><div><span>索引</span><strong>SQLite FTS5</strong></div><div><span>可选向量检索</span><strong>${value.retrieval.vector_enabled ? "开启" : "关闭"}</strong></div>`;
+    const chunking = value.retrieval.chunking || {};
+    $("#settings-retrieval").insertAdjacentHTML("beforeend", `<div><span>结构感知分块</span><strong>${escapeHTML(chunking.max_chars || 512)} 字符 · 重叠 ${escapeHTML(chunking.overlap_chars ?? 80)}</strong></div><div><span>段落上下文补充</span><strong>${value.retrieval.parent_context_enabled ? "开启" : "关闭"}</strong></div><div><span>模型重排</span><strong>${value.retrieval.rerank_enabled && value.retrieval.rerank_configured ? "开启" : "关闭或未配置"}</strong></div><div><span>结果去重与多样性</span><strong>开启</strong></div>`);
   } catch (error) { toast(`设置读取失败：${error.message}`); }
 }
 
@@ -1248,6 +1654,8 @@ function bindEvents() {
   });
   $$(".wiki-type-tab").forEach((button) => button.addEventListener("click", () => setWikiType(button.dataset.wikiType)));
   $("#wiki-type-filter").addEventListener("change", () => setWikiType($("#wiki-type-filter").value));
+  $("#entity-filter-form").addEventListener("submit", (event) => { event.preventDefault(); loadEntityGovernance(); });
+  $("#entity-type-filter").addEventListener("change", () => loadEntityGovernance());
   $("#compile-build").addEventListener("click", buildKnowledge);
   $("#compilation-refresh").addEventListener("click", loadCompilation);
   $("#ask-form").addEventListener("submit", submitQuestion);
@@ -1265,16 +1673,16 @@ function bindEvents() {
   $("#graph-zoom-out").addEventListener("click", () => { if(state.graph.g6&&state.graph.renderer==="g6")state.graph.g6.zoomBy?.(.85);else{state.graph.scale=Math.max(.45,state.graph.scale/1.18);renderGraph();} });
   $("#graph-reset").addEventListener("click", () => { if(state.graph.g6&&state.graph.renderer==="g6")state.graph.g6.fitView?.();else{state.graph.scale=1;state.graph.panX=0;state.graph.panY=0;renderGraph();} });
   $("#graph-canvas").addEventListener("wheel", (event) => {
-    // Ordinary scrolling must remain available for tall/mobile graphs.
+    // Let normal page scrolling pass through; modified scroll zooms the graph.
     if (!event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     state.graph.scale = Math.max(.45, Math.min(2.4, state.graph.scale * (event.deltaY < 0 ? 1.1 : .9)));
     renderGraph();
   }, { passive: false });
-  $("#graph-canvas").addEventListener("pointerdown", (event) => { if (event.target.closest?.('[data-graph-node]')) return; state.graph.dragging = true; event.currentTarget.setPointerCapture?.(event.pointerId); });
-  $("#graph-canvas").addEventListener("pointermove", (event) => { if (!state.graph.dragging) return; state.graph.panX += event.movementX; state.graph.panY += event.movementY; $("#graph-stage")?.setAttribute("transform", graphTransform()); });
-  $("#graph-canvas").addEventListener("pointerup", () => { state.graph.dragging = false; });
-  $("#graph-canvas").addEventListener("pointercancel", () => { state.graph.dragging = false; });
+  $("#graph-canvas").addEventListener("pointerdown", graphPointerDown);
+  $("#graph-canvas").addEventListener("pointermove", graphPointerMove);
+  $("#graph-canvas").addEventListener("pointerup", graphPointerUp);
+  $("#graph-canvas").addEventListener("pointercancel", graphPointerUp);
   $("#retrieval-form").addEventListener("submit", searchRetrieval);
   $("#test-model").addEventListener("click", testModel);
   $("#deepseek-key-form").addEventListener("submit", saveDeepSeekKey);

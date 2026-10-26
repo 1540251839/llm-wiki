@@ -9,6 +9,9 @@ import time
 import uuid
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from queue import Empty, Queue
+from threading import Event
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union, Optional
@@ -22,8 +25,9 @@ from .index.database import Database
 from .llm.client import LLMClient
 from .models import ParsedDocument, StructuredPaper
 from .parsing.pdf import parse_file
+from .parsing.registry import assert_paper_parser, parse_for_paper, parser_for_path
 from .parsing.grobid import header_metadata
-from .qa.engine import answer, answer_with_metadata, answer_events
+from .qa.engine import answer_events, classify_question
 from .qa.retrieval import retrieve_hybrid
 from .retrieval.search import search
 from .retrieval.vector import sync_vector_index
@@ -33,6 +37,54 @@ from .verification import ClaimsService
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _parser_backend(config: Config, path: Path) -> str:
+    backend = str(config.parser.get("backend") or "auto")
+    # Historic configs selected PyMuPDF for PDFs while still accepting text and
+    # DOCX. Preserve that routing when loading an existing workspace.
+    if backend == "pymupdf" and path.suffix.lower() != ".pdf":
+        backend = "auto"
+    return backend
+
+
+def _parse_document(config: Config, path: Path) -> ParsedDocument:
+    backend = _parser_backend(config, path)
+    return parse_file(path) if backend == "auto" else parse_file(path, backend=backend)
+
+
+def _apply_header_metadata(base: StructuredPaper, document: ParsedDocument, header: Dict[str, Any]) -> None:
+    """Optional GROBID can fill only source-visible, missing bibliography."""
+    front = re.split(r"(?im)^\s*(?:abstract|摘\s*要)\b",
+                     document.pages[0].text if document.pages else document.text, maxsplit=1)[0]
+    provenance = base.extraction_meta.setdefault("bibliographic", {})
+
+    def located(value: str) -> Optional[Dict[str, Any]]:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        match = re.search(r"\s+".join(re.escape(part) for part in value.split()), front, re.I)
+        return ({"page": document.pages[0].number if document.pages else 1,
+                 "char_start": match.start(), "char_end": match.end(), "quote": match.group(0)} if match else None)
+
+    title = header.get("title")
+    evidence = located(title) if isinstance(title, str) else None
+    if base.title == "Untitled Paper" and evidence:
+        base.title = re.sub(r"\s+", " ", evidence["quote"]).strip()
+        provenance["title"] = {"status": "identified", "rule": "grobid_visible_header", "confidence": "medium", "evidence": [evidence]}
+    authors = header.get("authors") or []
+    if not base.authors and isinstance(authors, list) and authors:
+        evidence = [located(name) for name in authors]
+        if all(evidence):
+            base.authors = list(dict.fromkeys(name.strip() for name in authors))
+            provenance["authors"] = {"status": "identified", "rule": "grobid_visible_header", "confidence": "medium", "evidence": evidence}
+    base.abstract = base.abstract or header.get("abstract") or None
+    base.keywords = base.keywords or header.get("keywords") or []
+    missing = [name for name in ("authors", "year", "abstract", "keywords") if not getattr(base, name)]
+    base.quality["missing_metadata"] = missing
+    base.quality["issues"] = [row for row in base.quality.get("issues", []) if row.get("code") != "missing_metadata"]
+    if missing:
+        base.quality["issues"].append({"code": "missing_metadata", "severity": "warning",
+            "message": "基础资料缺少字段（" + ", ".join(missing) + "）；保持为空，未调用模型补造。"})
 
 
 def initialize(config: Config) -> Dict[str, str]:
@@ -200,39 +252,41 @@ def _refresh_evidence_locators(
     config: Config,
     db: Database,
     current_source_id: str = "",
-    current_pages: Optional[List[Any]] = None,
+    current_document: Optional[ParsedDocument] = None,
 ) -> int:
     updated = 0
     parsed_sources = {}
+    parsed_identities = {}
     verified_claims = {}
     db.conn.execute("DELETE FROM page_evidence")
     for record in db.list_papers(page=1, page_size=10000)["items"]:
         source_id = str(record.get("id") or "")
         if not source_id:
             continue
-        if source_id == current_source_id and current_pages is not None:
-            pages = current_pages
-        else:
-            source_path = Path(str(record.get("raw_path") or record.get("source_path") or ""))
-            if not source_path.is_file():
-                continue
-            if _hash_file(source_path) != source_id:
-                continue
-            try:
-                pages = parse_file(source_path).pages
-            except Exception:
-                continue
+        source_path = Path(str(record.get("raw_path") or record.get("source_path") or ""))
+        if not source_path.is_file() or _hash_file(source_path) != source_id:
+            continue
         cache = config.root / "data" / "extractions" / (source_id + ".json")
-        if cache.is_file():
-            try:
-                extracted = StructuredPaper.from_dict(json.loads(cache.read_text(encoding="utf-8")))
-                verified = ClaimsService(config).prepare(source_id, extracted, ParsedDocument(text="", pages=list(pages)), persist=False)
+        try:
+            extracted = (StructuredPaper.from_dict(json.loads(cache.read_text(encoding="utf-8")))
+                         if cache.is_file() else None)
+            if source_id == current_source_id and current_document is not None:
+                document = current_document
+                if extracted:
+                    assert_paper_parser(document, extracted)
+            else:
+                document = (parse_for_paper(source_path, extracted) if extracted
+                            else _parse_document(config, source_path))
+            if extracted:
+                verified = ClaimsService(config).prepare(source_id, extracted, document, persist=False)
                 verified_claims[source_id] = {claim["claim_id"]: claim for claim in verified["claims"]
                                               if claim["verification"]["status"] == "supported"}
-            except (OSError, ValueError, TypeError):
-                verified_claims[source_id] = {}
-        updated += db.enrich_source_evidence(source_id, pages)
-        parsed_sources[source_id] = {page.number: page.text for page in pages}
+        except (OSError, ValueError, TypeError, RuntimeError):
+            continue
+        identity = {"parser_id": document.parser_id, "parser_version": document.parser_version}
+        updated += db.enrich_source_evidence(source_id, document.pages, **identity)
+        parsed_sources[source_id] = {page.number: page.text for page in document.pages}
+        parsed_identities[source_id] = identity
     # A compiler manifest holds the precise spans shown in compiled Markdown.
     # Re-validate against the parsed source before using them in QA/graph so all
     # consumers see the same evidence rather than independently guessed snippets.
@@ -249,6 +303,9 @@ def _refresh_evidence_locators(
                     continue
                 for span in item.get("evidence", []):
                     source_id = str(span.get("source_id") or "")
+                    identity = parsed_identities.get(source_id, {})
+                    if not identity or any(span.get(key) and span[key] != value for key, value in identity.items()):
+                        continue
                     text = parsed_sources.get(source_id, {}).get(int(span.get("page_number") or 0), "")
                     start, end = int(span.get("char_start") or 0), int(span.get("char_end") or 0)
                     if not (0 <= start < end <= len(text)) or text[start:end] != span.get("evidence_text"):
@@ -260,14 +317,15 @@ def _refresh_evidence_locators(
                             continue
                         db.conn.execute("""INSERT OR REPLACE INTO page_evidence(
                             page_id,claim_id,source_id,source_path,locator,page_number,paragraph,char_start,char_end,
-                            evidence_text,confidence,verification_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            evidence_text,confidence,verification_status,parser_id,parser_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                             (row["id"], span["claim_id"], source_id, span.get("source_path"), span.get("locator"),
                              span.get("page_number"), span.get("paragraph"), start, end, text[start:end],
-                             "verified_quote", "supported"))
+                             "verified_quote", "supported", identity["parser_id"], identity["parser_version"]))
                     db.conn.execute("""UPDATE page_sources SET locator=?,page_number=?,char_start=?,char_end=?,
-                        paragraph=?,confidence=?,evidence_text=?,section=? WHERE page_id=? AND source_id=?""",
+                        paragraph=?,confidence=?,evidence_text=?,section=?,parser_id=?,parser_version=? WHERE page_id=? AND source_id=?""",
                         (span.get("locator"), span.get("page_number"), start, end, span.get("paragraph"),
-                         span.get("confidence"), text[start:end], "compiled evidence", row["id"], source_id))
+                         span.get("confidence"), text[start:end], "compiled evidence", identity["parser_id"],
+                         identity["parser_version"], row["id"], source_id))
             db.conn.commit()
         except (OSError, ValueError, TypeError):
             # Legacy Wiki indexes still work if an optional manifest is invalid.
@@ -379,16 +437,16 @@ def ingest(
             "UPLOADED",
         )
         mark_stage("PARSE")
-        document = parse_file(source_path)
-        indexed_source_chunks = db.index_source_chunks(file_hash, document.pages)
+        document = _parse_document(config, source_path)
+        indexed_source_chunks = db.index_source_chunks(
+            file_hash, document.pages, parser_version=document.parser_version,
+            parser_id=document.parser_id, blocks=document.blocks,
+            chunk_config=config.retrieval.get("chunking", {}),
+        )
         db.update_paper_status(file_hash, "EXTRACTING")
         base = extract_basic(document, source_path=source_path, workspace_root=config.root)
         header = header_metadata(source_path, str(config.parser.get("grobid_url") or ""))
-        if header.get("title") and (base.title == "Untitled Paper" or source_path.suffix.lower() == ".pdf"):
-            base.title = header["title"]
-        base.authors = header.get("authors") or base.authors
-        base.abstract = header.get("abstract") or base.abstract
-        base.keywords = header.get("keywords") or base.keywords
+        _apply_header_metadata(base, document, header)
         if mode == "basic":
             paper = base
             paper.claims = []
@@ -402,8 +460,8 @@ def ingest(
                 if previous.source_hash != file_hash:
                     raise ValueError("Previous extraction source hash does not match")
                 base.title = previous.title if base.title == "Untitled Paper" else base.title
-                base.authors = base.authors or previous.authors
-                base.year = base.year or previous.year
+                # Do not inherit unverifiable old model guesses when current
+                # front-matter rules leave authors/year blank.
                 base.abstract = base.abstract or previous.abstract
                 base.abstract_zh = previous.abstract_zh
                 base.topic_labels_zh = dict(previous.topic_labels_zh)
@@ -467,7 +525,7 @@ def ingest(
         mark_stage("REBUILD_INDEX")
         stats = db.rebuild(wiki)
         stats["evidence_locators"] = _refresh_evidence_locators(
-            config, db, current_source_id=file_hash, current_pages=document.pages
+            config, db, current_source_id=file_hash, current_document=document
         )
         graph_stats = extract_graph(db, wiki_root=config.wiki_root)
         stats["graph_nodes"] = int(graph_stats["stats"]["nodes"])
@@ -669,13 +727,19 @@ def rebuild(config: Config) -> Dict[str, int]:
         stats["compiled_pages_paused"] = len(paused)
         backfilled = 0
         for row in db.conn.execute("SELECT id,raw_path,source_path FROM papers WHERE status != 'DELETED'").fetchall():
-            if db.count_source_chunks(str(row["id"])):
-                continue
             original = Path(str(row["raw_path"] or row["source_path"] or ""))
             if not original.is_file() or _hash_file(original) != str(row["id"]):
                 continue
             try:
-                db.index_source_chunks(str(row["id"]), parse_file(original).pages)
+                parser = parser_for_path(original, _parser_backend(config, original))
+                if db.source_index_current(str(row["id"]), config.retrieval.get("chunking", {}), parser_id=parser.name):
+                    continue
+                document = _parse_document(config, original)
+                db.index_source_chunks(
+                    str(row["id"]), document.pages, parser_version=document.parser_version,
+                    parser_id=document.parser_id, blocks=document.blocks,
+                    chunk_config=config.retrieval.get("chunking", {}),
+                )
                 backfilled += 1
             except (OSError, ValueError, RuntimeError):
                 continue
@@ -702,36 +766,74 @@ def do_search(config: Config, query: str, top_k: Optional[int] = None) -> List[D
             top_k or config.top_k,
             vector_config=config.vector_config,
             graph_expansion=bool(config.retrieval.get("graph_expansion", True)),
+            fusion_config=config.retrieval.get("fusion"),
         )
     finally:
         db.close()
 
 
-def _answer_evidence(config: Config, question: str, top_k: Optional[int], evidence_scope: str) -> List[Dict[str, Any]]:
+def _answer_evidence(config: Config, question: str, top_k: Optional[int], evidence_scope: str,
+                     on_stage=None) -> List[Dict[str, Any]]:
     if evidence_scope not in {"hybrid", "wiki"}:
         raise ValueError("evidence_scope must be hybrid or wiki")
     initialize(config)
     db = Database(config.db_path)
     try:
-        return retrieve_hybrid(config, db, question, top_k or config.top_k, evidence_scope=evidence_scope)
+        return retrieve_hybrid(config, db, question, top_k or config.top_k,
+                               evidence_scope=evidence_scope, on_stage=on_stage)
     finally:
         db.close()
 
 
 def do_ask(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid") -> str:
-    results = _answer_evidence(config, question, top_k, evidence_scope)
-    return answer(question, results, LLMClient(config.llm), context_config={**config.retrieval, "wiki_language": config.wiki_language})
+    return str(do_ask_with_metadata(config, question, top_k, evidence_scope)["answer"])
 
 
 def do_ask_with_metadata(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid") -> Dict[str, Any]:
-    results = _answer_evidence(config, question, top_k, evidence_scope)
-    return answer_with_metadata(question, results, LLMClient(config.llm), context_config={**config.retrieval, "wiki_language": config.wiki_language})
+    for item in do_answer_events(config, question, top_k, evidence_scope):
+        if item["event"] == "result":
+            return item["data"]
+    raise RuntimeError("Answer pipeline did not return a result")
 
 
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid"):
-    results = _answer_evidence(config, question, top_k, evidence_scope)
-    yield from answer_events(question, results, LLMClient(config.llm),
-                             context_config={**config.retrieval, "top_k": top_k or config.top_k, "wiki_language": config.wiki_language})
+    if evidence_scope not in {"hybrid", "wiki"}:
+        raise ValueError("evidence_scope must be hybrid or wiki")
+    trace = []
+    results = []
+    if not classify_question(question):
+        # The worker owns its SQLite connection. The request thread consumes
+        # progress immediately instead of withholding SSE until retrieval ends.
+        queue: Queue = Queue()
+        stopped = Event()
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="researchwiki-retrieval")
+
+        def on_stage(value):
+            if stopped.is_set():
+                raise InterruptedError("Retrieval cancelled")
+            queue.put(dict(value))
+
+        future = executor.submit(_answer_evidence, config, question, top_k, evidence_scope, on_stage)
+        try:
+            while not future.done() or not queue.empty():
+                try:
+                    stage = queue.get(timeout=0.1)
+                except Empty:
+                    continue
+                trace.append(stage)
+                yield {"event": "status", "data": stage}
+            results = future.result()
+        finally:
+            stopped.set()
+            future.cancel()
+            executor.shutdown(wait=False, cancel_futures=True)
+    yield {"event": "status", "data": {"stage": "context_assembly", "message": "正在按预算整理证据与引用"}}
+    for item in answer_events(question, results, LLMClient(config.llm),
+                              context_config={**config.retrieval, "top_k": top_k or config.top_k,
+                                              "wiki_language": config.wiki_language}):
+        if item["event"] == "result":
+            item["data"]["retrieval_trace"] = trace
+        yield item
 
 
 def parse_only(
@@ -741,13 +843,10 @@ def parse_only(
     mode: str = "basic",
 ) -> StructuredPaper:
     path = Path(source).expanduser().resolve()
-    document = parse_file(path)
+    document = _parse_document(config, path)
     base = extract_basic(document, source_path=path, workspace_root=config.root)
     header = header_metadata(path, str(config.parser.get("grobid_url") or ""))
-    base.title = header.get("title") or base.title
-    base.authors = header.get("authors") or base.authors
-    base.abstract = header.get("abstract") or base.abstract
-    base.keywords = header.get("keywords") or base.keywords
+    _apply_header_metadata(base, document, header)
     if mode == "basic":
         return base
     if mode not in {"standard", "high"}:

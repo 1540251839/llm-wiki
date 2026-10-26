@@ -4,13 +4,16 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import copy
+import inspect
 import re
 from pathlib import Path
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from ..llm.client import LLMClient
+from ..llm.client import LLMClient, StructuredOutputError
 from ..models import EntityMention, Page, ParsedDocument, StructuredPaper
+from ..parsing.registry import document_parser_identity, assert_paper_parser
+from .bibliography import extract_bibliography
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
 from .evidence import verify_field_evidence
@@ -20,6 +23,19 @@ from .prompts import (PAPER_ANALYSIS_SYSTEM, PAPER_EXTRACTION_SYSTEM, DEEP_EXTRA
 
 MAX_CHUNK_CHARS = 12000
 EXTRACTION_VERSION = "unified-section-chunks-4"
+ANALYSIS_NOTE_POLICY = """
+BOUNDED ANALYSIS NOTES — read the complete supplied chunk, but return compact notes:
+- Use 8–12 short bullet points when supported, fewer if the source is sparse;
+  aim for about 1,800 characters in total, not a long essay.
+- Prioritize the research question, named methods, experimental setup, key
+  results, limitations and ambiguities actually present in this chunk.
+- Keep evidence quotations short (at most 160 characters each) and retain
+  their supplied section/page labels. Do not copy the full text, abstract,
+  reference list or every citation. Do not summarize cited papers as this paper.
+- Leave absent bibliographic or scientific facts explicitly unknown. These
+  notes are context only; the next extraction stage still receives the complete
+  original chunk and must verify every fact against it.
+"""
 
 
 @dataclass
@@ -188,7 +204,8 @@ def _claims(payload: Dict[str, Any], chunk: ExtractionChunk,
                        "subject": str(value.get("subject") or ""), "entities": entities,
                        "attributes": dict(value["attributes"]) if isinstance(value.get("attributes"), dict) else {},
                        # Never keep a model-supplied locator or verification.
-                       "evidence": {"quote": str(evidence.get("quote") or "")},
+                       "evidence": {"quote": str(evidence.get("quote") or ""),
+                                    **(document_parser_identity(document) if document is not None else {})},
                        "extraction": {"chunk_id": chunk.chunk_id,
                                       "block_ids": chunk.metadata()["block_ids"],
                                       "pages": pages}})
@@ -200,8 +217,16 @@ def _merge(local: List[StructuredPaper], chunks: List[ExtractionChunk], llm: Any
     candidates = [value.title for value in local if not suspicious_title(value.title)]
     title = candidates[0] if candidates else (local[0].title if local else "Untitled Paper")
     years = list(dict.fromkeys(value.year for value in local if value.year is not None))
-    paper = StructuredPaper(title=title, authors=_strings([author for value in local for author in value.authors]),
-                            year=years[0] if years else None)
+    bibliography = extract_bibliography(document)
+    # Chunks from related work and references are not another byline. Keep
+    # model guesses for diagnosis, but never union them into the paper's
+    # bibliography or choose the first year mentioned in the full document.
+    paper = StructuredPaper(title=title, authors=list(bibliography["authors"]),
+                            year=bibliography["year"])
+    bibliographic_candidates = [
+        {"chunk_id": chunk.chunk_id, "authors": list(value.authors), "year": value.year}
+        for value, chunk in zip(local, chunks) if value.authors or value.year is not None
+    ]
     for name in ("abstract", "abstract_zh", "experiment_info", "research_problem", "methodology"):
         values = _strings([str(getattr(value, name) or "") for value in local])
         setattr(paper, name, "\n\n".join(values) or (None if name == "abstract" else ""))
@@ -238,15 +263,41 @@ def _merge(local: List[StructuredPaper], chunks: List[ExtractionChunk], llm: Any
                 seen.add(key)
                 paper.claims.append(claim)
     total = sum(len(page.text) for page in document.pages) if document.pages else len(document.text)
-    paper.extraction_meta = {"version": EXTRACTION_VERSION, "provider": str(getattr(llm, "provider", "unknown")),
+    paper.extraction_meta = {**document_parser_identity(document), "version": EXTRACTION_VERSION, "provider": str(getattr(llm, "provider", "unknown")),
                              "model": str(getattr(llm, "model", "unknown")), "chunk_count": len(chunks),
                              "max_chunk_chars": max_chunk_chars, "source_characters": total,
                              "covered_characters": sum(span["char_end"] - span["char_start"] for chunk in chunks for span in chunk.segments),
                              "coverage": sum(span["char_end"] - span["char_start"] for chunk in chunks for span in chunk.segments) / max(1, total),
                              "chunks": [chunk.metadata() for chunk in chunks],
                              "title_candidates": _strings([value.title for value in local]), "year_candidates": years,
+                             "author_candidates": _strings([author for value in local for author in value.authors]),
+                             "bibliographic_candidates": bibliographic_candidates,
+                             "bibliographic_conflicts": _bibliographic_conflicts(paper, bibliographic_candidates),
+                             "bibliographic": copy.deepcopy(bibliography["provenance"]),
                              "document_quality": document.quality}
     return paper
+
+
+def _bibliographic_conflicts(paper: StructuredPaper, candidates: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Diagnose disagreements without giving model guesses publication status."""
+    conflicts: Dict[str, Any] = {}
+    authors = tuple(_key(value) for value in paper.authors)
+    author_conflicts: List[List[str]] = []
+    year_conflicts: List[int] = []
+    for candidate in candidates:
+        proposed_authors = candidate.get("authors") or []
+        if authors and proposed_authors and tuple(_key(value) for value in proposed_authors) != authors:
+            if proposed_authors not in author_conflicts:
+                author_conflicts.append(list(proposed_authors))
+        proposed_year = candidate.get("year")
+        if paper.year is not None and proposed_year is not None and proposed_year != paper.year:
+            if proposed_year not in year_conflicts:
+                year_conflicts.append(proposed_year)
+    if author_conflicts:
+        conflicts["authors"] = author_conflicts
+    if year_conflicts:
+        conflicts["year"] = year_conflicts
+    return conflicts
 
 
 def _bounded_option(options: Dict[str, Any], name: str, default: int, minimum: int, maximum: int) -> int:
@@ -328,6 +379,27 @@ def _valid_payload(payload: Any) -> bool:
     return True
 
 
+def _complete_analysis_meta(metadata: Any) -> bool:
+    """Unknown legacy metadata is allowed, explicit incomplete output is not."""
+    if not isinstance(metadata, dict):
+        return True
+    return metadata.get("truncated") is not True and metadata.get("finish_reason") not in {
+        "length", "max_tokens", "token_limit", "truncated", "aborted", "incomplete",
+        "insufficient_system_resource", "content_filter", "tool_calls",
+    }
+
+
+def _supports_output_budget(generate: Any) -> bool:
+    """Adapt old local test/custom clients without retrying a charged request."""
+    try:
+        parameters = inspect.signature(generate).parameters
+    except (TypeError, ValueError):
+        return False
+    budget = parameters.get("max_output_tokens")
+    return bool((budget and budget.kind in {inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY})
+                or any(value.kind == inspect.Parameter.VAR_KEYWORD for value in parameters.values()))
+
+
 class _ChunkRunner:
     def __init__(self, document: ParsedDocument, llm: Any, stage: str, purpose: str,
                  checkpoint_dir: Optional[Path], options: Dict[str, Any],
@@ -340,10 +412,11 @@ class _ChunkRunner:
         self.total, self.completed, self.cached = total, 0, 0
         self.minimum = _bounded_option(options, "min_chunk_chars", 2000, 512, MAX_CHUNK_CHARS)
         self.max_depth = _bounded_option(options, "max_split_depth", 2, 0, 4)
+        self.analysis_max_output_tokens = _bounded_option(options, "analysis_max_output_tokens", 2048, 256, 8192)
         self.started = time.monotonic()
         pages = document.pages or [Page(1, document.text)]
         self.source_fingerprint = digest([{"number": page.number, "text": page.text} for page in pages])
-        self.parser_fingerprint = digest({"quality_version": document.quality.get("parser_version"),
+        self.parser_fingerprint = digest({**document_parser_identity(document), "quality_version": document.quality.get("parser_version"),
             "blocks": [{"block_id": value.block_id, "parser_version": value.parser_version,
                         "page": value.page, "char_start": value.char_start, "char_end": value.char_end,
                         "section": value.section, "type": value.block_type, "bbox": value.bbox}
@@ -387,15 +460,28 @@ class _ChunkRunner:
 
         def valid_entry(entry: Dict[str, Any]) -> bool:
             if entry.get("type") == "split":
-                return bool(children) and entry.get("children") == [value.chunk_id for value in children]
+                return (bool(children) and entry.get("children") == [value.chunk_id for value in children]
+                        and (self.stage != "analysis" or entry.get("reason") in {"truncated", "invalid_json"}))
             if entry.get("type") != "result":
                 return False
             result = entry.get("payload")
-            return bool(isinstance(result, str) and result.strip()) if self.stage == "analysis" else _valid_payload(result)
+            if self.stage == "analysis":
+                return bool(isinstance(result, str) and result.strip() and _complete_analysis_meta(entry.get("response_meta")))
+            return _valid_payload(result)
 
+        # Completed pre-budget chunks remain reusable under their exact
+        # original identity. Only misses use the new policy/budget namespace;
+        # changing this output policy must not repay for completed old work.
         entry, cache_state = self.checkpoints.read(self.stage, identity, valid_entry) if not self.options.get("force_refresh") else (None, "miss")
         if cache_state == "invalid":
             self.emit(chunk, "cache_invalid", cache_reason="corrupt_or_incompatible")
+        if self.stage == "analysis" and entry is None:
+            system += ANALYSIS_NOTE_POLICY
+            identity = self.identity(chunk, system, user, analysis)
+            identity["analysis_max_output_tokens"] = self.analysis_max_output_tokens
+            entry, cache_state = self.checkpoints.read(self.stage, identity, valid_entry) if not self.options.get("force_refresh") else (None, "miss")
+            if cache_state == "invalid":
+                self.emit(chunk, "cache_invalid", cache_reason="corrupt_or_incompatible")
         if entry is not None:
             if entry["type"] == "split":
                 self.total += 1
@@ -410,9 +496,18 @@ class _ChunkRunner:
         started = time.monotonic()
         try:
             if self.stage == "analysis":
-                result = self.llm.generate(system, user, temperature=0.1)
+                generate_options: Dict[str, Any] = {"temperature": 0.1}
+                if _supports_output_budget(self.llm.generate):
+                    generate_options["max_output_tokens"] = self.analysis_max_output_tokens
+                result = self.llm.generate(system, user, **generate_options)
                 if not isinstance(result, str) or not result.strip():
                     raise RuntimeError("LLM paper analysis returned empty content")
+                metadata = getattr(self.llm, "last_response_meta", {})
+                if not _complete_analysis_meta(metadata):
+                    reason = "truncated" if isinstance(metadata, dict) and (
+                        metadata.get("finish_reason") in {"length", "max_tokens", "token_limit", "truncated"}
+                        or metadata.get("truncated") is True) else "incomplete_response"
+                    raise StructuredOutputError("LLM paper analysis ended before complete notes", reason=reason, retryable=True)
                 result = result.strip()
             else:
                 result = self.llm.structured(system, user)
@@ -573,8 +668,9 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
         uncertain = uncertain or not (explicit or marked)
     if uncertain and not suspicious_title(deep.title):
         result.title = deep.title
-    result.authors = result.authors or deep.authors
-    result.year = result.year or deep.year
+    bibliography = extract_bibliography(document, source_path=source_path)
+    result.authors = result.authors or list(bibliography["authors"])
+    result.year = result.year if result.year is not None else bibliography["year"]
     result.abstract = result.abstract or deep.abstract
     # Author keywords are immutable basic metadata, not model suggestions.
     for name in ("abstract_zh", "research_problem", "methodology", "experiment_info", "methods", "metrics",
@@ -584,7 +680,20 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
             setattr(result, name, value)
     result.datasets = _entities(deep.datasets + result.datasets)
     result.claims, result.field_evidence = deep.claims, deep.field_evidence
-    result.extraction_meta = deep.extraction_meta
+    result.extraction_meta = copy.deepcopy(deep.extraction_meta)
+    provenance = copy.deepcopy(bibliography["provenance"])
+    baseline_provenance = baseline.extraction_meta.get("bibliographic")
+    if isinstance(baseline_provenance, dict):
+        # Preserve the source of a reliable baseline field; missing fields
+        # get the newly computed offline provenance instead. Never replace
+        # it with a locator or a confidence score supplied by the model.
+        for name in ("title", "authors", "year"):
+            if (getattr(baseline, name) and getattr(result, name) == getattr(baseline, name)
+                    and name in baseline_provenance):
+                provenance[name] = copy.deepcopy(baseline_provenance[name])
+    result.extraction_meta["bibliographic"] = provenance
+    result.extraction_meta["bibliographic_conflicts"] = _bibliographic_conflicts(
+        result, result.extraction_meta.get("bibliographic_candidates") or [])
     result.extraction_mode = "high" if quality_mode == "high" else "deep"
     ensure_paper_quality(result)
     return result
@@ -595,6 +704,7 @@ def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: L
                      options: Optional[Dict[str, Any]] = None,
                      progress_callback: Optional[Callable[[Dict[str, Any]], None]] = None) -> StructuredPaper:
     """Update only an explicit facet, retaining all other facts and bibliography."""
+    assert_paper_parser(document, previous)
     if focus not in FOCUSED_FIELDS:
         raise ValueError("focus must be method, experiment or overview")
     fields = FOCUSED_FIELDS[focus]

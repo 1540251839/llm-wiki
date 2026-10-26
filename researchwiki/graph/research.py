@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional
 
 from ..index.database import Database
 from ..wiki.manager import normalize_name, parse_frontmatter
-from ..wiki.entities import canonical_entity
+from ..wiki.entities import load_entity_registry
 from ..qa.retrieval import _validated_span
 from types import SimpleNamespace
 
@@ -34,33 +34,63 @@ def _id(path: str) -> str:
 
 
 def _dataset_role(quote: str, name: str) -> str:
-    """A dataset and its experimental predicate must occur in the same clause."""
+    """Project only affirmative, non-modal uses in the target's own clause.
+
+    A supported quotation can faithfully report a negation or a future plan.
+    Such text proves a mention, not a completed experimental use. These guards
+    are deliberately conservative lexical filters, not semantic entailment.
+    """
     term = re.escape(name)
-    for relation, verb in (("TRAINED_ON", r"train(?:ed|ing|s)?"),
-                           ("TESTED_ON", r"(?:test(?:ed|ing|s)?|evaluat(?:e|ed|es|ion))"),
-                           ("VALIDATED_ON", r"validat(?:e|ed|es|ion)")):
-        patterns = (
-            r"\b" + verb + r"\b[^.;\n]{0,55}?\b(?:on|using|with)\s+(?:the\s+)?" + term + r"(?!\w)",
-            r"(?<!\w)" + term + r"\s+(?:is|was|were|are)\s+used\s+(?:for|in)\s+" + verb + r"\b",
-            r"\b(?:uses?|used)\s+(?:the\s+)?" + term + r"\s+(?:for|in)\s+" + verb + r"\b",
-        )
-        if any(re.search(pattern, quote, re.I) for pattern in patterns):
-            # Do not cross another explicit role's clause to bind this target.
-            for match in (re.search(pattern, quote, re.I) for pattern in patterns):
-                if match and not re.search(r"\band\s+(?:train|test|evaluat|validat)", match.group(), re.I):
-                    return relation
-    for relation, verb in (("TRAINED_ON", "训练"), ("TESTED_ON", "测试|评测|评估"), ("VALIDATED_ON", "验证")):
-        if re.search(r"(?:在|使用|采用)\s*" + term + r"[^，。；\n]{0,12}(?:" + verb + ")", quote):
-            return relation
-        if re.search(term + r"\s*(?:数据集)?\s*(?:用于|用作)(?:" + verb + ")", quote):
-            return relation
+    # PDF soft line wraps do not end the scope of a negation or future plan.
+    text = re.sub(r"(?<!\n)\n(?!\n)", " ", quote.replace("\r\n", "\n").replace("’", "'"))
+    # Keep conjunctions such as "not train on A and test on B" together: the
+    # negation may govern both. Explicit contrast starts a separate clause.
+    clauses = re.split(r"[.;。；\n]|\b(?:but|however|whereas|instead)\b|(?:但是|然而|而是|不过|，但|，而)",
+                       text, flags=re.I)
+    non_assertive = (
+        r"\b(?:no|not|never|neither|nor|without|cannot|can't|couldn't|didn't|doesn't|don't|"
+        r"isn't|wasn't|weren't|aren't|hasn't|haven't|hadn't|won't|wouldn't|shouldn't|"
+        r"will|would|could|might|may|should|must|can|if|unless|whether|assuming|hypothetical|future)\b"
+        r"|\b(?:plan(?:s|ned|ning)?|intend(?:s|ed|ing)?|aim(?:s|ed|ing)?|propos(?:e|es|ed|ing)|"
+        r"expect(?:s|ed|ing)?|hop(?:e|es|ed|ing))\s+(?:to|on)\b"
+        r"|\b(?:fail(?:s|ed|ing)?|attempt(?:s|ed|ing)?)\s+to\b|\bunable\s+to\b"
+        r"|\b(?:planned|proposed|potential|prospective)\s+(?:experiments?|evaluations?|tests?|training|validation)\b"
+        r"|(?:尚未|并未|从未|未曾|未能|没有|不曾|不再|不会|不能|无法|无需|无须|避免|拒绝)"
+        r"|(?:不|未)(?:使用|采用|进行|在|训练|测试|评测|评估|验证|用于|用作)"
+        r"|(?:计划|打算|准备|未来|后续|有待|预期|希望|假如|如果|假设|可能|可以|能够|建议|将要)"
+        r"|(?:拟|将|若|应)(?:在|使用|采用|进行|对|用于)"
+        r"|[?？]"
+    )
+    for clause in clauses:
+        if re.search(non_assertive, clause, re.I):
+            continue
+        for relation, verb in (("TRAINED_ON", r"train(?:ed|ing|s)?"),
+                               ("TESTED_ON", r"(?:test(?:ed|ing|s)?|evaluat(?:e|ed|es|ion))"),
+                               ("VALIDATED_ON", r"validat(?:e|ed|es|ion)")):
+            patterns = (
+                r"\b" + verb + r"\b[^.;\n]{0,55}?\b(?:on|using|with)\s+(?:the\s+)?" + term + r"(?!\w)",
+                r"(?<!\w)" + term + r"\s+(?:is|was|were|are)\s+used\s+(?:for|in)\s+" + verb + r"\b",
+                r"\b(?:uses?|used)\s+(?:the\s+)?" + term + r"\s+(?:for|in)\s+" + verb + r"\b",
+            )
+            for pattern in patterns:
+                for match in re.finditer(pattern, clause, re.I):
+                    # Do not bind another explicit role's target to this one.
+                    if not re.search(r"\band\s+(?:train|test|evaluat|validat)", match.group(), re.I):
+                        return relation
+        for relation, verb in (("TRAINED_ON", "训练"), ("TESTED_ON", "测试|评测|评估"), ("VALIDATED_ON", "验证")):
+            if re.search(r"(?:在|使用|采用)\s*" + term + r"[^，。；\n]{0,12}(?:" + verb + ")", clause):
+                return relation
+            if re.search(term + r"\s*(?:数据集)?\s*(?:用于|用作)(?:" + verb + ")", clause):
+                return relation
     return ""
 
 
 def project_research_graph(
     database: Database, workspace: Path, center: Optional[str] = None,
-    depth: int = 1, limit: int = 120,
+    depth: int = 1, limit: int = 120, wiki_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
+    wiki_root = Path(wiki_root) if wiki_root is not None else workspace / "wiki"
+    entity_registry = load_entity_registry(workspace, wiki_root=wiki_root)
     pages = database.list_wiki_pages(limit=10000)
     page_by_pk = {int(page["id"]): page for page in pages}
     node_ids = {}
@@ -78,12 +108,18 @@ def project_research_graph(
         detail = database.get_wiki_page(pk) or {}
         front = parse_frontmatter(detail.get("content") or "")
         metadata[pk] = front
+        aliases = front.get("aliases") or []
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        if not isinstance(aliases, list):
+            aliases = []
         nodes.append({
             "id": node_ids[pk],
             "name": str(front.get("display_title") or page["title"]),
             "original_name": str(page["title"]),
             "type": str(page.get("type") or "").upper(),
             "page_id": pk,
+            "aliases": list(dict.fromkeys(value.strip() for value in aliases if isinstance(value, str) and value.strip())),
         })
     degree = Counter()
     raw_edges = database.conn.execute(
@@ -92,7 +128,7 @@ def project_research_graph(
     edges = []
     seen = set()
     try:
-        manifest = json.loads((workspace / "wiki" / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((wiki_root / "manifest.json").read_text(encoding="utf-8"))
         claims_by_source = {str(source_id): page.get("claims", []) for page in manifest.get("pages", [])
                             if page.get("type") == "paper" for source_id in page.get("sources", [])}
     except (OSError, ValueError, TypeError):
@@ -116,14 +152,18 @@ def project_research_graph(
                     continue
                 entities = [entry for entry in claim.get("entities", []) if isinstance(entry, dict)
                             and entry.get("type") == "dataset" and entry.get("name")
-                            and canonical_entity("dataset", entry["name"])["canonical_id"] == canonical_entity("dataset", target["title"])["canonical_id"]]
+                            and entity_registry.resolve("dataset", entry["name"])["canonical_id"]
+                            == entity_registry.resolve("dataset", target["title"])["canonical_id"]]
                 if not entities:
                     continue
                 span = _validated_span(SimpleNamespace(root=workspace), database,
                         {**(claim.get("evidence") or {}), "source_id": source_hash}, validated_documents)
                 if not span:
                     continue
-                role = _dataset_role(span["evidence_text"], str(target["title"]))
+                # Identity aliases do not prove an experiment. Bind the role to
+                # the claim's actual source spelling in the exact verified span.
+                role = next((found for entry in entities
+                             if (found := _dataset_role(span["evidence_text"], str(entry["name"])))), "")
                 if role:
                     relation = role
                     support = {"claim_id": claim["claim_id"], "source_id": source_hash,

@@ -17,8 +17,35 @@ retrieval:
   response_reserve_chars: 6000
   max_page_chars: 9000
   graph_expansion: true
+  # Retrieval chunks are independent from the 12,000-character deep-read blocks.
+  chunking:
+    max_chars: 512
+    overlap_chars: 80
+    parent_chars: 1600
+  fusion:
+    rank_constant: 60
+    keyword_weight: 0.3
+    vector_weight: 0.7
+    graph_weight: 0.05
+  rerank:
+    enabled: false
+    base_url: ""
+    model: ""
+    timeout_seconds: 15
+    max_candidates: 40
+  ranking:
+    rerank_weight: 0.6
+    retrieval_weight: 0.3
+    source_weight: 0.1
+    wiki_boost: 0.05
+    mmr_lambda: 0.75
+  expansion:
+    parent: true
+    neighbors: 0
+    max_chars: 2400
   vector:
     enabled: false
+    include_sources: true
     provider: openai
     model: text-embedding-3-small
     base_url: https://api.openai.com/v1
@@ -29,4 +56,4 @@ ingestion:
   max_attempts: 3
 
 parser:
-  backend: pymupdf
+  backend: auto

@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261013-graph-3" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261013-entity-governance-2" />
   </head>
   <body>
     <div class="shell">
@@ -126,6 +126,7 @@
           <div class="split-layout">
             <article class="panel list-pane">
               <div class="section-head"><div><p class="eyebrow">COMPILED WIKI</p><h3>知识页面</h3></div><span id="wiki-count" class="truth-label">—</span></div>
+              <button class="secondary entity-review-entry" data-jump="entities" type="button">实体去重审核 ↗</button>
               <label class="search-field"><span>⌕</span><input id="wiki-search" type="search" placeholder="搜索 Wiki 标题" /></label>
               <div class="wiki-type-tabs" role="group" aria-label="选择 Wiki 页面类型">
                 <button type="button" class="wiki-type-tab active" data-wiki-type="" aria-pressed="true">全部</button>
@@ -172,8 +173,9 @@
             <div class="graph-tool-row">
               <p class="graph-toolbar-note"><span class="graph-live-dot" aria-hidden="true"></span><span id="graph-status" role="status" aria-live="polite">从论文与证据中连接知识</span></p>
               <div class="graph-view-actions">
+                <button class="secondary" data-jump="entities" type="button">实体去重审核</button>
                 <button class="secondary" id="graph-global">查看全部论文</button>
-                <button class="secondary" id="graph-enable-g6" title="需联网加载 G6，离线仍可使用本地图谱">G6 力导向（可选）</button>
+                <button class="secondary" id="graph-enable-g6" title="默认已支持离线力导向，可联网切换 G6 增强引擎">G6 增强引擎</button>
                 <button class="primary" id="graph-extract" title="用已有知识对象重建关系，不调用模型">重建关系</button>
               </div>
             </div>
@@ -184,13 +186,14 @@
           <div class="graph-layout">
             <article class="panel graph-panel">
               <div class="graph-stage-head">
-                <div class="graph-stage-heading"><p class="eyebrow">RESEARCH CONNECTIONS</p><h3 id="graph-stage-title">研究知识全景</h3><p id="graph-stage-subtitle">查看全库论文、方法、主题与数据集。</p></div>
+                <div class="graph-stage-heading"><p class="eyebrow">FORCE-DIRECTED KNOWLEDGE</p><h3 id="graph-stage-title">知识关系网络</h3><p id="graph-stage-subtitle">用力导向探索论文与知识对象，点击节点阅读关系和原文证据。</p></div>
                 <span class="graph-view-badge" id="graph-view-badge">全局 · 全部对象</span>
               </div>
               <div class="graph-stage-body">
                 <div id="graph-g6" class="graph-g6 hidden" aria-label="G6 科研关系图"></div>
-                <svg id="graph-canvas" viewBox="0 0 1000 680" role="img" aria-label="科研知识图谱画布"></svg>
+                <svg id="graph-canvas" viewBox="0 0 1000 600" role="img" aria-label="力导向科研知识图谱画布"></svg>
                 <div id="graph-empty-status" class="graph-empty-status hidden" role="status"></div>
+                <div class="graph-canvas-hint" aria-hidden="true"><span></span>拖拽节点 · 平移 · 缩放</div>
                 <div class="graph-canvas-controls" role="group" aria-label="图谱缩放">
                   <button class="secondary" id="graph-zoom-out" title="缩小" aria-label="缩小图谱">−</button>
                   <button class="secondary" id="graph-reset" title="复位画布">复位</button>
@@ -202,9 +205,29 @@
                 <span id="graph-visible-count"></span>
               </div>
             </article>
-            <aside class="panel graph-detail" id="graph-detail"><div class="graph-detail-empty"><span class="graph-detail-symbol" aria-hidden="true">↗</span><p class="eyebrow">KNOWLEDGE INSPECTOR</p><h3>从一个知识对象开始</h3><p>点击节点查看关联关系，阅读 Wiki，并回到原文证据。</p><small>拖动画布移动 · Ctrl/⌘ + 滚轮缩放<br>选择对象后可展开一跳关系</small></div></aside>
+            <aside class="panel graph-detail" id="graph-detail"><div class="graph-detail-empty"><span class="graph-detail-symbol" aria-hidden="true">↗</span><p class="eyebrow">KNOWLEDGE INSPECTOR</p><h3>从一个知识对象开始</h3><p>点击节点查看关联关系，阅读 Wiki，并回到原文证据。</p><small>拖拽节点调整布局 · 拖动画布平移<br>Ctrl/⌘ + 滚轮缩放 · 选择对象展开一跳关系</small></div></aside>
           </div>
           <details class="advanced-details"><summary>高级：检查检索索引</summary><article class="panel table-panel retrieval-panel"><div class="section-head"><div><p class="eyebrow">RETRIEVAL OBJECTS</p><h3>检索检查</h3></div><span class="truth-label">当前真实索引</span></div><form id="retrieval-form" class="toolbar"><label class="search-field"><input id="retrieval-input" type="search" required maxlength="500" placeholder="输入关键词，检查问答实际可用的知识页" /></label><button class="primary" type="submit">检索</button></form><div id="retrieval-results" class="retrieval-results"><div class="empty-state">查看命中的主题、得分与证据来源。</div></div></article></details>
+        </section>
+
+        <section class="view" id="view-entities">
+          <div class="panel entity-governance-intro">
+            <div><p class="eyebrow">ENTITY GOVERNANCE</p><h3>让不同写法回到同一个知识对象</h3><p>相似度只用于发现候选，不代表同一实体的概率。检查定义、版本和原文，再决定合并或保持独立。</p></div>
+            <button type="button" class="secondary" data-jump="wiki">返回 Wiki</button>
+          </div>
+          <div class="notice">审核完全离线，不调用模型。合并只整理知识对象、别名和连接，不会把原文摘录变成已支持论断，也不会改变研究结论或审核状态。</div>
+          <form class="toolbar panel" id="entity-filter-form">
+            <label class="search-field"><span aria-hidden="true">⌕</span><input id="entity-search" type="search" maxlength="200" placeholder="搜索名称、简称或译名" aria-label="搜索实体去重候选" /></label>
+            <select id="entity-type-filter" aria-label="实体类型"><option value="">全部类型</option><option value="method">方法</option><option value="topic">主题</option><option value="dataset">数据集</option></select>
+            <button class="secondary" type="submit" id="entity-refresh">刷新候选</button>
+          </form>
+          <p class="entity-governance-status" id="entity-governance-status" role="status" aria-live="polite">正在读取实体治理状态…</p>
+          <div class="entity-governance-layout">
+            <article class="panel entity-candidate-pane"><div class="section-head"><div><p class="eyebrow">POSSIBLE DUPLICATES</p><h3>疑似重复</h3></div><span class="truth-label" id="entity-candidate-count">—</span></div><div id="entity-candidate-list"></div></article>
+            <article class="panel entity-review-pane" id="entity-review-detail"><div class="empty-state"><strong>先比较，再合并</strong><p>选择左侧候选，查看两侧来源和定义。没有原文依据时应保持独立。</p></div></article>
+          </div>
+          <details class="advanced-details entity-alias-catalog"><summary>已登记的实体与别名 <span id="entity-group-count"></span></summary><div id="entity-group-list"></div></details>
+          <article class="panel entity-history-pane"><div class="section-head"><div><p class="eyebrow">RECOVERABLE CHANGES</p><h3>合并与审核记录</h3></div><small>只允许回滚仍满足安全条件的记录</small></div><div id="entity-operation-history"></div><div id="entity-undo-confirmation" aria-live="polite"></div></article>
         </section>
 
         <section class="view" id="view-reviews">
@@ -253,6 +276,7 @@
                 <div class="settings-actions">
                   <button type="button" class="secondary" data-jump="compilation">知识编译</button>
                   <button type="button" class="secondary" data-jump="reviews">待核对事项</button>
+                  <button type="button" class="secondary" data-jump="entities">实体去重审核</button>
                 </div>
               </details>
             </article>
@@ -296,6 +320,6 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="/assets/app.js?v=20261013-graph-3" defer></script>
+    <script src="/assets/app.js?v=20261013-entity-governance-2" defer></script>
   </body>
 </html>

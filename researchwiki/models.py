@@ -25,11 +25,28 @@ class DocumentBlock:
 
 
 @dataclass
+class DocumentAsset:
+    """Parser-owned embedded asset reference; never an OCR or model claim."""
+    asset_id: str
+    uri: str
+    media_type: str = "application/octet-stream"
+    page: Optional[int] = None
+    bbox: Optional[List[float]] = None
+
+
+@dataclass
 class ParsedDocument:
     text: str
     pages: List[Page] = field(default_factory=list)
     blocks: List[DocumentBlock] = field(default_factory=list)
     quality: Dict[str, Any] = field(default_factory=dict)
+    parser_id: str = ""
+    parser_version: str = ""
+    markdown: str = ""
+    assets: List[DocumentAsset] = field(default_factory=list)
+    # OCR/captions are sidecars. Source indexing consumes only pages, never
+    # these generated annotations or the display-oriented Markdown rendering.
+    enhancements: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -93,14 +110,31 @@ class StructuredPaper:
                     ))
             return result
 
-        year = data.get("year")
-        try:
-            year = int(year) if year is not None else None
-        except (TypeError, ValueError):
+        # Bibliographic fields have a strict JSON contract.  Do not turn a
+        # scalar author string into characters or stringify malformed objects.
+        authors: List[str] = []
+        author_values = data.get("authors")
+        if isinstance(author_values, list):
+            for value in author_values:
+                if not isinstance(value, str):
+                    continue
+                author = value.strip()
+                if author and author not in authors:
+                    authors.append(author)
+
+        raw_year = data.get("year")
+        year: Optional[int] = None
+        if isinstance(raw_year, int) and not isinstance(raw_year, bool):
+            year = raw_year
+        elif isinstance(raw_year, str):
+            candidate = raw_year.strip()
+            if len(candidate) == 4 and candidate.isascii() and candidate.isdigit():
+                year = int(candidate)
+        if year is not None and not 1600 <= year <= 2200:
             year = None
         return cls(
             title=str(data.get("title") or "Untitled Paper"),
-            authors=[str(x) for x in (data.get("authors") or [])],
+            authors=authors,
             year=year,
             abstract=data.get("abstract"),
             abstract_zh=str(data.get("abstract_zh") or ""),
