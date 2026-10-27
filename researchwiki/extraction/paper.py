@@ -10,6 +10,7 @@ from pathlib import Path
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from ..config import DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS
 from ..llm.client import LLMClient, StructuredOutputError
 from ..models import EntityMention, Page, ParsedDocument, StructuredPaper
 from ..parsing.registry import document_parser_identity, assert_paper_parser
@@ -412,7 +413,8 @@ class _ChunkRunner:
         self.total, self.completed, self.cached = total, 0, 0
         self.minimum = _bounded_option(options, "min_chunk_chars", 2000, 512, MAX_CHUNK_CHARS)
         self.max_depth = _bounded_option(options, "max_split_depth", 2, 0, 4)
-        self.analysis_max_output_tokens = _bounded_option(options, "analysis_max_output_tokens", 2048, 256, 8192)
+        self.analysis_max_output_tokens = _bounded_option(
+            options, "analysis_max_output_tokens", DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS, 256, 8192)
         self.started = time.monotonic()
         pages = document.pages or [Page(1, document.text)]
         self.source_fingerprint = digest([{"number": page.number, "text": page.text} for page in pages])
