@@ -4,6 +4,7 @@ import json
 import pytest
 
 import researchwiki.extraction.paper as extraction
+from researchwiki.config import load_config
 from researchwiki.extraction.prompts import extraction_language_rules, paper_analysis_prompt
 from researchwiki.llm.client import StructuredOutputError
 from researchwiki.models import Page, ParsedDocument
@@ -62,15 +63,28 @@ def test_new_analysis_has_independent_output_cap_and_complete_source(tmp_path):
     assert len(client.calls) == len(chunks)
     assert client.max_output_tokens == 8192
     for call, chunk in zip(client.calls, chunks):
-        assert call["max_output_tokens"] == 2048
+        assert call["max_output_tokens"] == 4096
         assert chunk.text in call["user"]
         assert extraction.ANALYSIS_NOTE_POLICY in call["system"]
         assert "1,800" in call["system"] and "8–12" in call["system"]
     for path in tmp_path.glob("analysis_*.json"):
         envelope = json.loads(path.read_text())
-        assert envelope["identity"]["analysis_max_output_tokens"] == 2048
+        assert envelope["identity"]["analysis_max_output_tokens"] == 4096
     assert extraction.PAPER_ANALYSIS_SYSTEM == original_system and extraction.EXTRACTION_VERSION == original_version
     assert extraction.document_chunks(source, OPTIONS["max_chunk_chars"]) == chunks
+
+
+@pytest.mark.parametrize("configured,expected", [(None, 4096), (2048, 2048)])
+def test_workspace_budget_default_and_explicit_override_reach_the_model(tmp_path, configured, expected):
+    if configured is not None:
+        (tmp_path / "config.yaml").write_text(
+            f"ingestion:\n  analysis_max_output_tokens: {configured}\n", encoding="utf-8")
+    config = load_config(tmp_path)
+    client = BudgetClient()
+    extraction.analyze_paper(document(), client, checkpoint_dir=tmp_path / "checkpoints",
+                             options={**config.ingestion, **OPTIONS})
+    assert client.calls and all(call["max_output_tokens"] == expected for call in client.calls)
+    assert client.max_output_tokens == 8192
 
 
 def test_completed_legacy_analysis_is_reused_without_request_or_rewrite(tmp_path):
@@ -106,7 +120,7 @@ def test_legacy_split_resumes_only_missing_children_with_new_budget(tmp_path, co
     assert len(client.calls) == 2 - completed_children
     if client.calls:
         assert children[-1].text in client.calls[0]["user"]
-        assert client.calls[0]["max_output_tokens"] == 2048
+        assert client.calls[0]["max_output_tokens"] == 4096
     assert notes.startswith("<!-- " + roots[0].chunk_id + " -->")
     assert notes.count("Historical child notes.") == completed_children
     assert {path: path.read_bytes() for path in old} == old
@@ -124,7 +138,7 @@ def test_analysis_budget_changes_new_identity_but_not_extraction_identity(tmp_pa
     assert len(client.calls) == first_count * 2
     assert client.calls[-1]["max_output_tokens"] == 1024
     budgets = {json.loads(path.read_text())["identity"]["analysis_max_output_tokens"] for path in tmp_path.glob("analysis_*.json")}
-    assert budgets == {1024, 2048}
+    assert budgets == {1024, 4096}
     extraction.extract_paper(source, client, checkpoint_dir=tmp_path, options=OPTIONS)
     completed = len(client.structured_calls)
     extraction.extract_paper(source, client, checkpoint_dir=tmp_path,

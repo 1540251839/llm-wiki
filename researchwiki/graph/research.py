@@ -34,6 +34,17 @@ def _id(path: str) -> str:
     return "research:" + hashlib.sha256(path.encode()).hexdigest()[:20]
 
 
+def _manifest_pages(wiki_root: Path) -> list[Dict[str, Any]]:
+    """Read optional compiler records without making navigation depend on them."""
+    try:
+        manifest = json.loads((wiki_root / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("pages"), list):
+        return []
+    return [page for page in manifest["pages"] if isinstance(page, dict)]
+
+
 def _dataset_role(quote: str, name: str) -> str:
     """Project only affirmative, non-modal uses in the target's own clause.
 
@@ -128,13 +139,15 @@ def project_research_graph(
     ).fetchall()
     edges = []
     seen = set()
-    manifest = {}
-    try:
-        manifest = json.loads((wiki_root / "manifest.json").read_text(encoding="utf-8"))
-        claims_by_source = {str(source_id): page.get("claims", []) for page in manifest.get("pages", [])
-                            if page.get("type") == "paper" for source_id in page.get("sources", [])}
-    except (OSError, ValueError, TypeError):
-        claims_by_source = {}
+    manifest_pages = _manifest_pages(wiki_root)
+    claims_by_source = {}
+    for page in manifest_pages:
+        if (page.get("type") != "paper" or not isinstance(page.get("sources"), list)
+                or not isinstance(page.get("claims"), list)):
+            continue
+        for source_id in page["sources"]:
+            if isinstance(source_id, str) and source_id:
+                claims_by_source[source_id] = page["claims"]
     validated_documents: Dict[str, Any] = {}
     for link in raw_edges:
         sid, tid = int(link["source_id"]), int(link["target_id"])
@@ -150,10 +163,15 @@ def project_research_graph(
         if target["type"] == "dataset":
             source_hash = str(metadata[sid].get("source_hash") or "")
             for claim in claims_by_source.get(source_hash, []):
-                if not isinstance(claim, dict) or (claim.get("verification") or {}).get("status") != "supported":
+                if (not isinstance(claim, dict) or not isinstance(claim.get("verification"), dict)
+                        or claim["verification"].get("status") != "supported"
+                        or not isinstance(claim.get("claim_id"), str) or not claim["claim_id"].strip()
+                        or not isinstance(claim.get("entities"), list)
+                        or not isinstance(claim.get("evidence"), dict)):
                     continue
-                entities = [entry for entry in claim.get("entities", []) if isinstance(entry, dict)
-                            and entry.get("type") == "dataset" and entry.get("name")
+                entities = [entry for entry in claim["entities"] if isinstance(entry, dict)
+                            and entry.get("type") == "dataset" and isinstance(entry.get("name"), str)
+                            and entry["name"].strip()
                             and entity_registry.resolve("dataset", entry["name"])["canonical_id"]
                             == entity_registry.resolve("dataset", target["title"])["canonical_id"]]
                 if not entities:
@@ -195,17 +213,23 @@ def project_research_graph(
     }
     active_by_path = {Path(page["path"]).resolve(): pk for pk, page in page_by_pk.items()}
     connected_pairs = {(edge["source"], edge["target"]) for edge in edges}
-    for item in manifest.get("pages", []):
-        if item.get("type") not in {"method", "dataset", "topic"} or not item.get("path"):
+    for item in manifest_pages:
+        if (not isinstance(item.get("type"), str) or item["type"] not in {"method", "dataset", "topic"}
+                or not isinstance(item.get("path"), str) or not item["path"].strip()):
             continue
-        tid = active_by_path.get((workspace / item["path"]).resolve())
+        try:
+            tid = active_by_path.get((workspace / item["path"]).resolve())
+        except (OSError, ValueError, RuntimeError):
+            continue
         if tid is None or page_by_pk[tid]["type"] != item["type"]:
             continue
         sources = item.get("sources") or []
         if not isinstance(sources, list):
             continue
         for source_id in sources:
-            sid = paper_by_source.get(str(source_id))
+            if not isinstance(source_id, str) or not source_id:
+                continue
+            sid = paper_by_source.get(source_id)
             if sid is None:
                 continue
             pair = (node_ids[sid], node_ids[tid])

@@ -9,6 +9,9 @@ from typing import Any, Dict, Optional, Union
 from .secrets import read_deepseek_key
 
 
+DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS = 4096
+
+
 DEFAULT_CONFIG: Dict[str, Any] = {
     "llm": {
         "provider": "deepseek",
@@ -48,7 +51,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "quality_mode": "basic",
         "max_attempts": 3,
         "max_chunk_chars": 12000,
-        "analysis_max_output_tokens": 2048,
+        "analysis_max_output_tokens": DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS,
         "min_chunk_chars": 2000,
         "max_split_depth": 2,
     },
