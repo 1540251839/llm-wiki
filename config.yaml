@@ -54,6 +54,7 @@ retrieval:
 ingestion:
   quality_mode: basic
   max_attempts: 3
+  analysis_max_output_tokens: 4096
 
 parser:
   backend: auto

@@ -425,8 +425,9 @@ for (const [id, position] of positions) {
 assert(Number.isFinite(state.graph.dimensions.width));
 assert(Number.isFinite(state.graph.dimensions.height));
 assert.strictEqual(state.graph.dimensions.mobile, element('#graph-canvas').clientWidth < 680);
-assert.strictEqual(state.graph.dimensions.height, state.graph.dimensions.mobile ? 460 : 600);
-assert.strictEqual(element('#graph-canvas').style.height, state.graph.dimensions.height + 'px');
+assert.strictEqual(state.graph.dimensions.viewportHeight, state.graph.dimensions.mobile ? 460 : 600);
+assert(state.graph.dimensions.height>=state.graph.dimensions.viewportHeight);
+assert.strictEqual(element('#graph-canvas').style.height, state.graph.dimensions.viewportHeight + 'px');
 assert.strictEqual(before, JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges}));
 assertSvgObjects(response.nodes, edges);
 """)
@@ -459,8 +460,10 @@ def test_force_layout_responds_to_true_edges_without_mutating_graph_data(run_gra
     run_graph_js(r"""
 await sandbox.loadGraph('__all__');
 const before = JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges});
+const realEdges=state.graph.edges;state.graph.edges=[];
 const disconnected = sandbox.graphPositions(state.graph.nodes, []);
 const disconnectedPositions = new Map(Array.from(disconnected, ([id, position]) => [id, {...position}]));
+state.graph.edges=realEdges;
 const linked = sandbox.graphPositions(state.graph.nodes, state.graph.edges);
 assert(nodes.some(node => Math.hypot(linked.get(node.id).x - disconnectedPositions.get(node.id).x,
   linked.get(node.id).y - disconnectedPositions.get(node.id).y) > 1), 'Real springs must affect the layout');
@@ -512,7 +515,7 @@ for (const id of [nodes[1].id, nodes[2].id]) {
 }
 assert.strictEqual(state.graph.panX, 21);
 assert.strictEqual(state.graph.panY, -8);
-assert(!state.graph.selectedId, 'A node drag must not be treated as a click or open its detail');
+assert.strictEqual(state.graph.selectedId,nodes[0].id,'Dragging an unselected node selects it');
 assert.strictEqual(node.attributes.transform, `translate(${moved.get(nodes[0].id).x} ${moved.get(nodes[0].id).y})`);
 assert.strictEqual(element('svg-edge:path:' + edges[0].id).attributes.d,
   sandbox.graphEdgeGeometry(moved.get(edges[0].source), moved.get(edges[0].target)).path);
@@ -649,4 +652,256 @@ await local;
 assert.strictEqual(state.graph.center, '__all__');
 assert.strictEqual(state.graph.nodes.length, 4);
 assert(element('#graph-canvas').innerHTML.includes('research:new'));
+""")
+
+
+def test_extracted_associations_are_dashed_and_can_be_hidden(run_graph_js):
+    run_graph_js(r"""
+const extracted={id:'edge:extracted',source:nodes[0].id,target:nodes[2].id,
+  semantic:'EXTRACTED_ASSOCIATION',label:'抽取关联（待核验）'};
+response={...payload,edges:[edges[0],extracted]};
+await sandbox.loadGraph('__all__');
+const markup=element('#graph-canvas').innerHTML;
+assert(markup.includes('stroke-dasharray="6 5"'));
+const dashed=markup.match(/<path class="graph-edge [^>]*stroke-dasharray[^>]*>/)[0];
+assert(!dashed.includes('marker-end'), 'Extraction alone must not imply a directional experiment');
+await sandbox.selectGraphNode(nodes[0].id);
+assert(element('#graph-detail').innerHTML.includes('不代表已核验'));
+element('#graph-show-extracted').checked=false;sandbox.renderGraph();
+assert(!element('#graph-canvas').innerHTML.includes('data-graph-edge="edge:extracted"'));
+assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
+element('#graph-show-extracted').checked=true;sandbox.renderGraph();
+assertSvgObjects(nodes,[edges[0],extracted]);
+""")
+
+
+def test_g6_uses_dashed_style_for_extraction_only(run_graph_js):
+    run_graph_js(r"""
+let options;
+class FakeGraph {
+  constructor(value){options=value;}on(){}destroy(){}render(){return Promise.resolve();}
+}
+sandbox.window.G6={Graph:FakeGraph};state.graph.renderer='g6';
+response={...payload,edges:[edges[0],{...edges[1],semantic:'EXTRACTED_ASSOCIATION'}]};
+await sandbox.loadGraph('__all__');
+assert.strictEqual(options.data.edges[0].style.endArrow,true);
+assert.strictEqual(options.data.edges[1].style.endArrow,false);
+assert.deepStrictEqual(Array.from(options.data.edges[1].style.lineDash),[6,5]);
+""")
+
+
+
+def test_hiding_extraction_links_prunes_orphans_and_clears_hidden_selection(run_graph_js):
+    run_graph_js(r"""
+const other={id:'other-paper',name:'尚无已支持关联的论文',type:'PAPER'};
+const extracted={...edges[1],semantic:'EXTRACTED_ASSOCIATION'};
+response={...payload,nodes:[...nodes,other],edges:[edges[0],extracted]};
+await sandbox.loadGraph('__all__');
+await sandbox.selectGraphNode(nodes[2].id);
+element('#graph-show-extracted').checked=false;sandbox.renderGraph();
+assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
+assert.strictEqual(state.graph.selectedId,'');
+assert(!element('#graph-detail').innerHTML.includes('真实数据集'));
+assert.strictEqual(state.graph.nodes.length,4,'Underlying graph must remain intact');
+assert.strictEqual(state.graph.edges.length,2);
+await sandbox.selectGraphNode(nodes[0].id);
+assert(element('#graph-detail').innerHTML.includes('1 条关联'));
+assert(!element('#graph-detail').innerHTML.includes('抽取关联（待核验）'));
+element('#graph-show-extracted').checked=true;sandbox.refreshGraphFilter();
+assert(element('#graph-detail').innerHTML.includes('2 条关联'));
+assertSvgObjects([...nodes,other],[edges[0],extracted]);
+""")
+
+
+def test_existing_relations_view_prunes_after_type_and_relation_filters(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+element('#graph-show-extracted').checked=false;
+state.graph.visibleTypes.delete('METHOD');sandbox.renderGraph();
+assertSvgObjects([nodes[0],nodes[2]],[edges[1]]);
+state.graph.visibleTypes.add('METHOD');
+element('#graph-edge-filter').value='REFERENCES_METHOD';sandbox.renderGraph();
+assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
+element('#graph-edge-filter').value='TESTED_ON';sandbox.renderGraph();
+assertSvgObjects([],[]);
+assert(element('#graph-empty-status').innerHTML.includes('当前筛选没有实线关系'));
+""")
+
+
+def test_g6_existing_relations_view_keeps_only_connected_endpoints(run_graph_js):
+    run_graph_js(r"""
+let captured,destroyed=0;
+class FakeGraph {
+  constructor(options){captured=options;}on(){}render(){return Promise.resolve();}
+  destroy(){destroyed++;}setElementState(){return Promise.resolve();}
+}
+sandbox.window.G6={Graph:FakeGraph};state.graph.renderer='g6';
+response={...payload,edges:[edges[0],{...edges[1],semantic:'EXTRACTED_ASSOCIATION'}]};
+await sandbox.loadGraph('__all__');
+element('#graph-show-extracted').checked=false;sandbox.renderGraph();
+assert.deepStrictEqual(Array.from(captured.data.nodes,n=>n.id),[nodes[0].id,nodes[1].id]);
+assert.strictEqual(captured.data.edges.length,1);
+element('#graph-edge-filter').value='TESTED_ON';sandbox.renderGraph();
+assert.strictEqual(state.graph.g6,null);
+assert(destroyed>=2);
+assert(element('#graph-g6').classList.contains('hidden'));
+""")
+
+
+@pytest.mark.parametrize("zoom", [0.6, 1.8])
+def test_multiselect_drag_preserves_offsets_and_supports_undo_redo(run_graph_js, zoom):
+    run_graph_js("const zoom="+str(zoom)+r""";
+await sandbox.loadGraph('__all__');state.graph.scale=zoom;state.graph.panX=31;state.graph.panY=-12;
+sandbox.graphSelect([nodes[0].id,nodes[1].id]);
+const before=new Map([...state.graph.positions].map(([id,p])=>[id,{...p}]));
+const node=sandbox.$$('[data-graph-node]',element('#graph-canvas'))[0];
+const p=screenPoint(before.get(node.dataset.graphNode));
+sandbox.graphPointerDown(pointerEvent(node,p.x,p.y));
+sandbox.graphPointerMove(pointerEvent(node,p.x+40*zoom,p.y-25*zoom));
+sandbox.graphPointerUp(pointerEvent(node,p.x+40*zoom,p.y-25*zoom));
+for(const id of [nodes[0].id,nodes[1].id]){
+  assert(Math.abs(state.graph.positions.get(id).x-before.get(id).x-40)<.01);
+  assert(Math.abs(state.graph.positions.get(id).y-before.get(id).y+25)<.01);
+}
+assert.strictEqual(state.graph.positions.get(nodes[2].id).x,before.get(nodes[2].id).x);
+assert.strictEqual(state.graph.selection.size,2);
+assert(element('#graph-detail').innerHTML.includes('已选 2 个对象'));
+sandbox.graphHistory();
+assert(Math.abs(state.graph.positions.get(nodes[0].id).x-before.get(nodes[0].id).x)<.01);
+sandbox.graphHistory(true);
+assert(Math.abs(state.graph.positions.get(nodes[0].id).x-before.get(nodes[0].id).x-40)<.01);
+""")
+
+
+def test_ctrl_click_and_shift_box_use_the_same_explicit_selection(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');
+const els=sandbox.$$('[data-graph-node]',element('#graph-canvas'));
+for(const el of els.slice(0,2)){
+  const p=screenPoint(state.graph.positions.get(el.dataset.graphNode));
+  const e={...pointerEvent(el,p.x,p.y),ctrlKey:true};
+  sandbox.graphPointerDown(e);sandbox.graphPointerUp(e);
+}
+assert.strictEqual(state.graph.selection.size,2);
+const positions=[...state.graph.positions.values()];
+const left=Math.min(...positions.map(p=>p.x))-10,top=Math.min(...positions.map(p=>p.y))-10;
+const right=Math.max(...positions.map(p=>p.x))+10,bottom=Math.max(...positions.map(p=>p.y))+10;
+state.graph.scale=1.4;state.graph.panX=25;state.graph.panY=-17;
+const a=screenPoint({x:left,y:top}),b=screenPoint({x:right,y:bottom}),bg={closest:()=>null};
+sandbox.graphPointerDown({...pointerEvent(bg,a.x,a.y),shiftKey:true});
+sandbox.graphPointerMove(pointerEvent(bg,b.x,b.y));sandbox.graphPointerUp(pointerEvent(bg,b.x,b.y));
+assert.strictEqual(state.graph.selection.size,3);
+assert(element('#graph-brush').classList.contains('hidden'));
+""")
+
+
+def test_one_hop_selection_does_not_recursively_follow_shared_entities(run_graph_js):
+    run_graph_js(r"""
+const other={id:'second',name:'另一篇论文',type:'PAPER'};
+response={...payload,nodes:[...nodes,other],edges:[...edges,{id:'shared',source:other.id,target:nodes[1].id,semantic:'REFERENCES_METHOD'}]};
+await sandbox.loadGraph('__all__');sandbox.graphSelect([nodes[0].id]);sandbox.graphNeighbors();
+assert.strictEqual(state.graph.selection.size,3);assert(!state.graph.selection.has(other.id));
+const p=state.graph.positions.get(nodes[1].id);const x=p.x;
+sandbox.graphAction('pin');
+const el=sandbox.$$('[data-graph-node]',element('#graph-canvas'))[0],screen=screenPoint(state.graph.positions.get(el.dataset.graphNode));
+sandbox.graphPointerDown(pointerEvent(el,screen.x,screen.y));sandbox.graphPointerMove(pointerEvent(el,screen.x+50,screen.y));sandbox.graphPointerUp(pointerEvent(el,screen.x+50,screen.y));
+assert.strictEqual(state.graph.positions.get(nodes[1].id).x,x,'Pinned nodes must not move');
+sandbox.graphAction('layout');
+assert.strictEqual(state.graph.positions.get(nodes[1].id).x,x,'Rearranging must respect pins');
+sandbox.graphAction('pin');assert.strictEqual(state.graph.pinned.size,0);
+""")
+
+
+def test_hiding_and_restoring_is_view_only_and_undoable(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');const raw=JSON.stringify([state.graph.nodes,state.graph.edges]);
+sandbox.graphSelect([nodes[1].id]);sandbox.graphAction('hide');
+assert(!sandbox.visibleResearchGraph().nodes.some(n=>n.id===nodes[1].id));
+assert.strictEqual(state.graph.selection.size,0);
+sandbox.graphHistory();assert.strictEqual(sandbox.visibleResearchGraph().nodes.length,3);
+sandbox.graphHistory(true);assert.strictEqual(sandbox.visibleResearchGraph().nodes.length,2);
+sandbox.graphAction('restore');assert.strictEqual(sandbox.visibleResearchGraph().nodes.length,3);
+assert.strictEqual(JSON.stringify([state.graph.nodes,state.graph.edges]),raw);
+""")
+
+
+def test_filters_preserve_coordinates_and_prune_multi_selection(run_graph_js):
+    run_graph_js(r"""
+await sandbox.loadGraph('__all__');sandbox.graphSelect(nodes.map(n=>n.id));
+const before=JSON.stringify([...state.graph.positions]);
+state.graph.visibleTypes.delete('METHOD');sandbox.refreshGraphFilter();
+assert.strictEqual(state.graph.selection.size,2);
+assert(!state.graph.selection.has(nodes[1].id));
+state.graph.visibleTypes.add('METHOD');sandbox.refreshGraphFilter();
+assert.strictEqual(JSON.stringify([...state.graph.positions]),before);
+""")
+
+
+def test_disconnected_clusters_and_dense_labels_do_not_overlap(run_graph_js):
+    run_graph_js(r"""
+const groups=Array.from({length:7},(_,g)=>Array.from({length:12},(_,i)=>({id:`g${g}:${i}`,name:'科研对象 '+g+' '+i,type:i?'METHOD':'PAPER'})));
+response={...payload,nodes:groups.flat(),edges:groups.flatMap(group=>group.slice(1).map(n=>({id:'e'+n.id,source:group[0].id,target:n.id,semantic:'REFERENCES_METHOD'})))};
+await sandbox.loadGraph('__all__');const ps=[...state.graph.positions.values()];
+assert(state.graph.dimensions.width>920);
+for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
+  const a=ps[i],b=ps[j];
+  assert(Math.abs(a.x-b.x)>=(a.w+b.w)/2 || Math.abs(a.y-b.y)>=(a.h+b.h)/2,'Label footprints must not overlap');
+}
+assertSvgObjects(response.nodes,response.edges);
+""")
+
+
+def test_g6_search_selection_and_group_drag_keep_one_renderer(run_graph_js):
+    run_graph_js(r"""
+let created=0,updates=[];
+class FakeGraph{
+  constructor(){created++;}on(){}destroy(){}render(){return Promise.resolve();}
+  updateNodeData(data){updates=data;}draw(){return Promise.resolve();}setElementState(){return Promise.resolve();}
+}
+sandbox.window.G6={Graph:FakeGraph};state.graph.renderer='g6';
+await sandbox.loadGraph('__all__');await Promise.resolve();
+const instance=state.graph.g6;sandbox.graphSelect([nodes[0].id,nodes[1].id]);
+element('#graph-search').value='真实';sandbox.renderGraph();
+assert.strictEqual(created,1);assert.strictEqual(state.graph.g6,instance);
+const before=new Map([...state.graph.positions].map(([id,p])=>[id,{...p}]));
+const host=element('#graph-g6'),pixel=sandbox.graphPixelPoint(before.get(nodes[0].id),host),bg={closest:()=>null};
+const e={...pointerEvent(bg,pixel.x+10,pixel.y+20),currentTarget:host};
+sandbox.graphPointerDown(e);sandbox.graphPointerMove({...e,clientX:e.clientX+30,clientY:e.clientY+20});sandbox.graphPointerUp({...e,clientX:e.clientX+30,clientY:e.clientY+20});
+for(const id of [nodes[0].id,nodes[1].id])assert(Math.abs(state.graph.positions.get(id).x-before.get(id).x-30)<.01);
+assert.strictEqual(created,1);assert(updates.length===3);
+""")
+
+
+def test_positions_and_pins_restore_only_for_same_library_and_topology(run_graph_js):
+    run_graph_js(r"""
+const saved=new Map();sandbox.localStorage={getItem:key=>saved.get(key)||null,setItem:(key,v)=>saved.set(key,v)};
+state.libraryId='library-one';await sandbox.loadGraph('__all__');
+sandbox.graphSelect([nodes[1].id]);sandbox.graphAction('pin');
+const pos=state.graph.positions.get(nodes[1].id);pos.x+=55;const wanted=pos.x;sandbox.graphSave();
+state.graph.positions=null;state.graph.topology=null;await sandbox.loadGraph('__all__');
+assert.strictEqual(state.graph.positions.get(nodes[1].id).x,wanted);assert(state.graph.pinned.has(nodes[1].id));
+state.libraryId='library-two';state.graph.positions=null;state.graph.topology=null;state.graph.pinned.clear();await sandbox.loadGraph('__all__');
+assert.notStrictEqual(state.graph.positions.get(nodes[1].id).x,wanted);assert(!state.graph.pinned.size);
+""")
+
+
+
+
+def test_shared_entities_leave_room_between_paper_centres(run_graph_js):
+    run_graph_js(r"""
+const papers=Array.from({length:3},(_,i)=>({id:'paper'+i,name:'研究论文 '+i,type:'PAPER'}));
+const shared=Array.from({length:5},(_,i)=>({id:'shared'+i,name:'共享方法 '+i,type:'METHOD'}));
+const privateNodes=papers.flatMap((p,i)=>Array.from({length:8},(_,j)=>({id:`private${i}:${j}`,name:'独有实体 '+i+' '+j,type:'DATASET'})));
+const links=papers.flatMap((p,i)=>[...shared,...privateNodes.filter(n=>n.id.startsWith('private'+i+':'))].map(n=>({id:p.id+':'+n.id,source:p.id,target:n.id,semantic:'REFERENCES_METHOD'})));
+response={...payload,nodes:[...papers,...shared,...privateNodes],edges:links};
+const raw=JSON.stringify(response);await sandbox.loadGraph('__all__');
+for(let i=0;i<papers.length;i++)for(let j=i+1;j<papers.length;j++){
+  const a=state.graph.positions.get(papers[i].id),b=state.graph.positions.get(papers[j].id);
+  const desired=480+90*Math.sqrt(13);
+  assert(Math.hypot(a.x-b.x,a.y-b.y)>=desired*.98,'Shared neighbours must not collapse paper centres');
+}
+assert.strictEqual(JSON.stringify(response),raw,'Spacing must never duplicate shared nodes or edges');
+const snapshot=JSON.stringify([...state.graph.positions]);
+sandbox.graphSelect([papers[0].id]);element('#graph-search').value='共享';sandbox.renderGraph();
+assert.strictEqual(JSON.stringify([...state.graph.positions]),snapshot);
 """)

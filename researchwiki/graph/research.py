@@ -26,6 +26,7 @@ LABELS = {
     "TRAINED_ON": "已核验训练用途",
     "VALIDATED_ON": "已核验验证用途",
     "RELATED": "相关研究",
+    "EXTRACTED_ASSOCIATION": "抽取关联（待核验）",
 }
 
 
@@ -127,6 +128,7 @@ def project_research_graph(
     ).fetchall()
     edges = []
     seen = set()
+    manifest = {}
     try:
         manifest = json.loads((wiki_root / "manifest.json").read_text(encoding="utf-8"))
         claims_by_source = {str(source_id): page.get("claims", []) for page in manifest.get("pages", [])
@@ -183,6 +185,43 @@ def project_research_graph(
         })
         degree[node_ids[sid]] += 1
         degree[node_ids[tid]] += 1
+    # Navigation-only fallback from the existing active compiler manifest.
+    # No cache/schema writes, Claim promotion, or model calls. Stronger existing
+    # links always win, and entities remain bound to their own source papers.
+    paper_by_source = {
+        str(metadata[pk].get("source_hash")): pk
+        for pk, page in page_by_pk.items()
+        if page["type"] == "paper" and metadata[pk].get("source_hash")
+    }
+    active_by_path = {Path(page["path"]).resolve(): pk for pk, page in page_by_pk.items()}
+    connected_pairs = {(edge["source"], edge["target"]) for edge in edges}
+    for item in manifest.get("pages", []):
+        if item.get("type") not in {"method", "dataset", "topic"} or not item.get("path"):
+            continue
+        tid = active_by_path.get((workspace / item["path"]).resolve())
+        if tid is None or page_by_pk[tid]["type"] != item["type"]:
+            continue
+        sources = item.get("sources") or []
+        if not isinstance(sources, list):
+            continue
+        for source_id in sources:
+            sid = paper_by_source.get(str(source_id))
+            if sid is None:
+                continue
+            pair = (node_ids[sid], node_ids[tid])
+            if pair in connected_pairs:
+                continue
+            relation = "EXTRACTED_ASSOCIATION"
+            edge_key = (*pair, relation)
+            edges.append({
+                "id": "edge:" + hashlib.sha256("|".join(edge_key).encode()).hexdigest()[:18],
+                "source": pair[0], "target": pair[1], "semantic": relation,
+                "label": LABELS[relation], "source_id": str(source_id),
+                "verification_status": "pending_review", "relation_origin": "compiler_manifest",
+            })
+            connected_pairs.add(pair)
+            degree[pair[0]] += 1
+            degree[pair[1]] += 1
     by_node = {item["id"]: item for item in nodes}
     all_edges = edges
     all_nodes = nodes

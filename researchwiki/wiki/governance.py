@@ -123,7 +123,8 @@ class EntityGovernanceService:
                 path = self.config.root / "data" / "claims" / (sid + ".json")
                 if path.is_file():
                     names = {formatting_key(value) for value in [entity["name"], *entity["aliases"]]}
-                    claims.update((sid, claim["claim_id"]) for claim in json.loads(path.read_text()).get("claims", [])
+                    #新增 明确指定utf8，修复合并知识对象的bug
+                    claims.update((sid, claim["claim_id"]) for claim in json.loads(path.read_text(encoding="utf8")).get("claims", [])
                                   if _claim_matches(claim, entity["type"], names))
         return {"pages_before": len(entities), "pages_after": len(entities) - int(merge),
                 "source_count": len({sid for entity in entities for sid in entity["sources"]}),
