@@ -58,7 +58,7 @@ def _heading_hints(text: str, blocks: Sequence[Any], page_number: int
     in_fence = False
     for line in text.splitlines(keepends=True):
         stripped = line.strip()
-        if stripped.startswith(("``", "~~~")):
+        if stripped.startswith(("\x60\x60\x60", "~~~")):
             in_fence = not in_fence
         if not in_fence:
             heading = section_heading(stripped)
@@ -165,7 +165,7 @@ def source_chunks(pages: Any, max_chars: int = 512, overlap_chars: int = 80,
         text = str(page.text or "")
         records = []
         parent_index = 0
-        sections = _sections(text, blocks or [], int(page.number))
+        sections = _sections(text, blocks or [], int(page.number), current_section)
         if values["strategy"] not in {"legacy"}:
             from .adaptive_chunker import SplitConfig, split_parent_child
             hints = _heading_hints(text, blocks or [], int(page.number))
