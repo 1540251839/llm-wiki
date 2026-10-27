@@ -28,12 +28,14 @@ _BUILTIN_DEFAULTS = {".pdf": "pymupdf", ".docx": "office-xml", ".txt": "text",
 
 def _builtins() -> None:
     from .pdf import _builtin_parse_file, PARSER_VERSION, TEXT_PARSER_VERSION
-    for name, version, extensions in (
-        ("pymupdf", PARSER_VERSION, (".pdf",)),
-        ("office-xml", TEXT_PARSER_VERSION, (".docx",)),
-        ("text", TEXT_PARSER_VERSION, (".txt", ".md", ".markdown")),
+    from .layout import parse_layout_pdf, LAYOUT_PARSER_VERSION
+    for name, version, extensions, parser in (
+        ("pymupdf", PARSER_VERSION, (".pdf",), _builtin_parse_file),
+        ("pymupdf-layout", LAYOUT_PARSER_VERSION, (".pdf",), parse_layout_pdf),
+        ("office-xml", TEXT_PARSER_VERSION, (".docx",), _builtin_parse_file),
+        ("text", TEXT_PARSER_VERSION, (".txt", ".md", ".markdown"), _builtin_parse_file),
     ):
-        _PARSERS.setdefault(name, ParserAdapter(name, version, extensions, _builtin_parse_file))
+        _PARSERS.setdefault(name, ParserAdapter(name, version, extensions, parser))
 
 
 def register_parser(adapter: ParserAdapter, *, replace: bool = False) -> None:
@@ -88,16 +90,27 @@ def _validate(document: ParsedDocument) -> None:
 
 
 def _markdown(document: ParsedDocument) -> str:
+    """Display-only Markdown; source evidence always uses the parser page text."""
     from .pdf import section_heading
+    import re
     sections = []
+    visual_headings = {(block.page, block.char_start): str(block.section or block.text).strip()
+                       for block in document.blocks if block.block_type == "heading"}
     for page in document.pages:
         lines = []
-        for line in page.text.splitlines():
+        offset = 0
+        for raw_line in page.text.splitlines(keepends=True):
+            line = raw_line.rstrip("\r\n")
             heading = section_heading(line)
-            if heading and not line.lstrip().startswith("#") and len(line.strip()) <= 100 and not line.rstrip().endswith((".", "。")):
-                lines.append("## " + line.strip())
+            visual = visual_headings.get((page.number, offset))
+            title = (visual or heading or "").strip()
+            if title and not line.lstrip().startswith("#") and len(line.strip()) <= 120 and not line.rstrip().endswith((".", "。")):
+                numbered = re.match(r"^(\d+(?:\.\d+)*)\.?\s+", title)
+                level = min(6, len(numbered.group(1).split(".")) + 1) if numbered else 2
+                lines.append("#" * level + " " + line.strip())
             else:
                 lines.append(line)
+            offset += len(raw_line)
         sections.append("<!-- source-page:" + str(page.number) + " -->\n" + "\n".join(lines))
         for asset in document.assets:
             if asset.page == page.number:

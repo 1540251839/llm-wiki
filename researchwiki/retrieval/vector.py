@@ -100,7 +100,10 @@ def _wiki_text(row: Dict[str, Any]) -> str:
 
 
 def _source_text(row: Dict[str, Any]) -> str:
-    return str(row.get("title") or row.get("original_name") or "") + "\n\n" + str(row.get("content") or "")
+    # Heading breadcrumbs influence semantic recall but are NOT source evidence.
+    return ("\n\n".join(part for part in (
+        str(row.get("title") or row.get("original_name") or ""),
+        str(row.get("context_header") or ""), str(row.get("content") or "")) if part))
 
 
 def _source_digest(row: Dict[str, Any]) -> str:

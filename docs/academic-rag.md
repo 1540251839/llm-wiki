@@ -8,7 +8,7 @@ ResearchWiki 的问答使用同一条证据流水线：查询理解 → 关键�
 
 解析结果保留不可变的 `pages[].text`、精确区间 `blocks`、`parser_id` 与 `parser_version`。结构化 `markdown`、`assets` 和 `enhancements` 是独立侧车；标题上下文不会拼到原文切片。PDF xref、DOCX 内嵌成员提供逻辑图片引用，当前不导出图片文件、不新增图片渲染端点，不运行 OCR 或图片描述模型。新解析器必须遵守原页/结构块位置合同，否则拒绝索引。
 
-检索分块默认 `max_chars: 512`、`overlap_chars: 80`、`parent_chars: 1600`。先识别标题边界，再按段落、换行、句界和词界逐级寻找切点，最后硬切保证上限。每个子块与父块来自同一页、同一章节区间，重叠不会跨章节，也不会改写原文。章节名称单独保存，换行与 Unicode 字符偏移保持原样。较短段落的实际重叠可能少于目标值。
+检索分块在本分支显式设为 `strategy: auto`；普通基线 `max_chars: 512`、`overlap_chars: 80`，父子模式 `parent_chars: 4096`、`child_chars: 384`（子块重叠派生为 76）。新增文档画像与 Heading → Heuristic → Legacy 候选链，每一层输出经 Validator 校验，失败才回退。当前仍按页处理，以维持原始 PDF 页内字符定位；父块与子块是各自的原文切片，标题面包屑作为独立字段存储并参与嵌入，不会混入原文证据。详细差异见 [PDF 自适应分块实施说明](weknora-pdf-implementation.md)。
 
 这些是检索预算；完整深读仍使用独立的约 12,000 字符抽取块和已有成功块断点。小块不替代完整论文解读，也不会因为父块更长就删除其余正文。
 
@@ -54,7 +54,9 @@ retrieval:
   chunking:
     max_chars: 512
     overlap_chars: 80
-    parent_chars: 1600
+    parent_chars: 4096
+    child_chars: 384
+    strategy: auto
   fusion:
     rank_constant: 60
     keyword_weight: 0.3

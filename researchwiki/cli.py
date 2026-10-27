@@ -22,6 +22,12 @@ def _parser() -> argparse.ArgumentParser:
     parse_cmd = sub.add_parser("parse", help="extract structured paper JSON without writing Wiki pages")
     parse_cmd.add_argument("paper")
     parse_cmd.add_argument("--deep", action="store_true", help="use LLM instead of the default offline metadata extractor")
+    preview_cmd = sub.add_parser("chunk-preview", help="preview PDF parsing, tiers and parent-child source chunks without writing")
+    preview_cmd.add_argument("paper")
+    preview_cmd.add_argument("--backend", default=None, help="optional parser: pymupdf-layout, pymupdf or auto")
+    preview_cmd.add_argument("--strategy", choices=("auto", "heading", "heuristic", "recursive", "legacy"), default=None)
+    preview_cmd.add_argument("--limit", type=int, default=12, help="maximum number of child excerpts in JSON")
+
     ingest_cmd = sub.add_parser("ingest", help="import a paper and update the Wiki")
     ingest_cmd.add_argument("paper")
     ingest_cmd.add_argument("--resume", action="store_true", help="re-run an existing/failed import")
@@ -66,6 +72,42 @@ def main(argv: Any = None) -> None:
                 print(f"  {key}: {value}")
         elif args.command == "parse":
             print(json.dumps(parse_only(config, args.paper, mode="standard" if args.deep else "basic").to_dict(), ensure_ascii=False, indent=2))
+        elif args.command == "chunk-preview":
+            from .parsing.pdf import parse_file
+            from .index.source_text import chunk_settings, source_chunks, _heading_hints
+            from .index.adaptive_chunker import SplitConfig, split_parent_child
+            document = parse_file(args.paper, backend=args.backend or config.parser.get("backend"))
+            options = dict(config.retrieval.get("chunking") or {})
+            if args.strategy is not None:
+                options["strategy"] = args.strategy
+            settings = chunk_settings(options)
+            rows = list(source_chunks(document.pages, blocks=document.blocks, **settings))
+            tiers = []
+            for page in document.pages:
+                if settings["strategy"] == "legacy":
+                    tiers.append({"page": page.number, "selected_tier": "legacy",
+                                  "tier_chain": ["legacy"], "rejected": []})
+                    continue
+                hints = _heading_hints(page.text, document.blocks, page.number)
+                _, _, trace = split_parent_child(
+                    page.text,
+                    SplitConfig(settings["parent_chars"], settings["overlap_chars"], settings["strategy"]),
+                    SplitConfig(settings["child_chars"], settings["child_chars"] // 5, settings["strategy"]),
+                    hints,
+                )
+                tiers.append({"page": page.number, **trace.to_dict()})
+            print(json.dumps({
+                "parser_id": document.parser_id,
+                "parser_version": document.parser_version,
+                "settings": settings,
+                "diagnostics": tiers,
+                "child_count": len(rows),
+                "parent_count": len({(row["page_number"], row["parent_index"]) for row in rows}),
+                "chunks": [{key: row.get(key) for key in
+                            ("page_number", "chunk_index", "char_start", "char_end", "section",
+                             "context_header", "splitter_tier", "parent_index", "content")}
+                           for row in rows[:max(0, min(args.limit, 100))]],
+            }, ensure_ascii=False, indent=2))
         elif args.command == "ingest":
             result = ingest(config, args.paper, resume=args.resume or args.fresh,
                             quality_mode=args.quality, force_refresh=args.fresh)
