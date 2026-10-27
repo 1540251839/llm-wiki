@@ -309,12 +309,23 @@ def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
     # the database context helper only when neighbors were explicitly enabled.
     if neighbor_count and callable(get_context) and item.get("chunk_index") is not None:
         try:
-            context = get_context(source_id, page_number, int(item["chunk_index"])) or item
+            context = get_context(source_id, page_number, int(item["chunk_index"]))
         except (TypeError, ValueError, OSError, RuntimeError):
+            return item
+        if not context:
             return item
     start, end = int(child["char_start"]), int(child["char_end"])
     kind = "neighbors"
     if parent_enabled and context.get("parent_content"):
+        # Both lexical and vector recall must agree with the independent
+        # parent table. Reuse the already parsed document for the exact-slice
+        # check below instead of reparsing a whole PDF for every candidate.
+        try:
+            parent_matches = database.source_parent_matches(context)
+        except (OSError, ValueError, RuntimeError):
+            return item
+        if not parent_matches:
+            return item
         parent = {**child, "char_start": context.get("parent_char_start"),
                   "char_end": context.get("parent_char_end"), "evidence_text": context["parent_content"]}
         valid = _validated_span(config, database, parent, documents)

@@ -143,8 +143,13 @@ def test_parent_context_retains_exact_matched_child_and_same_evidence_status(tmp
         end = start + len("DemoSet contains 85 queries.")
         row = {"source_id": source_id, "page_number": 1, "chunk_index": 0,
                "char_start": start, "char_end": end, "content": text[start:end],
+               "parent_index": 0, "chunker_version": "fixture-parent",
                "parent_char_start": start - 100, "parent_char_end": end + 100,
                "parent_content": text[start - 100:end + 100]}
+        database.conn.execute("""INSERT OR REPLACE INTO source_parent_chunks VALUES(?,?,?,?,?,?,?)""",
+            (source_id, 1, 0, row["parent_char_start"], row["parent_char_end"],
+             row["parent_content"], row["chunker_version"]))
+        database.conn.commit()
         monkeypatch.setattr(database, "search_source_chunks", lambda *a, **kw: [row])
         monkeypatch.setattr(database, "source_chunk_context", lambda *a: row, raising=False)
         results = retrieve_hybrid(config, database, "DemoSet queries")
@@ -157,8 +162,48 @@ def test_parent_context_retains_exact_matched_child_and_same_evidence_status(tmp
         assert text[span["char_start"]:span["char_end"]] == result["content"]
         assert span["source_hash_verified"] is True
         row["parent_content"] = "fabricated surrounding facts"
+        database.conn.execute("UPDATE source_parent_chunks SET content=? WHERE source_id=? AND page_number=1 AND parent_index=0",
+                              (row["parent_content"], source_id))
+        database.conn.commit()
         result = retrieve_hybrid(config, database, "DemoSet queries")[0]
         assert result["content"] == text[start:end] and not result.get("expansion")
+    finally:
+        database.close()
+
+
+@pytest.mark.parametrize("damage", ["missing", "content", "offset", "version", "missing_table"])
+def test_vector_only_hits_keep_child_when_independent_parent_is_invalid(tmp_path, damage):
+    text = "A Controlled Retrieval Study\nAbstract: " + "The learner uses annotated examples. " * 35
+    config, source_id = _source(tmp_path, text)
+    config.retrieval["vector"] = {"enabled": True, "api_key": "fixture", "model": "fixture-model",
+                                   "base_url": "https://fixture.invalid"}
+    config.retrieval["expansion"] = {"parent": True, "neighbors": 0, "max_chars": 2400}
+    query = "semantic_only_lookup"
+    database = Database(config.db_path)
+    try:
+        with patch.object(EmbeddingClient, "embed", lambda _self, texts: [[1.0, 0.0] for _ in texts]):
+            assert sync_vector_index(database, config.vector_config)["source_indexed"] > 0
+            assert not database.search_source_chunks(query)
+            before = retrieve_hybrid(config, database, query)
+            assert before and all(item["retrieval_signals"] == ["source_vector"] for item in before)
+            assert any(item.get("expansion", {}).get("kind") == "parent" for item in before)
+            if damage == "missing":
+                database.conn.execute("DELETE FROM source_parent_chunks WHERE source_id=?", (source_id,))
+            elif damage == "missing_table":
+                database.conn.execute("DROP TABLE source_parent_chunks")
+            else:
+                sql = {"content": "content='fabricated parent'", "offset": "char_start=char_start+1",
+                       "version": "chunker_version='stale-version'"}[damage]
+                database.conn.execute("UPDATE source_parent_chunks SET " + sql + " WHERE source_id=?", (source_id,))
+            database.conn.commit()
+            after = retrieve_hybrid(config, database, query)
+        assert after and all(item["retrieval_signals"] == ["source_vector"] for item in after)
+        assert all(not item.get("expansion") for item in after)
+        for item in after:
+            span = item["sources"][0]
+            assert span["source_id"] == source_id and span["source_hash_verified"]
+            assert text[span["char_start"]:span["char_end"]] == item["content"]
+            assert item["evidence_type"] == item["verification_status"] == "raw_excerpt"
     finally:
         database.close()
 

@@ -454,6 +454,23 @@ class Database:
             if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_embeddings'").fetchone():
                 self.conn.execute("DELETE FROM source_embeddings WHERE source_id=?", (source_id,))
 
+    def source_parent_matches(self, child: Dict[str, Any]) -> bool:
+        """Check independent parent identity; callers still verify source slices."""
+        if not isinstance(child.get("parent_index"), int):
+            return False
+        try:
+            parent = self.conn.execute(
+                """SELECT char_start,char_end,content,chunker_version FROM source_parent_chunks
+                   WHERE source_id=? AND page_number=? AND parent_index=?""",
+                (child.get("source_id"), child.get("page_number"), child["parent_index"]),
+            ).fetchone()
+        except sqlite3.DatabaseError:
+            return False
+        return bool(parent is not None and parent["char_start"] == child.get("parent_char_start")
+                    and parent["char_end"] == child.get("parent_char_end")
+                    and parent["content"] == child.get("parent_content")
+                    and parent["chunker_version"] == child.get("chunker_version"))
+
     def _validated_source_chunk(self, row: Dict[str, Any], cache: Dict[Any, Any]) -> Dict[str, Any]:
         item = dict(row)
         # A source-chunk SQLite id is never a Wiki page id.
@@ -484,18 +501,10 @@ class Database:
         first, last = item.get("parent_char_start"), item.get("parent_char_end")
         parent_ok = (isinstance(first, int) and isinstance(last, int) and
                      0 <= first <= start < end <= last <= len(page_text) and
-                     page_text[first:last] == item.get("parent_content"))
-        if parent_ok and item.get("parent_index") is not None:
-            parent = self.conn.execute(
-                """SELECT char_start,char_end,content,chunker_version FROM source_parent_chunks
-                   WHERE source_id=? AND page_number=? AND parent_index=?""",
-                (source_id, item["page_number"], item["parent_index"]),
-            ).fetchone()
-            parent_ok = (parent is not None and parent["char_start"] == first and
-                         parent["char_end"] == last and parent["content"] == item["parent_content"]
-                         and parent["chunker_version"] == item["chunker_version"])
-            if parent_ok:
-                item["parent_chunk_id"] = f"{source_id}:{item['page_number']}:{item['parent_index']}"
+                     page_text[first:last] == item.get("parent_content")
+                     and self.source_parent_matches(item))
+        if parent_ok:
+            item["parent_chunk_id"] = f"{source_id}:{item['page_number']}:{item['parent_index']}"
         if not parent_ok:
             # Preserve the exact, independently verified child but refuse
             # parent expansion if either source or parent-table data disagrees.
