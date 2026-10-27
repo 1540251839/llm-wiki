@@ -231,6 +231,8 @@ class Database:
             ("parent_index", "INTEGER"),
             ("parent_char_start", "INTEGER"), ("parent_char_end", "INTEGER"),
             ("parent_content", "TEXT NOT NULL DEFAULT ''"),
+            ("context_header", "TEXT NOT NULL DEFAULT ''"),
+            ("splitter_tier", "TEXT NOT NULL DEFAULT 'legacy'"),
             ("previous_chunk_index", "INTEGER"), ("next_chunk_index", "INTEGER"),
         ):
             if name not in source_chunk_columns:
@@ -392,13 +394,15 @@ class Database:
                 cursor = self.conn.execute(
                     """INSERT INTO source_chunks(source_id,page_number,chunk_index,char_start,char_end,content,
                        source_hash,parser_version,page_digest,parser_id,chunker_version,section,parent_index,
-                       parent_char_start,parent_char_end,parent_content,previous_chunk_index,next_chunk_index)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       parent_char_start,parent_char_end,parent_content,previous_chunk_index,next_chunk_index,
+                       context_header,splitter_tier)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (source_id, item["page_number"], item["chunk_index"],
                      item["char_start"], item["char_end"], item["content"], source_hash,
                      parser_version, digests[item["page_number"]], parser_id, item["chunker_version"],
                      item["section"], item["parent_index"], item["parent_char_start"], item["parent_char_end"],
-                     item["parent_content"], item["previous_chunk_index"], item["next_chunk_index"]),
+                     item["parent_content"], item["previous_chunk_index"], item["next_chunk_index"],
+                     item.get("context_header", ""), item.get("splitter_tier", "legacy")),
                 )
                 if self.source_fts_available:
                     self.conn.execute(
