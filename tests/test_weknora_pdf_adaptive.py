@@ -109,6 +109,20 @@ def test_source_chunk_adaptive_integration_and_header_separate_from_quote(tmp_pa
         assert hit["context_header"]
         assert hit["chunker_version"] == chunker_identity(cfg)
         assert text[hit["char_start"]:hit["char_end"]] == hit["content"]
+        assert db.conn.execute(
+            "SELECT COUNT(*) FROM source_parent_chunks WHERE source_id=?", (source_id,)
+        ).fetchone()[0] > 0
+        assert hit["parent_chunk_id"]
+        # Parent corruption must not invalidate a true matched child.
+        db.conn.execute(
+            """UPDATE source_parent_chunks SET content='fabricated parent'
+               WHERE source_id=? AND page_number=? AND parent_index=?""",
+            (source_id, hit["page_number"], hit["parent_index"]),
+        )
+        db.conn.commit()
+        verified = db.source_chunk_context(source_id, hit["page_number"], hit["chunk_index"])
+        assert verified["content"] == hit["content"]
+        assert verified["parent_content"] == ""
         assert not db.source_index_current(source_id, {**cfg, "child_chars": 256})
     finally:
         db.close()
@@ -142,3 +156,21 @@ def test_layout_parser_is_opt_in_and_keeps_existing_identity(tmp_path):
     assert "# 1 Introduction" in layout.markdown or "## 1 Introduction" in layout.markdown
     for block in layout.blocks:
         assert layout.pages[block.page - 1].text[block.char_start:block.char_end] == block.text
+
+
+def test_chunk_preview_cli_is_read_only_and_shows_diagnostics(tmp_path, capsys):
+    import json
+    from researchwiki.cli import main
+
+    path = tmp_path / "sample.txt"
+    path.write_text("# Abstract\n" + "Background. " * 40 +
+                    "\n# Methods\n" + "Technical method. " * 60 +
+                    "\n# Experiments\n" + "Benchmarks. " * 45)
+    main(["--root", str(tmp_path), "chunk-preview", str(path),
+          "--strategy", "auto", "--limit", "2"])
+    report = json.loads(capsys.readouterr().out)
+    assert report["parser_id"] == "text"
+    assert report["settings"]["strategy"] == "auto"
+    assert report["diagnostics"][0]["tier_chain"]
+    assert report["child_count"] >= len(report["chunks"]) > 0
+    assert not (tmp_path / "data" / "researchwiki.db").exists()
