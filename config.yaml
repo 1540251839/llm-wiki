@@ -21,7 +21,9 @@ retrieval:
   chunking:
     max_chars: 512
     overlap_chars: 80
-    parent_chars: 1600
+    parent_chars: 4096
+    child_chars: 384
+    strategy: auto
   fusion:
     rank_constant: 60
     keyword_weight: 0.3
