@@ -7,7 +7,6 @@ Each emitted DocumentBlock is an exact slice of the *new* layout text stream.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 import statistics
 from pathlib import Path
@@ -102,8 +101,8 @@ def _heading_candidate(block: Dict[str, Any], body_size: float,
     numbered = bool(_NUMBER.match(title))
     big = size >= body_size * 1.18
     # Font alone is unreliable: require style plus an isolated short line.
-    first_page_title = page_number == 1 and big and
-                       float(block["bbox"][1]) < page_height * .30
+    first_page_title = (page_number == 1 and big and
+                        float(block["bbox"][1]) < page_height * .30)
     accepted = (named and (bold or big or numbered)) or (
         numbered and (bold or big)) or (big and bold) or first_page_title
     return bool(accepted), title if accepted else ""
