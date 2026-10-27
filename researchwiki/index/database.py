@@ -130,6 +130,13 @@ class Database:
           content TEXT NOT NULL,
           UNIQUE(source_id, page_number, chunk_index)
         );
+        CREATE TABLE IF NOT EXISTS source_parent_chunks (
+          source_id TEXT NOT NULL, page_number INTEGER NOT NULL, parent_index INTEGER NOT NULL,
+          char_start INTEGER NOT NULL, char_end INTEGER NOT NULL,
+          content TEXT NOT NULL, chunker_version TEXT NOT NULL,
+          PRIMARY KEY(source_id,page_number,parent_index)
+        );
+        CREATE INDEX IF NOT EXISTS idx_source_parents_source ON source_parent_chunks(source_id);
         CREATE TABLE IF NOT EXISTS source_chunk_index_state (
           source_id TEXT PRIMARY KEY, chunker_version TEXT NOT NULL,
           parser_id TEXT NOT NULL, parser_version TEXT NOT NULL,
@@ -379,6 +386,14 @@ class Database:
         digests = {int(page.number): hashlib.sha256(str(page.text or "").encode("utf-8")).hexdigest() for page in pages}
         if len(entries) > 20000:
             raise ValueError("Source exceeds the 20000 chunk index limit")
+        parents: Dict[tuple, tuple] = {}
+        for item in entries:
+            key = (int(item["page_number"]), int(item["parent_index"]))
+            value = (int(item["parent_char_start"]), int(item["parent_char_end"]),
+                     str(item["parent_content"]), str(item["chunker_version"]))
+            if key in parents and parents[key] != value:
+                raise ValueError("Inconsistent parent metadata for one source")
+            parents[key] = value
         with self.conn:
             previous = self.conn.execute(
                 "SELECT id,content FROM source_chunks WHERE source_id=?", (source_id,)
@@ -390,6 +405,14 @@ class Database:
                         (row["id"], row["content"]),
                     )
             self.conn.execute("DELETE FROM source_chunks WHERE source_id=?", (source_id,))
+            self.conn.execute("DELETE FROM source_parent_chunks WHERE source_id=?", (source_id,))
+            for (page_number, parent_index), (start, end, content, version) in parents.items():
+                self.conn.execute(
+                    """INSERT INTO source_parent_chunks
+                       (source_id,page_number,parent_index,char_start,char_end,content,chunker_version)
+                       VALUES(?,?,?,?,?,?,?)""",
+                    (source_id, page_number, parent_index, start, end, content, version),
+                )
             for item in entries:
                 cursor = self.conn.execute(
                     """INSERT INTO source_chunks(source_id,page_number,chunk_index,char_start,char_end,content,
@@ -426,6 +449,7 @@ class Database:
                         (row["id"], row["content"]),
                     )
             self.conn.execute("DELETE FROM source_chunks WHERE source_id=?", (source_id,))
+            self.conn.execute("DELETE FROM source_parent_chunks WHERE source_id=?", (source_id,))
             self.conn.execute("DELETE FROM source_chunk_index_state WHERE source_id=?", (source_id,))
             if self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='source_embeddings'").fetchone():
                 self.conn.execute("DELETE FROM source_embeddings WHERE source_id=?", (source_id,))
@@ -458,11 +482,25 @@ class Database:
         if hashlib.sha256(page_text.encode("utf-8")).hexdigest() != item.get("page_digest"):
             return {}
         first, last = item.get("parent_char_start"), item.get("parent_char_end")
-        if not (isinstance(first, int) and isinstance(last, int) and 0 <= first <= start < end <= last <= len(page_text)
-                and page_text[first:last] == item.get("parent_content")):
-            # Older indexes have no parent metadata; corrupted expansion is
-            # excluded while a separately verified child remains usable.
-            item.update(parent_index=None, parent_char_start=None, parent_char_end=None, parent_content="")
+        parent_ok = (isinstance(first, int) and isinstance(last, int) and
+                     0 <= first <= start < end <= last <= len(page_text) and
+                     page_text[first:last] == item.get("parent_content"))
+        if parent_ok and item.get("parent_index") is not None:
+            parent = self.conn.execute(
+                """SELECT char_start,char_end,content,chunker_version FROM source_parent_chunks
+                   WHERE source_id=? AND page_number=? AND parent_index=?""",
+                (source_id, item["page_number"], item["parent_index"]),
+            ).fetchone()
+            parent_ok = (parent is not None and parent["char_start"] == first and
+                         parent["char_end"] == last and parent["content"] == item["parent_content"]
+                         and parent["chunker_version"] == item["chunker_version"])
+            if parent_ok:
+                item["parent_chunk_id"] = f"{source_id}:{item['page_number']}:{item['parent_index']}"
+        if not parent_ok:
+            # Preserve the exact, independently verified child but refuse
+            # parent expansion if either source or parent-table data disagrees.
+            item.update(parent_index=None, parent_char_start=None, parent_char_end=None,
+                        parent_content="", parent_chunk_id="")
         item["source_hash_verified"] = True
         item["evidence_text"] = item["content"]
         item["locator"] = f"page:{item['page_number']}#chars={start}-{end}"
