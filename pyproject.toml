@@ -30,3 +30,4 @@ include = ["researchwiki*"]
 
 [tool.setuptools.package-data]
 "researchwiki.web" = ["static/*"]
+"researchwiki.legal" = ["web/*.html", "web/*.css", "web/*.js"]

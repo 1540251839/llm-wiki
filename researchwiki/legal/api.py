@@ -22,6 +22,9 @@ from .query.intent_router import analyze
 from .schema import Contract, LegalMetadata, Procedure
 from .store import LegalStore
 from .wiki.procedure_pages import render_law, render_procedure
+from .cases.store import CaseStore
+from .procedure_store import ProcedureStore
+from .demo_service import laws_search, graph as legal_graph, overview as legal_overview, evidence_answer
 
 _MAX_BYTES = 10 * 1024 * 1024
 
@@ -29,6 +32,18 @@ _MAX_BYTES = 10 * 1024 * 1024
 class QueryRequest(Contract):
     query: str = Field(min_length=1, max_length=12000)
     as_of: Optional[date] = None
+
+
+class CaseSearchRequest(Contract):
+    query: str = Field(min_length=1, max_length=15000)
+    top_k: int = Field(default=10, ge=1, le=50)
+    query_id: str = Field(default="", max_length=80)
+
+
+class ProcedureReviewRequest(Contract):
+    decision: Literal["approved", "rejected", "needs_review"]
+    reason: str = Field(min_length=1, max_length=4000)
+    verified_source: bool = False
 
 
 class ReviewRequest(Contract):
@@ -87,9 +102,9 @@ def create_router(root: Path, *, database_factory=None, parse_file: Optional[Cal
 
     @router.get("/capabilities")
     def capabilities():
-        return {"design": "1.1", "stage": "foundation", "planner": "rules",
-                "implemented": ["law_upload", "version_review", "article_exact", "law_wiki_preview", "procedure_wiki_preview", "intent_plan"],
-                "not_implemented": ["graph_retrieval", "case_ranking", "legal_dense_index", "llm_qa", "production_rbac"]}
+        return {"design": "1.1", "stage": "showcase_mvp", "planner": "rules",
+                "implemented": ["law_upload", "version_review", "article_exact", "law_wiki_preview", "procedure_review_store", "lecard_offline_import", "case_lexical_search", "reviewed_source_graph", "extractive_qa", "web_demo", "intent_plan"],
+                "not_implemented": ["auto_download_of_lecard", "graph_auto_extraction", "trained_case_reranker", "legal_dense_index", "llm_generated_qa", "production_rbac"]}
 
     @router.post("/query/analyze")
     def analyze_query(request: QueryRequest):
@@ -198,11 +213,123 @@ def create_router(root: Path, *, database_factory=None, parse_file: Optional[Cal
         except (ValueError, KeyError) as exc:
             raise HTTPException(422, "Procedure preview requires valid reviewed source articles") from exc
 
+    # The following services share the same SQLite connection, token boundary,
+    # and reviewed legal source contract. They do not launch a second RAG server.
+    @router.get("/demo/overview")
+    def demo_overview():
+        with store() as (_, legal):
+            return legal_overview(legal, ProcedureStore(legal.conn, legal), CaseStore(legal.conn))
+
+    @router.get("/laws/search")
+    def law_lookup(query: str = Query(default="", max_length=1000),
+                   as_of: Optional[date] = None, top_k: int = Query(12, ge=1, le=30)):
+        with store() as (_, legal):
+            return {"items": laws_search(legal, query, as_of=as_of, top_k=top_k)}
+
+    @router.get("/laws/{version_id}")
+    def law_detail(version_id: str):
+        try:
+            with store() as (_, legal):
+                entry = legal.version(version_id)
+                return {"law": entry["law"].model_dump(mode="json"), "review_status": entry["review_status"]}
+        except KeyError as exc:
+            raise HTTPException(404, "No accessible approved law version") from exc
+
+    @router.post("/procedures")
+    def save_procedure(request: Procedure):
+        try:
+            with store() as (_, legal):
+                return ProcedureStore(legal.conn, legal).upsert(request)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.post("/procedures/{procedure_id}/review")
+    def review_procedure(procedure_id: str, request: ProcedureReviewRequest):
+        try:
+            with store() as (_, legal):
+                return ProcedureStore(legal.conn, legal).review(
+                    procedure_id, request.decision, request.reason, verified_source=request.verified_source)
+        except KeyError as exc:
+            raise HTTPException(404, "Unknown procedure") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.get("/procedures")
+    def procedures(query: str = Query(default="", max_length=200), include_pending: bool = False):
+        with store() as (_, legal):
+            return {"items": ProcedureStore(legal.conn, legal).list(query=query, include_pending=include_pending)}
+
+    @router.get("/procedures/{procedure_id}")
+    def procedure_detail(procedure_id: str):
+        try:
+            with store() as (_, legal):
+                return ProcedureStore(legal.conn, legal).get(procedure_id)
+        except (KeyError, ValueError) as exc:
+            raise HTTPException(404, "No reviewed procedure evidence") from exc
+
+    @router.get("/cases/queries")
+    def case_queries(limit: int = Query(12, ge=1, le=100)):
+        with store() as (_, legal):
+            return {"items": CaseStore(legal.conn).queries(limit)}
+
+    @router.post("/cases/search")
+    def case_search(request: CaseSearchRequest):
+        try:
+            with store() as (_, legal):
+                return CaseStore(legal.conn).search(request.query, top_k=request.top_k, query_id=request.query_id)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.get("/cases/{case_id}")
+    def case_detail(case_id: str):
+        try:
+            with store() as (_, legal):
+                return CaseStore(legal.conn).get(case_id)
+        except KeyError as exc:
+            raise HTTPException(404, "Case not found") from exc
+
+    @router.get("/cases/{case_id}/wiki")
+    def case_wiki(case_id: str):
+        try:
+            with store() as (_, legal):
+                entry = CaseStore(legal.conn).get(case_id)
+                # This is an original-field overview, not an LLM-extracted legal judgment.
+                parts = ["# " + entry["title"], "", "**LeCaRD 刑事司法候选文书 · 仅供相关性检索**",
+                         "", "来源 ZIP：" + entry["archive_name"],
+                         "候选文件：" + entry["source_member"],
+                         "原始 JSON 摘要：" + entry["record_hash"],
+                         "", "## 基本案情（ajjbqk）", "", entry["facts"],
+                         "", "## 裁判结果（pjjg）", "", entry["outcome"] or "原始字段缺失", 
+                         "", "## 文书原文（qw，节选）", "", entry["full_text"][:8000]]
+                return {"format": "markdown", "case_id": case_id, "source": "LeCaRD",
+                        "is_legal_authority": False, "markdown": "\n".join(parts)}
+        except KeyError as exc:
+            raise HTTPException(404, "Case not found") from exc
+
+    @router.get("/graph")
+    def knowledge_graph():
+        with store() as (_, legal):
+            return legal_graph(legal, ProcedureStore(legal.conn, legal), CaseStore(legal.conn))
+
+    @router.post("/qa/ask")
+    def grounded_qa(request: QueryRequest):
+        with store() as (_, legal):
+            return evidence_answer(legal, ProcedureStore(legal.conn, legal), CaseStore(legal.conn),
+                                   request.query, as_of=request.as_of)
+
     return router
 
 
 def attach_legal_routes(app, root: Path):
     """Attach to one existing app, opt-in. Never replace ResearchWiki routes."""
     if os.environ.get("RESEARCHWIKI_ENABLE_LEGAL", "") == "1":
+        from fastapi.responses import FileResponse
+        from fastapi.staticfiles import StaticFiles
+        ui_root = Path(__file__).with_name("web")
         app.include_router(create_router(root))
+        app.mount("/legal-demo/assets", StaticFiles(directory=str(ui_root)), name="legal-demo-assets")
+
+        @app.get("/legal-demo", include_in_schema=False)
+        def legal_demo_page():
+            return FileResponse(ui_root / "index.html", media_type="text/html")
     return app

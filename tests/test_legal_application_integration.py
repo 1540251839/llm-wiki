@@ -48,3 +48,27 @@ def test_real_database_parser_and_opt_in_api(tmp_path, monkeypatch):
         response = client.get("/api/v1/legal/articles/exact", headers=auth, params=params)
         assert response.json()["match_status"] == "unique"
         assert "集成测试文本" in response.json()["items"][0]["article"]["text"]
+
+
+def test_showcase_ui_and_empty_dataset_are_truthful(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESEARCHWIKI_ENABLE_LEGAL", "1")
+    monkeypatch.setenv("RESEARCHWIKI_LEGAL_API_TOKEN", TOKEN)
+    auth = {"Authorization": "Bearer " + TOKEN}
+    with TestClient(create_app(tmp_path)) as client:
+        ui = client.get("/legal-demo")
+        assert ui.status_code == 200
+        assert "相似案例检索" in ui.text and "智能问答" in ui.text
+        assert client.get("/legal-demo/assets/app.js").status_code == 200
+        assert client.get("/legal-demo/assets/styles.css").status_code == 200
+        assert client.get("/api/v1/legal/demo/overview").status_code == 401
+        summary = client.get("/api/v1/legal/demo/overview", headers=auth)
+        assert summary.status_code == 200
+        assert summary.json()["cases"] == 0
+        assert summary.json()["law_versions"] == 0
+        assert client.get("/api/v1/legal/graph", headers=auth).json()["nodes"] == []
+        matches = client.post("/api/v1/legal/cases/search", headers=auth,
+                              json={"query": "盗窃电动自行车"})
+        assert matches.status_code == 200 and matches.json()["items"] == []
+        result = client.post("/api/v1/legal/qa/ask", headers=auth,
+                             json={"query": "口头传唤有哪些程序要求和相关案例？"})
+        assert result.status_code == 200 and result.json()["status"] == "insufficient_evidence"
