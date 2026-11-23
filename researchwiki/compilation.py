@@ -460,7 +460,7 @@ class CompilationService:
                     if entity["canonical_id"] == spec["id"]:
                         value = str(getattr(item, field, "") or "").strip()
                         if value:
-                            return literal(value) + "（抽取来源：[[" + source.paper.title + "]]，待核验）"
+                            return literal(value) + "（抽取来源：" + literal(source.paper.title) + "，待核验）"
             return ""
 
         if spec["type"] == "paper":
