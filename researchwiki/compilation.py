@@ -471,8 +471,9 @@ class CompilationService:
             lines = ["# " + literal(paper.title), "", "## 基本信息", "",
                      "作者：" + (literal(", ".join(paper.authors)) or "未提供"),
                      "年份：" + str(paper.year or "未提供"), "",
-                     "<!-- pending-reading:start -->", "## 论文概览", "",
-                     literal(paper.abstract_zh or paper.abstract or "尚未提取可阅读摘要。"), ""]
+                     "<!-- pending-reading:start -->", "## 中文摘要", "",
+                     literal(paper.abstract_zh) if paper.abstract_zh else
+                     "暂无中文摘要。基础模式不调用翻译模型；可查看原文。", ""]
             if paper.extraction_mode == "basic":
                 lines.extend(["当前为基础资料卡；全文已入库，深度解读需主动启动。", ""])
             else:
@@ -510,12 +511,19 @@ class CompilationService:
             if paper.extraction_mode != "basic":
                 lines.extend(["<!-- pending-reading:start -->", "## 关联知识", "",
                               "以下为抽取的知识导航，不代表其用途或实验结论已经通过审核。", ""])
+                claim_mentions: Dict[str, List[str]] = {
+                    "method": [], "dataset": [], "topic": []
+                }
+                for _, claim in claims:
+                    for mention in claim.get("entities") or []:
+                        if isinstance(mention, dict) and mention.get("type") in claim_mentions:
+                            claim_mentions[mention["type"]].append(str(mention.get("name") or ""))
                 for kind, heading, values in (
                     ("method", "方法", paper.methods),
                     ("dataset", "数据集", paper.datasets),
                     ("topic", "相关研究主题", paper.topics),
                 ):
-                    names = linked_entities(kind, values)
+                    names = linked_entities(kind, list(values) + claim_mentions[kind])
                     lines.extend(["## " + heading, "",
                                   *(["- [[" + name + "]]" for name in names] or ["- 暂无相关知识页。"]), ""])
                 lines.extend(["<!-- pending-reading:end -->", ""])
@@ -763,7 +771,8 @@ class CompilationService:
                   "supported_claims": sum(item.get("supported_claims", 0) for item in inventory),
                   "pending_claims": sum(item.get("pending_claims", 0) for item in inventory),
                   "excluded_paths": sorted(excluded_paths),
-                  "paper_paths": {page["sources"][0]: page["path"] for page in pages if page["type"] == "paper"}}
+                  "paper_paths": {page["sources"][0]: page["path"] for page in pages if page["type"] == "paper"},
+                  "wiki_granularity": self.config.wiki_granularity}
         return report, planned, manifest, sources
 
     def inventory(self) -> Dict[str, Any]:
