@@ -121,7 +121,7 @@ def test_wiki_granularity_validated_separately_from_ingestion(tmp_path):
 def test_claim_only_entity_still_links_from_paper(tmp_path):
     config = load_config(tmp_path)
     initialize(config)
-    statement = "Named Selector provides reliable query evidence."
+    statement = "Named Selector supports reliable query evidence."
     raw_text = "Claim-only Study\n\n" + statement
     digest = hashlib.sha256(raw_text.encode()).hexdigest()
     raw = tmp_path / "raw" / "papers" / (digest + ".txt")
