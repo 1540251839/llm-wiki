@@ -84,6 +84,10 @@ def test_compiler_reuses_papers_aggregates_entities_and_preserves_notes(tmp_path
     assert text.count("A method") == 1  # shared definition not repeated per paper
     assert text.count("[[Study Alpha]]") == 1 and text.count("[[Study Beta]]") == 1
     assert "Scores vary across setups." not in text  # Paper-specific findings
+    assert "抽取来源：" in text
+    topic = next(page for page in manifest["pages"] if page["type"] == "topic" and page["title"] == "Retrieval")
+    topic_text = (config.root / topic["path"]).read_text(encoding="utf-8")
+    assert "[[DemoSet]]" in topic_text
     assert first_run["wiki_granularity"] == "standard"
 
     paper_path = config.root / papers[0]["path"]

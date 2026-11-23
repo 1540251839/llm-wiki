@@ -460,7 +460,7 @@ class CompilationService:
                     if entity["canonical_id"] == spec["id"]:
                         value = str(getattr(item, field, "") or "").strip()
                         if value:
-                            return value
+                            return literal(value) + "（抽取来源：[[" + source.paper.title + "]]，待核验）"
             return ""
 
         if spec["type"] == "paper":
@@ -537,9 +537,9 @@ class CompilationService:
             kind = spec["type"]
             if kind == "method":
                 lines.extend(["## 方法定义", "",
-                              literal(first_entity_field(kind, "description") or "尚无可核对的简明定义。"), "",
+                              (first_entity_field(kind, "description") or "尚无可核对的简明定义。"), "",
                               "## 基本原理", "",
-                              literal(first_entity_field(kind, "principle") or "尚无明确原理说明。"), "",
+                              (first_entity_field(kind, "principle") or "尚无明确原理说明。"), "",
                               "## 所属论文与应用场景", ""])
                 for source, _description, role in contributors:
                     lines.append("- [[" + source.paper.title + "]]" +
@@ -547,11 +547,11 @@ class CompilationService:
                 lines.append("")
             elif kind == "dataset":
                 lines.extend(["## 数据集简介", "",
-                              literal(first_entity_field(kind, "description") or "尚无明确简介。"), "",
+                              (first_entity_field(kind, "description") or "尚无明确简介。"), "",
                               "## 任务", "",
-                              literal(first_entity_field(kind, "role") or "尚无明确任务说明。"), "",
+                              (first_entity_field(kind, "role") or "尚无明确任务说明。"), "",
                               "## 统计信息", "",
-                              literal(first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), "",
+                              (first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), "",
                               "## 使用该数据集的论文", ""])
                 for source, _description, role in contributors:
                     lines.append("- [[" + source.paper.title + "]]" +
@@ -565,6 +565,13 @@ class CompilationService:
                     method_names.extend(linked_entities("method", source.paper.methods))
                 lines.extend(["- [[" + name + "]]" for name in dict.fromkeys(method_names)] or
                              ["- 尚无可关联的方法页。"])
+                lines.extend(["", "## 相关数据集", "",
+                              "以下仅表示相关论文涉及的数据集，不自动推断其在本主题中的实验用途。", ""])
+                dataset_names = []
+                for source, _, _ in contributors:
+                    dataset_names.extend(linked_entities("dataset", source.paper.datasets))
+                lines.extend(["- [[" + value + "]]" for value in dict.fromkeys(dataset_names)] or
+                             ["- 暂无可关联的数据集页。"])
                 lines.extend(["", "## 相关论文", ""])
                 lines.extend(["- [[" + source.paper.title + "]]" for source, _, _ in contributors])
                 lines.append("")
