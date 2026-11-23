@@ -22,7 +22,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "max_output_tokens": 8192,
         "json_max_retries": 1,
     },
-    "wiki": {"root": "./wiki", "language": "zh-CN"},
+    "wiki": {"root": "./wiki", "language": "zh-CN", "extraction_granularity": "standard"},
     "database": {"path": "./data/researchwiki.db"},
     "retrieval": {
         "top_k": 8,
@@ -80,6 +80,14 @@ class Config:
         language = str(self.wiki.get("language") or "zh-CN").strip().lower()
         return "zh-CN" if language.startswith("zh") else "en"
 
+
+    @property
+    def wiki_granularity(self) -> str:
+        """Wiki page density, independent of basic/standard/high paper extraction."""
+        value = str(self.wiki.get("extraction_granularity") or "standard").strip().lower()
+        if value not in {"focused", "standard", "exhaustive"}:
+            raise ValueError("wiki.extraction_granularity must be focused, standard or exhaustive")
+        return value
 
     @property
     def db_path(self) -> Path:
