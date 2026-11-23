@@ -27,6 +27,7 @@ from .index.database import Database
 from .models import ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
+from .wiki.routing import select_wiki_entities
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
     wiki_links,
@@ -252,15 +253,20 @@ class CompilationService:
         return sorted(result, key=lambda claim: str(claim.get("claim_id") or ""))
 
     def _specs(self, sources: List[_Source]) -> List[Dict[str, Any]]:
+        """Route facts to their Paper and publish selected shared entity views."""
         specs: Dict[str, Dict[str, Any]] = {}
         for source in sources:
             paper = source.paper
             claims = self._verified_claims(source)
             paper_id = "paper:" + source.source_id
             specs[paper_id] = {"id": paper_id, "type": "paper", "title": paper.title,
-                               "contributors": [(source, "", "")], "claims": [(source, claim) for claim in claims]}
-            # Entity indexes are navigation, not factual approval. Their model
-            # descriptions live only in explicitly unverified reading sections.
+                               "contributors": [(source, "", "")],
+                               "claims": [(source, claim) for claim in claims]}
+            # Page density only controls the navigation/aggregation projection.
+            # All verified facts remain on their originating Paper page.
+            selected = select_wiki_entities(
+                paper, claims, self.entities.resolve, self.config.wiki_granularity
+            )
             if paper.extraction_mode != "basic":
                 for kind, values in (("method", paper.methods), ("dataset", paper.datasets), ("topic", paper.topics)):
                     for original in values:
@@ -268,10 +274,18 @@ class CompilationService:
                         if not str(name).strip():
                             continue
                         entity = self.entities.resolve(kind, name)
-                        spec = specs.setdefault(entity["canonical_id"], {"id": entity["canonical_id"], "type": kind,
-                            "title": entity["name"], "aliases": entity["aliases"], "contributors": [], "claims": []})
+                        if entity["canonical_id"] not in selected:
+                            continue
+                        spec = specs.setdefault(entity["canonical_id"], {
+                            "id": entity["canonical_id"], "type": kind,
+                            "title": entity["name"], "aliases": entity["aliases"],
+                            "contributors": [], "claims": []
+                        })
                         if not any(entry[0].source_id == source.source_id for entry in spec["contributors"]):
-                            spec["contributors"].append((source, getattr(original, "description", ""), getattr(original, "role", "")))
+                            spec["contributors"].append((
+                                source, getattr(original, "description", ""),
+                                getattr(original, "role", "")
+                            ))
             for claim in claims:
                 for mention in claim.get("entities") or []:
                     if not isinstance(mention, dict):
@@ -281,14 +295,22 @@ class CompilationService:
                         continue
                     entity = self.entities.resolve(kind, name)
                     page_id = entity["canonical_id"]
-                    spec = specs.setdefault(page_id, {"id": page_id, "type": kind, "title": entity["name"],
-                                                      "aliases": entity["aliases"], "contributors": [], "claims": []})
+                    if page_id not in selected:
+                        continue
+                    spec = specs.setdefault(page_id, {
+                        "id": page_id, "type": kind, "title": entity["name"],
+                        "aliases": entity["aliases"], "contributors": [], "claims": []
+                    })
                     if not any(item[0].source_id == source.source_id and item[1].get("claim_id") == claim.get("claim_id") for item in spec["claims"]):
                         spec["claims"].append((source, claim))
                     if not any(item[0].source_id == source.source_id for item in spec["contributors"]):
                         values = {"method": paper.methods, "dataset": paper.datasets, "topic": paper.topics}[kind]
-                        original = next((value for value in values if self.entities.resolve(kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
-                        spec["contributors"].append((source, getattr(original, "description", ""), getattr(original, "role", "")))
+                        original = next((value for value in values
+                                         if self.entities.resolve(kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
+                        spec["contributors"].append((
+                            source, getattr(original, "description", ""),
+                            getattr(original, "role", "")
+                        ))
         return sorted(specs.values(), key=lambda item: item["id"])
 
     def _legacy_matches(self, path: Path, spec: Dict[str, Any]) -> bool:
@@ -388,9 +410,10 @@ class CompilationService:
         return name if normalize_name(preferred) == normalize_name(name) else f"{preferred}（{name}）"
 
     def _render(self, spec: Dict[str, Any], title_by_id: Dict[str, str]) -> Tuple[str, List[Dict[str, Any]]]:
+        """One owner for source-specific facts; shared pages organize references."""
         contributors = spec["contributors"]
-        evidence = []
         claims = spec["claims"]
+        evidence = []
         for source, claim in claims:
             span = claim["evidence"]
             start, end = int(span["char_start"]), int(span["char_end"])
@@ -401,103 +424,181 @@ class CompilationService:
                              "locator": f"page:{int(span['page_number'])}#chars={start}-{end}",
                              "evidence_text": span["quote"], "quote": span["quote"],
                              "confidence": "verified_quote", "verification_status": "supported"})
-        source_ids = [source.source_id for source, _, _ in contributors]
-        front = {"id": spec["id"], "type": spec["type"], "title": spec["title"], "display_title": self._display_title(spec), "sources": source_ids,
+        source_ids = list(dict.fromkeys(source.source_id for source, _, _ in contributors))
+        front = {"id": spec["id"], "type": spec["type"], "title": spec["title"],
+                 "display_title": self._display_title(spec), "sources": source_ids,
                  "generated_by": COMPILER, "schema_version": SCHEMA_VERSION,
                  "claim_ids": [claim["claim_id"] for _, claim in claims],
                  "verification_status": "supported" if claims else "no_supported_claims"}
         if spec.get("aliases"):
             front.update(canonical_id=spec["id"], aliases=spec["aliases"])
-        # Source text must remain text, not compiler section delimiters/links.
+
         def literal(value: Any) -> str:
             return str(value).replace("<!--", "&lt;!--").replace("[[", "&#91;&#91;").replace("]]", "&#93;&#93;")
+
+        def bullet_lines(values: List[Any]) -> List[str]:
+            return ["- " + literal(value) for value in dict.fromkeys(
+                str(value).strip() for value in values if str(value).strip()
+            )] or ["- 暂无相关记录。"]
+
+        def linked_entities(kind: str, values: List[Any]) -> List[str]:
+            result = []
+            for original in values:
+                name = original if isinstance(original, str) else getattr(original, "name", "")
+                if not str(name).strip():
+                    continue
+                entity = self.entities.resolve(kind, name)
+                if entity["canonical_id"] in title_by_id:
+                    result.append(title_by_id[entity["canonical_id"]])
+            return list(dict.fromkeys(result))
+
+        def first_entity_field(kind: str, field: str) -> str:
+            for source, _, _ in contributors:
+                items = source.paper.methods if kind == "method" else source.paper.datasets
+                for item in items:
+                    entity = self.entities.resolve(kind, item.name)
+                    if entity["canonical_id"] == spec["id"]:
+                        value = str(getattr(item, field, "") or "").strip()
+                        if value:
+                            return value
+            return ""
 
         if spec["type"] == "paper":
             source = contributors[0][0]
             paper = source.paper
-            front.update(source=source.raw_path, source_hash=source.source_id, authors=paper.authors, year=paper.year)
-            lines = [f"# {literal(paper.title)}", "", "## 基本信息", "",
-                     "以下为抽取记录中的书目信息，不作为研究结论的验证依据。", "",
-                     f"作者：{literal(', '.join(paper.authors)) or '未提供'}", f"年份：{paper.year or '未提供'}", "",
-                     "## 已核验事实", ""]
-            if not claims:
-                lines.extend(["尚无得到原文支持的 Claim；摘要、方法概述和实验结论未进入知识正文。", ""])
-            headings = {"abstract": "摘要", "research_problem": "研究问题", "methodology": "核心方法",
-                        "method": "方法", "dataset": "数据集", "topic": "研究主题", "contribution": "主要贡献",
-                        "contributions": "主要贡献", "metric": "评价指标", "metrics": "评价指标",
-                        "finding": "实验结论", "findings": "实验结论", "result": "实验结论",
-                        "limitation": "局限性", "limitations": "局限性"}
-            for index, (_source, claim) in enumerate(claims, 1):
-                lines.extend([f"### {headings.get(str(claim.get('claim_type') or ''), '事实')} · {literal(claim['claim_id'])}", "",
-                              literal(claim["statement"]) + f" [{index}]", ""])
-            pending_count = len(source.claims.get("claims", [])) - len(claims)
-            lines.extend(["## 待核验记录", "", f"{pending_count} 条 Claim 尚未获得支持，保存在审核记录中；未将其作为事实显示。", ""])
-            lines.extend(["<!-- pending-reading:start -->", "## 阅读导览（待核验解读）", "",
-                          "本区为模型解读或离线原文展示，不作为已支持事实、图谱实验关系或问答知识证据。", ""])
+            front.update(source=source.raw_path, source_hash=source.source_id,
+                         authors=paper.authors, year=paper.year)
+            lines = ["# " + literal(paper.title), "", "## 基本信息", "",
+                     "作者：" + (literal(", ".join(paper.authors)) or "未提供"),
+                     "年份：" + str(paper.year or "未提供"), "",
+                     "<!-- pending-reading:start -->", "## 论文概览", "",
+                     literal(paper.abstract_zh or paper.abstract or "尚未提取可阅读摘要。"), ""]
             if paper.extraction_mode == "basic":
-                lines.extend(["当前为基础论文资料卡；尚未进行方法和结果的深度解读。", ""])
-            if self.config.wiki_language == "zh-CN":
-                lines.extend(["## 中文摘要", "", literal(paper.abstract_zh) if paper.abstract_zh else
-                              "暂无中文摘要。基础模式不调用翻译模型；可查看原文。", ""])
-            lines.extend(["## 原文摘要（Abstract）", "", literal(paper.abstract) or "原文未提取到摘要。", "",
-                          "## 关键词（原文）", "", *["- " + literal(word) for word in paper.keywords], ""])
-            if paper.extraction_mode != "basic":
-                for heading, text in (("研究什么", paper.research_problem), ("怎么做", paper.methodology),
-                                      ("实验信息", paper.experiment_info)):
-                    lines.extend(["## " + heading, "", literal(text) or "尚未提取。", ""])
-                for heading, values in (("模型提取的结果", paper.findings), ("模型提取的局限性", paper.limitations),
-                                        ("模型提取的评价指标", paper.metrics)):
-                    lines.extend(["## " + heading, "", *["- " + literal(value) for value in values], ""])
-            lines.extend(["<!-- pending-reading:end -->", ""])
-            related: Dict[str, List[str]] = defaultdict(list)
-            for _, claim in claims:
-                for mention in claim.get("entities") or []:
-                    if not isinstance(mention, dict) or mention.get("type") not in ENTITY_TYPES or not str(mention.get("name") or "").strip():
-                        continue
-                    entity = self.entities.resolve(mention["type"], mention["name"])
-                    related[entity["type"]].append(title_by_id[entity["canonical_id"]])
-            for kind, heading in (("method", "方法"), ("dataset", "数据集"), ("topic", "相关研究主题")):
-                lines.extend(["## " + heading, "", *(["- [[" + name + "]]" for name in dict.fromkeys(related[kind])] or ["- 暂无已核验关联。"]), ""])
-        else:
-            heading = {"method": "方法在不同研究中的用途", "dataset": "数据集在不同研究中的用途", "topic": "研究问题与跨来源比较"}[spec["type"]]
-            lines = ["# " + literal(self._display_title(spec)), "", "## 稳定问题", "", f"{literal(spec['title'])} 在这些论文中如何定义、使用，其证据和适用边界是什么？", "", "## " + heading, ""]
-            for index, (source, claim) in enumerate(claims, 1):
-                lines.extend(["### [[" + source.paper.title + "]]", "",
+                lines.extend(["当前为基础资料卡；全文已入库，深度解读需主动启动。", ""])
+            else:
+                for heading, value in (
+                    ("研究问题", paper.research_problem),
+                    ("核心方法", paper.methodology),
+                    ("实验信息", paper.experiment_info),
+                ):
+                    lines.extend(["## " + heading, "", literal(value or "尚未提取。"), ""])
+                for heading, values in (
+                    ("主要贡献", paper.contributions),
+                    ("模型提取的结果", paper.findings),
+                    ("模型提取的局限性", paper.limitations),
+                    ("模型提取的评价指标", paper.metrics),
+                ):
+                    lines.extend(["## " + heading, "", *bullet_lines(values), ""])
+            lines.extend(["## 原文摘要（Abstract）", "",
+                          literal(paper.abstract or "原文未提取到摘要。"), "",
+                          "## 关键词（原文）", "", *bullet_lines(paper.keywords), "",
+                          "<!-- pending-reading:end -->",
+                          "## 已核验事实", ""])
+            headings = {"abstract": "摘要", "research_problem": "研究问题",
+                        "methodology": "核心方法", "method": "方法",
+                        "dataset": "数据集", "topic": "研究主题",
+                        "contribution": "贡献", "contributions": "贡献",
+                        "metric": "评价指标", "metrics": "评价指标",
+                        "finding": "实验结论", "findings": "实验结论",
+                        "result": "实验结论", "limitation": "局限性"}
+            for index, (_, claim) in enumerate(claims, 1):
+                heading = headings.get(str(claim.get("claim_type") or ""), "原文论断")
+                lines.extend(["### " + heading, "",
                               literal(claim["statement"]) + f" [{index}]", ""])
-            lines.extend(["## 证据边界", "", "仅列出已核验 Claim 对该实体的明确关联。未将论文的其它结论或局限性自动归入此页；共享术语不代表实验条件或结论一致。", ""])
-            lines.extend(["<!-- pending-reading:start -->", "## 待核验解读", "",
-                          "以下描述仍需原文级人工审核，不进入事实问答。", ""])
-            template = {"method": ("方法定义", "基本原理", "所属论文与应用场景"),
-                        "dataset": ("数据集简介", "任务", "统计信息", "使用该数据集的论文"),
-                        "topic": ("概念简介", "研究方向分类", "相关论文")}[spec["type"]]
-            for heading in template:
-                lines.extend(["## " + heading, ""])
-                for source, description, role in contributors:
-                    values = source.paper.methods if spec["type"] == "method" else source.paper.datasets
-                    entity = next((item for item in values if self.entities.resolve(spec["type"], item.name)["canonical_id"] == spec["id"]), None) if spec["type"] != "topic" else None
-                    text = (getattr(entity, "principle", "") if heading == "基本原理" else
-                            getattr(entity, "statistics", "") if heading == "统计信息" else
-                            role if heading in {"任务", "所属论文与应用场景"} else
-                            source.paper.research_problem if heading == "研究方向分类" else description)
-                    lines.append("- [[" + source.paper.title + "]]：" + (literal(text) if text else "仅作来源索引；尚无已核验统一说明。"))
+            if not claims:
+                lines.extend(["暂无可作为受支持论断发布的原文陈述；上述阅读内容尚待核验。", ""])
+            if paper.extraction_mode != "basic":
+                lines.extend(["<!-- pending-reading:start -->", "## 关联知识", "",
+                              "以下为抽取的知识导航，不代表其用途或实验结论已经通过审核。", ""])
+                for kind, heading, values in (
+                    ("method", "方法", paper.methods),
+                    ("dataset", "数据集", paper.datasets),
+                    ("topic", "相关研究主题", paper.topics),
+                ):
+                    names = linked_entities(kind, values)
+                    lines.extend(["## " + heading, "",
+                                  *(["- [[" + name + "]]" for name in names] or ["- 暂无相关知识页。"]), ""])
+                lines.extend(["<!-- pending-reading:end -->", ""])
+        else:
+            # Only one compact, source-attributed overview lives on the shared
+            # entity page. Paper-specific experiments/findings stay on Paper.
+            name = literal(self._display_title(spec))
+            lines = ["# " + name, "",
+                     "<!-- pending-reading:start -->", "## 知识概览", "",
+                     f"聚合 {len(source_ids)} 篇已上传论文的相关记录。以下概览为待核验解读，详细结论请进入来源论文。", ""]
+            kind = spec["type"]
+            if kind == "method":
+                lines.extend(["## 方法定义", "",
+                              literal(first_entity_field(kind, "description") or "尚无可核对的简明定义。"), "",
+                              "## 基本原理", "",
+                              literal(first_entity_field(kind, "principle") or "尚无明确原理说明。"), "",
+                              "## 所属论文与应用场景", ""])
+                for source, _description, role in contributors:
+                    lines.append("- [[" + source.paper.title + "]]" +
+                                 ("：" + literal(role) if str(role or "").strip() else ""))
                 lines.append("")
-            if spec["type"] == "topic":
-                summary = load_topic_synthesis(self.config.root, spec["title"], [(source.source_id, source.paper) for source, _, _ in contributors])
+            elif kind == "dataset":
+                lines.extend(["## 数据集简介", "",
+                              literal(first_entity_field(kind, "description") or "尚无明确简介。"), "",
+                              "## 任务", "",
+                              literal(first_entity_field(kind, "role") or "尚无明确任务说明。"), "",
+                              "## 统计信息", "",
+                              literal(first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), "",
+                              "## 使用该数据集的论文", ""])
+                for source, _description, role in contributors:
+                    lines.append("- [[" + source.paper.title + "]]" +
+                                 ("：" + literal(role) if str(role or "").strip() else ""))
+                lines.append("")
+            else:
+                lines.extend(["## 研究方向分类", "",
+                              "按该主题下的论文涉及的方法导航；这不是自动认定的完整研究分类。", ""])
+                method_names = []
+                for source, _, _ in contributors:
+                    method_names.extend(linked_entities("method", source.paper.methods))
+                lines.extend(["- [[" + name + "]]" for name in dict.fromkeys(method_names)] or
+                             ["- 尚无可关联的方法页。"])
+                lines.extend(["", "## 相关论文", ""])
+                lines.extend(["- [[" + source.paper.title + "]]" for source, _, _ in contributors])
+                lines.append("")
+                summary = load_topic_synthesis(
+                    self.config.root, spec["title"],
+                    [(source.source_id, source.paper) for source, _, _ in contributors]
+                )
                 if summary:
-                    lines.extend(["## 深度跨论文综合（待人工复核）", "", "模型综合未升级为 supported 事实。", ""])
+                    titles = {source.source_id: source.paper.title for source, _, _ in contributors}
+                    lines.extend(["## 深度跨论文综合（待人工复核）", "",
+                                  "模型综合尚未经过逐句原文支持核验，不作为已支持事实。", ""])
                     if int(summary.get("batch_count") or 1) > 1:
-                        lines.extend([f"本次按上下文预算分为 {int(summary['batch_count'])} 批；仅保证批内比较，不宣称完成所有来源之间的两两比较。", ""])
-                    for key in ("claims", "open_questions"):
-                        for point in summary.get(key, []):
-                            lines.append("- " + literal(point.get("text", "")) + " · 来源：" + ", ".join(str(value) for value in point.get("source_ids", [])))
-                    lines.append("")
-            lines.extend(["<!-- pending-reading:end -->", ""])
+                        lines.extend(["该主题分批处理，仅保证各批内部比较，不能视为完整全局综述。", ""])
+                    for key, heading in (("claims", "综合观点"), ("open_questions", "开放问题")):
+                        points = summary.get(key) or []
+                        if points:
+                            lines.extend(["### " + heading, ""])
+                            for point in points:
+                                cited = "、".join("[[" + titles[source_id] + "]]" for source_id in point.get("source_ids", []) if source_id in titles)
+                                lines.append("- " + literal(point.get("text", "")) +
+                                             (" · 来源：" + cited if cited else ""))
+                            lines.append("")
+            lines.extend(["<!-- pending-reading:end -->", "## 已核验事实", ""])
+            if claims:
+                for index, (source, claim) in enumerate(claims, 1):
+                    lines.extend(["- [[" + source.paper.title + "]]：" +
+                                  literal(claim["statement"]) + f" [{index}]", ""])
+            else:
+                lines.extend(["尚无可以发布为受支持事实的关联论断。", ""])
+        # The complete quote and parser-bound offsets are in the evidence
+        # objects/API. Do not repeat long source quotes in Markdown a second
+        # time, or store duplicate extracted experiment narratives on entities.
         lines.extend(["## 来源证据", ""])
         for index, ((source, claim), span) in enumerate(zip(claims, evidence), 1):
             lines.extend([f"### [{index}] {literal(source.paper.title)}", "",
-                          f"Claim：`{claim['claim_id']}` · 来源：`{source.raw_path}` · 第 {span['page_number']} 页 · `{span['locator']}` · 已核验原文片段", "",
-                          *[("> " + literal(line)).rstrip() for line in span["evidence_text"].splitlines()], ""])
-        generated = "---\n" + yaml.safe_dump(front, allow_unicode=True, sort_keys=False).rstrip() + "\n---\n\n" + "\n".join(lines).rstrip()
+                          "Claim：" + literal(claim["claim_id"]) +
+                          " · 来源：" + literal(source.raw_path) +
+                          f" · 第 {span['page_number']} 页 · " + literal(span["locator"]) +
+                          " · 已定位原文（点击页面引用查看完整片段）", ""])
+        generated = "---\n" + yaml.safe_dump(
+            front, allow_unicode=True, sort_keys=False
+        ).rstrip() + "\n---\n\n" + "\n".join(lines).rstrip()
         return generated, evidence
 
     def _append_redirect_notes(self, spec: Dict[str, Any], content: str) -> str:
@@ -631,6 +732,8 @@ class CompilationService:
         # Identity/alias policy affects the projection even when raw extraction
         # caches are unchanged. A rebuild must not silently reuse an old split.
         input_digest = _digest({"compiler": COMPILER, "sources": stable_sources,
+                                "wiki_granularity": self.config.wiki_granularity,
+                                "routing_policy": "source-owned-v1",
                                 "entities": self.entities.records(),
                                 "entity_policy": self.entities.policy_fingerprint})
         content_digest = _digest([{key: page[key] for key in ("id", "path", "generated_sha256")} for page in pages])
@@ -642,7 +745,9 @@ class CompilationService:
                 # Historical/tampered manifest entries outside the Wiki root
                 # never become an exclusion of arbitrary workspace files.
                 continue
-        manifest = {"schema_version": SCHEMA_VERSION, "compiler": COMPILER, "input_digest": input_digest,
+        manifest = {"schema_version": SCHEMA_VERSION, "compiler": COMPILER,
+                    "wiki_granularity": self.config.wiki_granularity,
+                    "input_digest": input_digest,
                     "content_digest": content_digest, "sources": stable_sources, "pages": pages,
                     "entities": self.entities.records(), "excluded_paths": sorted(excluded_paths),
                     "excluded_wiki_paths": excluded_wiki_paths}
