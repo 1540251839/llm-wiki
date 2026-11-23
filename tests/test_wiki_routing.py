@@ -84,7 +84,7 @@ def test_compiler_reuses_papers_aggregates_entities_and_preserves_notes(tmp_path
     assert text.count("A method") == 1  # shared definition not repeated per paper
     assert text.count("[[Study Alpha]]") == 1 and text.count("[[Study Beta]]") == 1
     assert "Scores vary across setups." not in text  # Paper-specific findings
-    assert first_run["wiki_granularity"] if "wiki_granularity" in first_run else True
+    assert first_run["wiki_granularity"] == "standard"
 
     paper_path = config.root / papers[0]["path"]
     paper_path.write_text(paper_path.read_text().replace(
@@ -116,3 +116,37 @@ def test_wiki_granularity_validated_separately_from_ingestion(tmp_path):
         pass
     else:
         raise AssertionError("Invalid granularity must not be silently accepted")
+
+
+def test_claim_only_entity_still_links_from_paper(tmp_path):
+    config = load_config(tmp_path)
+    initialize(config)
+    statement = "Named Selector provides reliable query evidence."
+    raw_text = "Claim-only Study\n\n" + statement
+    digest = hashlib.sha256(raw_text.encode()).hexdigest()
+    raw = tmp_path / "raw" / "papers" / (digest + ".txt")
+    raw.write_text(raw_text)
+    paper = StructuredPaper(
+        title="Claim-only Study", source_hash=digest, source_path=str(raw),
+        claims=[{"statement": statement, "claim_type": "method_usage",
+                 "entities": [{"type": "method", "name": "Named Selector"}],
+                 "evidence": {"quote": statement}}],
+    )
+    cached = tmp_path / "data" / "extractions" / (digest + ".json")
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_text(json.dumps(paper.to_dict()))
+    db = Database(config.db_path)
+    try:
+        db.register_source(digest, str(raw), str(raw), "text/plain", raw.stat().st_size)
+        db.upsert_paper(digest, paper.title, [], None, str(raw), str(raw), "EXTRACTED")
+    finally:
+        db.close()
+    compiler = CompilationService(config)
+    assert compiler.run()["status"] == "succeeded"
+    manifest = compiler.manifest()
+    assert any(x["title"] == "Named Selector" and x["type"] == "method" for x in manifest["pages"])
+    paper_page = next(x for x in manifest["pages"] if x["type"] == "paper")
+    markdown = (tmp_path / paper_page["path"]).read_text()
+    assert "[[Named Selector]]" in markdown
+    assert statement in factual_text(markdown)
+    assert paper_page["evidence"][0]["evidence_text"] == statement
