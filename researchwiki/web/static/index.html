@@ -128,7 +128,7 @@
             <article class="panel list-pane">
               <div class="section-head"><div><p class="eyebrow">COMPILED WIKI</p><h3>知识页面</h3></div><span id="wiki-count" class="truth-label">—</span></div>
               <button class="secondary entity-review-entry" data-jump="entities" type="button">实体去重审核 ↗</button>
-              <label class="search-field"><span>⌕</span><input id="wiki-search" type="search" placeholder="搜索 Wiki 标题" /></label>
+              <label class="search-field"><span aria-hidden="true">⌕</span><input id="wiki-search" type="search" aria-label="搜索 Wiki 标题" placeholder="搜索 Wiki 标题" /></label>
               <div class="wiki-type-tabs" role="group" aria-label="选择 Wiki 页面类型">
                 <button type="button" class="wiki-type-tab active" data-wiki-type="" aria-pressed="true">全部</button>
                 <button type="button" class="wiki-type-tab" data-wiki-type="paper" aria-pressed="false">论文<br><small>Paper</small></button>
@@ -141,7 +141,7 @@
               <div id="wiki-list" class="wiki-list"></div>
             </article>
             <article class="panel detail-pane" id="wiki-detail">
-              <div class="empty-state"><strong>选择页面类型，阅读可信知识</strong><p>可在 Paper、Topic、Method、Dataset 之间切换，查看专属内容与可追溯来源。</p></div>
+              <div class="empty-state" role="status">正在读取知识页…</div>
             </article>
           </div>
         </section>
@@ -393,6 +393,6 @@
   <script src="/assets/experiments.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/app.js?v=20261125-research-map" defer></script>
+  <script src="/assets/app.js?v=20261125-wiki-reading" defer></script>
   </body>
 </html>
