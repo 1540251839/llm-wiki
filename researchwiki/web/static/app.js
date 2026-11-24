@@ -807,7 +807,9 @@ async function openWikiPage(button) {
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
         ${synthesisControl}
+        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
+      <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
@@ -830,6 +832,48 @@ async function openWikiPage(button) {
       showView("ask"); $("#ask-input").focus();
     });
     $("#wiki-to-graph", root)?.addEventListener("click", () => showView("graph", "page:" + page.id));
+    $("#wiki-knowledge-preview", root)?.addEventListener("click", async (event) => {
+      const control = event.currentTarget, panel = $("#wiki-knowledge-review", root);
+      control.disabled = true;
+      try {
+        const path = "/api/wiki/pages/" + encodeURIComponent(page.id) + "/knowledge";
+        const plan = await api(path + "/preview");
+        const labels = {ADD:"新增",EXTEND:"补充或调整",MERGE:"合并来源",CONFLICT:"待辨析差异",UNCHANGED:"已确认"};
+        const entries = plan.operations.filter(entry => entry.operation !== "UNCHANGED");
+        const names = new Map(plan.operations.map(entry => [entry.point.knowledge_id, entry.point.statement]));
+        const rows = entries.map(({operation,point,related_ids}) => {
+          const evidence = point.evidence_refs.map(ref => {
+            const url = "/api/documents/" + encodeURIComponent(ref.source_id) + "/file?inline=true#page=" + Number(ref.page_number);
+            const span = new URLSearchParams({page: ref.page_number, start: ref.char_start, end: ref.char_end,
+              parser_id: ref.parser_id, parser_version: ref.parser_version});
+            const fragment = "/api/documents/" + encodeURIComponent(ref.source_id) + "/evidence?" + span.toString();
+            return '<li><a href="' + url + '" target="_blank" rel="noopener">' + escapeHTML(ref.source_title) + " · 第 " +
+              Number(ref.page_number) + ' 页</a> · <a href="'+escapeHTML(fragment)+'" target="_blank" rel="noopener">核对片段</a><br>' +
+              escapeHTML(ref.quote) + "</li>";
+          }).join("");
+          const related = related_ids.map(id => names.get(id)).filter(Boolean).map(t => '<p>' + escapeHTML(t) + '</p>').join("");
+          const conditions = Object.entries(point.conditions || {}).map(([k,v]) => escapeHTML(k+" · "+v.join("、"))).join(" / ");
+          return '<details class="wiki-supplement"><summary>' + escapeHTML(labels[operation]+" · "+point.category) + '</summary><p>' +
+            escapeHTML(point.statement) + '</p>' + (conditions ? '<p>'+conditions+'</p>' : "") + related + '<ul>'+evidence+'</ul></details>';
+        }).join("");
+        const changes = [["added","新增来源"],["removed","移除来源"]].filter(([key]) => plan.source_changes[key].length)
+          .map(([key,label]) => '<p>'+label+' · '+plan.source_changes[key].map(id=>escapeHTML(plan.source_titles[id]||id)).join("、")+'</p>').join("");
+        panel.hidden = false;
+        panel.innerHTML = '<h3>知识更新预览</h3><p>' + entries.length + ' 项新增或变化，' + plan.withdrawn_ids.length +
+          ' 项失去依据。新增 ' + plan.source_changes.added.length + ' 篇来源，移除 ' + plan.source_changes.removed.length +
+          ' 篇来源。</p>' + changes + rows + (plan.changed ? '<button class="primary" type="button">确认本次更新</button>' : '<p>此页已经是最新版本。</p>');
+        $("button", panel)?.addEventListener("click", async (event) => {
+          const apply = event.currentTarget; apply.disabled = true;
+          try {
+            await api(path + "/confirm", {method:"POST", headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({preview_token:plan.preview_token,confirm:true})});
+            toast("知识点、来源和索引已更新");
+            if (panel.isConnected) await openWikiPage(button);
+          } catch (err) { toast(err.message); apply.disabled = false; }
+        });
+      } catch (err) { toast(err.message); }
+      finally { control.disabled = false; }
+    });
     $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
       const control = event.currentTarget;
       control.disabled = true;

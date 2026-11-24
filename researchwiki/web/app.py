@@ -842,6 +842,39 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    def knowledge_entity_for_page(page_id: int) -> str:
+        db = Database(config.db_path)
+        try:
+            page = db.get_wiki_page(page_id)
+        finally:
+            db.close()
+        if not page or page["type"] not in {"method", "dataset", "topic"}:
+            raise HTTPException(status_code=404, detail="未找到可综合的方法、数据集或主题页。")
+        return str(parse_frontmatter(page["content"]).get("id") or "")
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/preview")
+    def preview_knowledge(page_id: int) -> Dict[str, Any]:
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return CompilationService(config).knowledge_preview(entity_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/wiki/pages/{page_id}/knowledge/confirm")
+    def confirm_knowledge(page_id: int, payload: EntityCommitRequest) -> Dict[str, Any]:
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="请核对预览后确认知识更新。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="请在当前导入、编译和审核任务完成后重试。")
+        try:
+            entity_id = knowledge_entity_for_page(page_id)
+            report = CompilationService(config).run(fusion=(entity_id, payload.preview_token))
+            if report["status"] != "succeeded":
+                raise HTTPException(status_code=409, detail=report.get("error") or "知识更新失败。")
+            return {"ok": True, "entity_id": entity_id, "index": rebuild(config)}
+        finally:
+            _INGEST_LOCK.release()
+
     @app.post("/api/wiki/topics/{page_id}/synthesize")
     def synthesize_wiki_topic(page_id: int) -> Dict[str, Any]:
         """Optional LLM-only synthesis; never runs during the normal compiler."""

@@ -1,0 +1,256 @@
+"""Reviewed, extractive knowledge points for shared Wiki pages.
+
+The compiler supplies only claims reverified against their own immutable source.
+A review approves an assembly of those claims; it cannot make a new claim true.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def digest(value):
+    wire = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(wire.encode("utf-8")).hexdigest()
+
+
+def record_path(root, entity_id):
+    return Path(root) / "data" / "knowledge_points" / (digest(entity_id) + ".json")
+
+
+def read_record(root, entity_id):
+    try:
+        value = json.loads(record_path(root, entity_id).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"entity_id": entity_id, "revision": 0, "points": [], "sources": [], "history": []}
+    if (not isinstance(value, dict) or value.get("entity_id") != entity_id or value.get("version") != 1
+            or type(value.get("revision")) is not int
+            or not all(isinstance(value.get(field), list) for field in ("points", "sources", "history"))):
+        raise ValueError("知识综合缓存身份或版本无效。")
+    return value
+
+
+def _normal(text):
+    # PDF ligatures and discretionary hyphens are typographic differences.
+    # Preserve case, numeric signs, superscripts, units, and version prefixes.
+    text = text.translate(str.maketrans({"ﬁ": "fi", "ﬂ": "fl", "\u00ad": ""}))
+    return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def _category(kind, claim_type, text):
+    if claim_type in {"limitation", "limitations"}:
+        return "适用条件与局限"
+    if kind == "method":
+        if re.search(r"=|∑|∝|\\frac", text):
+            return "公式与原理"
+        if re.search(r"\bvariant\b|变体", text, re.I):
+            return "方法变体"
+        return "理论与机制" if claim_type in {"method", "methodology", "definition"} else "应用与实验"
+    if kind == "dataset":
+        if re.search(r"\bsplit\b|\bfold\b|划分|交叉验证", text, re.I):
+            return "划分与评价协议"
+        if re.search(r"\bversion\b|版本", text, re.I):
+            return "数据版本"
+        return "指标与使用情况"
+    return {"research_problem": "研究问题", "method": "方法分类", "methodology": "方法分类",
+            "contribution": "研究进展"}.get(claim_type, "研究发现")
+
+
+def _conditions(claim):
+    attrs = claim.get("attributes") or {}
+    if not isinstance(attrs, dict):
+        return {}
+    quote = _normal(claim["evidence"]["quote"]).casefold()
+    conditions = {}
+    for key in ("task", "dataset", "dataset_version", "split", "method", "method_variant",
+                "backbone", "metric", "unit", "protocol", "evaluation_protocol", "seed"):
+        raw = attrs.get(key)
+        values = raw if isinstance(raw, list) else [raw]
+        values = sorted({_normal(v) for v in values if isinstance(v, str) and v.strip()
+                         and _normal(v).casefold() in quote})
+        if values:
+            conditions[key] = values
+    return conditions
+
+
+def _current_points(spec):
+    points = {}
+    for source, claim in spec["claims"]:
+        statement = _normal(claim["statement"])
+        conditions = _conditions(claim)
+        category = _category(spec["type"], claim["claim_type"], statement)
+        # "Our model" and underspecified numerical results belong to their own
+        # experiment, even if two authors use exactly the same wording.
+        local = bool(re.search(r"\b(our|we|this (?:paper|experiment|study))\b|本文|我们", statement, re.I))
+        empirical = claim["claim_type"] in {"result", "experiment_result", "metric", "metrics", "finding", "findings"}
+        local |= bool(re.search(r"\d", statement) and (empirical or not {"dataset", "metric", "split"} <= conditions.keys()))
+        key = digest([spec["id"], category, statement, conditions, source.source_id if local else None])
+        point_id = "kp:" + key[:28]
+        point = points.setdefault(point_id, {
+            "knowledge_id": point_id, "entity_id": spec["id"], "category": category,
+            "statement": statement, "conditions": conditions, "source_ids": [],
+            "claim_ids": [], "evidence_refs": [], "review_status": "pending_review",
+        })
+        span = claim["evidence"]
+        ref = {k: span[k] for k in ("source_id", "page_number", "char_start", "char_end",
+                                     "parser_id", "parser_version", "quote")}
+        ref.update(claim_id=claim["claim_id"], source_title=source.paper.title)
+        point["evidence_refs"].append(ref)
+    for point in points.values():
+        _set_refs(point, point["evidence_refs"])
+    return points
+
+
+def _set_refs(point, refs):
+    point["evidence_refs"] = sorted(refs, key=lambda ref: (ref["source_id"], ref["claim_id"]))
+    point["source_ids"] = sorted({r["source_id"] for r in refs})
+    point["claim_ids"] = sorted({r["claim_id"] for r in refs})
+
+
+def _ref_key(ref):
+    return digest({key: val for key, val in ref.items() if key != "source_title"})
+
+
+def current_approved(record, current):
+    """Use the live statements, conditions and spans, never cached prose as proof."""
+    result = {}
+    for old in record["points"]:
+        point = current.get(old["knowledge_id"])
+        if not point:
+            continue
+        reviewed = {_ref_key(ref) for ref in old["evidence_refs"]}
+        refs = [r for r in point["evidence_refs"] if _ref_key(r) in reviewed]
+        if refs:
+            visible = {**point, "review_status": "confirmed"}
+            _set_refs(visible, refs)
+            result[point["knowledge_id"]] = visible
+    return result
+
+
+_NUM = re.compile(r"(?<![\w.])[+-]?\d+(?:\.\d+)?(?![\w.])")
+_NEGATION = re.compile(r"\s+not\b|无法|不能|不再", re.I)
+
+
+def _family(point):
+    sentence = point["statement"]
+    # Template matches catch disagreement only when the rest of the sentence
+    # (including dataset, metric, modality and unit) has stayed the same.
+    return (point["category"], digest(point["conditions"]), _NEGATION.sub("", _NUM.sub("〈数值〉", sentence)))
+
+
+def _stem(point, text):
+    return point["category"], digest(point["conditions"]), text.rstrip(".。")
+
+
+def preview(spec, record):
+    current = _current_points(spec)
+    old = {p["knowledge_id"]: p for p in record["points"]}
+    by_family = defaultdict(list)
+    by_stem = defaultdict(list)
+    for point in current.values():
+        by_family[_family(point)].append(point)
+        by_stem[_stem(point, point["statement"])].append(point["knowledge_id"])
+    operations = []
+    for pid, point in sorted(current.items()):
+        before = old.get(pid)
+        refs = {_ref_key(ref) for ref in point["evidence_refs"]}
+        old_refs = {_ref_key(ref) for ref in (before or {}).get("evidence_refs", [])}
+        related = []
+        if before and refs == old_refs:
+            op = "UNCHANGED"
+            point["review_status"] = "confirmed"
+        elif before:
+            op = "MERGE" if old_refs < refs else "EXTEND"
+        else:
+            peers = by_family[_family(point)]
+            related = [p["knowledge_id"] for p in peers if p["statement"] != point["statement"]
+                       and set(p["source_ids"]) != set(point["source_ids"])]
+            if related:
+                op = "CONFLICT"
+            else:
+                prefixes = [point["statement"][:m.start()] for m in
+                            re.finditer(r", |; |，|；| because | when | under ", point["statement"])]
+                related = [key for prefix in prefixes for key in by_stem.get(_stem(point, prefix), [])]
+                op = "EXTEND" if related else ("MERGE" if len(point["source_ids"]) > 1 else "ADD")
+        operations.append({"operation": op, "point": point, "related_ids": sorted(related)})
+    removed = sorted(old.keys() - current.keys())
+    sources = sorted({source.source_id for source, _, _ in spec["contributors"]})
+    delta = {"added": sorted(set(sources) - set(record["sources"])),
+             "removed": sorted(set(record["sources"]) - set(sources))}
+    token = digest([spec["id"], digest(record), operations, removed, sources])
+    titles = {**record.get("source_titles", {}), **{s.source_id: s.paper.title for s, _, _ in spec["contributors"]}}
+    return {"entity_id": spec["id"], "title": spec["title"], "preview_token": token, "source_ids": sources,
+            "source_titles": titles,
+            "operations": operations, "withdrawn_ids": removed, "source_changes": delta,
+            "changed": bool(removed or any(delta.values()) or any(o["operation"] != "UNCHANGED" for o in operations)),
+            "history": record["history"]}
+
+
+def confirm(plan, record, token, timestamp):
+    if plan["preview_token"] != token:
+        if record.get("last_token") == token and not plan["changed"]:
+            return record
+        raise ValueError("预览已过期，请按当前来源重新预览。")
+    if not plan["changed"]:
+        return record
+    revision = record["revision"] + 1
+    points = [{**entry["point"], "review_status": "confirmed"} for entry in plan["operations"]]
+    counts = dict(Counter(entry["operation"] for entry in plan["operations"]))
+    event = {"revision": revision, "time": timestamp, "operations": counts, "sources": plan["source_changes"],
+             "changed_ids": [e["point"]["knowledge_id"] for e in plan["operations"] if e["operation"] != "UNCHANGED"],
+             "source_titles": {sid: plan["source_titles"].get(sid, sid) for ids in plan["source_changes"].values() for sid in ids},
+             "withdrawn_ids": plan["withdrawn_ids"]}
+    return {"version": 1, "entity_id": plan["entity_id"], "points": points, "sources": plan["source_ids"],
+            "source_titles": {sid: plan["source_titles"][sid] for sid in plan["source_ids"]},
+            "revision": revision, "last_token": token, "history": [*record["history"], event]}
+
+
+def render(spec, record, literal):
+    if not record["revision"]:
+        return [], set()
+    current = _current_points(spec)
+    approved = current_approved(record, current)
+    numbering = {claim["claim_id"]: i for i, (_, claim) in enumerate(spec["claims"], 1)}
+    lines = ["## 经确认的跨论文知识", ""]
+    covered = set()
+    families = defaultdict(list)
+    grouped = defaultdict(list)
+    for point in approved.values():
+        grouped[point["category"]].append(point)
+        families[_family(point)].append(point)
+    for category, points in sorted(grouped.items()):
+        lines.extend(["### " + category, ""])
+        for point in sorted(points, key=lambda p: p["knowledge_id"]):
+            refs = " ".join(f"[{numbering[c]}]" for c in point["claim_ids"])
+            settings = [k + "=" + "、".join(v) for k, v in point["conditions"].items()]
+            conditions = "（" + literal(" / ".join(settings)) + "）" if settings else ""
+            lines.extend(["- " + literal(point["statement"]) + conditions + " " + refs, ""])
+            covered.update(point["claim_ids"])
+    if not approved:
+        lines.extend(["当前没有可以回查原文的已确认知识点。", ""])
+    labels = {"ADD": "新增", "EXTEND": "补充", "MERGE": "合并来源", "CONFLICT": "待辨析差异"}
+    lines.extend(["<!-- pending-reading:start -->", ""])
+    differences = [peers for peers in families.values() if len({p["statement"] for p in peers}) > 1
+                   and len({sid for p in peers for sid in p["source_ids"]}) > 1]
+    if differences:
+        lines.extend(["## 待辨析的跨论文差异", ""])
+        for peers in differences:
+            indices = sorted({numbering[c] for p in peers for c in p["claim_ids"]})
+            lines.extend(["- 论文陈述在数值或否定表述上有差异，请核对各自实验条件。 " +
+                          " ".join(f"[{i}]" for i in indices), ""])
+    lines.extend(["## 知识变更记录", ""])
+    for event in reversed(record["history"]):
+        changes = [label + " " + str(event["operations"][op]) for op, label in labels.items() if event["operations"].get(op)]
+        if event["withdrawn_ids"]:
+            changes.append("撤回 " + str(len(event["withdrawn_ids"])))
+        for key, label in (("added", "新增来源"), ("removed", "移除来源")):
+            if event["sources"][key]:
+                titles = [literal(event.get("source_titles", {}).get(sid, sid)) for sid in event["sources"][key]]
+                changes.append(label + " " + "、".join(titles))
+        lines.append(f"- 第 {event['revision']} 版 · {event['time']} · " + "，".join(changes))
+    lines.extend(["", "<!-- pending-reading:end -->", ""])
+    return lines, covered
