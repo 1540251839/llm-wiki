@@ -22,6 +22,7 @@ from ..compilation import CompilationService, compilation_status
 from ..config import Config, load_config
 from ..graph import extract_graph
 from ..graph.research import project_research_graph
+from ..graph.lineage import community_cache
 from ..graph.navigation import GraphScopeError, UnknownGraphObject
 from ..index.database import Database, IngestJobConflict
 from ..index.source_text import chunk_settings
@@ -1057,16 +1058,18 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         year_max: Optional[int] = Query(default=None, ge=1000, le=9999),
         compare: bool = False,
         include_derived: bool = False,
+        timeline_offset: Optional[int] = Query(default=None, ge=0),
     ) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
             center = entity_governance.redirect_graph_center(center, db)
             paper_ids = tuple(p.strip() for p in papers.split(",") if p.strip())
-            return project_research_graph(db, config.root, center=center or None,
-                                          depth=depth, limit=limit, wiki_root=config.wiki_root,
-                                          community=community, topic=topic, paper_ids=paper_ids,
-                                          year_min=year_min, year_max=year_max, compare=compare,
-                                          include_derived=include_derived)
+            with community_cache(config.root, db.library_id) as history:
+                return project_research_graph(
+                    db, config.root, center=center or None, depth=depth, limit=limit, wiki_root=config.wiki_root,
+                    community=community, topic=topic, paper_ids=paper_ids, year_min=year_min, year_max=year_max,
+                    compare=compare, include_derived=include_derived, timeline_offset=timeline_offset,
+                    community_match_threshold=config.community_match_threshold, lineage_conn=history)
         except UnknownGraphObject as exc:
             raise HTTPException(404, str(exc)) from exc
         except GraphScopeError as exc:

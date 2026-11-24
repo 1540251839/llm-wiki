@@ -7,6 +7,7 @@ llm:
 
 wiki:
   root: ./wiki
+  community_match_threshold: 0.6
   extraction_granularity: standard  # focused | standard | exhaustive; independent of ingestion quality
 
 database:
