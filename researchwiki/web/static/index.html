@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261124-community-view" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261125-research" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261124-community-view" />
   </head>
   <body>
@@ -148,14 +148,19 @@
 
         <section class="view" id="view-ask">
           <div class="ask-layout">
-            <aside class="panel ask-history"><div class="section-head"><div><p class="eyebrow">RESEARCH THREADS</p><h3>最近提问</h3></div><button class="text-button" id="new-question">＋</button></div><div id="ask-history-list"></div><p class="aside-note">历史仅保存在此浏览器，不参与模型上下文。</p></aside>
+            <aside class="panel ask-history"><div class="section-head"><div><p class="eyebrow">RESEARCH THREADS</p><h3>对话记录</h3></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p></aside>
             <article class="panel ask-console">
               <div class="section-head"><div><p class="eyebrow">EVIDENCE FIRST</p><h3>让回答回到论文证据</h3></div><span class="truth-label">仅检索当前知识库</span></div>
               <div id="ask-question" class="question-bubble hidden"></div>
               <div id="ask-phases" class="ask-phases" aria-live="polite"></div>
               <div id="ask-result" class="answer empty-state"><strong>从一个研究问题开始</strong><p>比较方法、寻找数据集，或检查一条研究结论。<br>引用编号会带你定位到右侧原文证据。</p><button class="suggested-question" data-question="这些论文使用了哪些数据集？">这些论文使用了哪些数据集？ ↗</button><button class="suggested-question" data-question="这些研究有哪些局限性？">这些研究有哪些局限性？ ↗</button></div>
               <form id="ask-form">
+                <details class="ask-scope"><summary>论文范围 · <strong id="ask-source-caption">全库论文</strong></summary>
+                  <div class="toolbar"><input type="search" id="ask-source-filter" placeholder="筛选论文题名" aria-label="筛选问答论文"><button type="button" class="text-button" id="ask-source-clear">选用全库</button></div>
+                  <div id="ask-source-list"></div>
+                </details>
                 <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option></select></label>
+                <label class="ask-verifier"><input type="checkbox" id="ask-semantic"> 使用模型复核语义支持（额外请求）</label>
                 <textarea id="ask-input" rows="3" minlength="2" maxlength="4000" placeholder="提问，例如：这些论文如何处理标签噪声？" required></textarea>
                 <div class="ask-actions"><span id="ask-mode">没有证据时将明确拒答</span><div class="top-actions"><button class="secondary hidden" id="ask-stop" type="button">停止</button><button class="primary" id="ask-submit" type="submit">检索并回答 ↗</button></div></div>
               </form>
@@ -382,6 +387,6 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/app.js?v=20261124-community-view" defer></script>
+  <script src="/assets/app.js?v=20261125-research" defer></script>
   </body>
 </html>

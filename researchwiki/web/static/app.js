@@ -10,6 +10,7 @@ const state = {
   documentRequest: 0,
   askController: null,
   askHistory: [],
+  askSources: new Set(), askPapers: [], askScopeLoad: 0, askConversation: "", askAnchor: "",
   libraryId: null,
   currentAnswer: null,
   compilationBusy: false,
@@ -104,7 +105,7 @@ function showView(name, graphCenter = "__all__") {
   if (name === "graph") loadGraph(graphCenter);
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
-  if (name === "ask") renderAskHistory();
+  if (name === "ask") { renderAskHistory(); loadAskPapers(); }
   if (name === "entities") loadEntityGovernance();
 }
 
@@ -804,6 +805,7 @@ async function openWikiPage(button) {
         ${nativeTitle}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
+        ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
         ${synthesisControl}
       </header>
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
@@ -821,6 +823,12 @@ async function openWikiPage(button) {
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
     bindWikiLinks(root);
+    $("#wiki-to-ask", root)?.addEventListener("click", () => {
+      if (state.askController) return toast("请先等待当前问答完成");
+      state.askSources = new Set(page.sources.map(s => s.source_id).filter(Boolean));
+      state.askConversation = ""; state.askAnchor = "";
+      showView("ask"); $("#ask-input").focus();
+    });
     $("#wiki-to-graph", root)?.addEventListener("click", () => showView("graph", "page:" + page.id));
     $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
       const control = event.currentTarget;
@@ -1024,6 +1032,7 @@ function renderAnswer(value, result, mode) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p></details>`);
   }
+  result.insertAdjacentHTML("beforeend", verificationMarkup(value));
   renderEvidence(value.sources || []);
   bindCitations(result);
   bindWikiLinks(result);
@@ -1051,13 +1060,96 @@ function bindCitations(root) {
   }));
 }
 
+function drawPaperScope() {
+  const box = $("#ask-source-list"), filter = $("#ask-source-filter").value.trim().toLowerCase();
+  $("#ask-source-caption").textContent = state.askSources.size ? "已选 " + state.askSources.size + " 篇论文" : "全库论文";
+  const docs = state.askPapers.filter(p => !filter || p.title.toLowerCase().includes(filter));
+  box.innerHTML = docs.map(p => '<label><input type="checkbox" value="' + escapeHTML(p.id) + '"' +
+    (state.askSources.has(p.id) ? ' checked' : '') + '> <span>' + escapeHTML(p.title) + '</span></label>').join("") ||
+    '<p class="muted">没有匹配的论文。</p>';
+}
+
+async function loadAskPapers() {
+  const load = ++state.askScopeLoad;
+  try {
+    const papers = [];
+    for (let page = 1; ; page++) {
+      const data = await api("/api/documents?status=INDEXED&page_size=100&page=" + page);
+      if (load !== state.askScopeLoad) return;
+      papers.push(...data.items);
+      if (!data.items.length || papers.length >= data.total) break;
+    }
+    state.askPapers = papers;
+    drawPaperScope();
+  } catch (error) {
+    if (load === state.askScopeLoad) $("#ask-source-list").textContent = "无法读取论文列表：" + error.message;
+  }
+}
+
+function askScopeControls() {
+  $("#ask-source-filter").addEventListener("input", drawPaperScope);
+  $("#ask-source-clear").addEventListener("click", () => { state.askSources.clear(); drawPaperScope(); });
+  $("#ask-source-list").addEventListener("change", event => {
+    const input = event.target.closest('input[type="checkbox"]');
+    if (!input) return;
+    if (input.checked) {
+      if (state.askSources.size >= 20) { input.checked = false; toast("每轮最多选择 20 篇论文"); return; }
+      state.askSources.add(input.value);
+    } else state.askSources.delete(input.value);
+    drawPaperScope();
+  });
+}
+
+function askPayload(question) {
+  if (!state.askConversation) state.askConversation = crypto.randomUUID();
+  const turns = state.askHistory.filter(item => item.conversation_id === state.askConversation &&
+    (!state.askAnchor || item.created_at <= state.askAnchor)).slice(0, 6).reverse();
+  const stored = turns.map(item => ({question: item.question}));
+  const prior = state.askHistory.find(item => item.conversation_id === state.askConversation && (!state.askAnchor || item.created_at <= state.askAnchor));
+  const history = prior?.turn_history ? [...prior.turn_history, {question: prior.question}].slice(-6) : stored;
+  if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
+    state.askConversation = crypto.randomUUID();
+  return {question, evidence_scope: $("#ask-evidence-scope").value,
+    source_ids: state.askSources.size ? [...state.askSources] : null,
+    conversation_id: state.askConversation, history,
+    semantic_verification: $("#ask-semantic").checked};
+}
+
+function verificationMarkup(value) {
+  const labels = {supported: "有原文支持", partial: "部分支持", insufficient: "证据不足", conflict: "存在冲突"};
+  const checks = (value.checks || []).map(row => '<li><strong>' + escapeHTML(labels[row.status] || row.status) +
+    '</strong> ' + escapeHTML(row.statement) + ' ' + row.citation_indices.map(i =>
+      '<button type="button" class="text-button" data-citation="' + Number(i) + '">[' + Number(i) + ']</button>').join(' ') + '</li>').join("");
+  const missing = (value.source_coverage || []).filter(r => !r.included).map(r => {
+    const title = state.askPapers.find(p => p.id === r.source_id)?.title || r.source_id.slice(0,12);
+    return '<li>' + escapeHTML(title) + (r.has_candidate ? ' · 本轮答案未引用' : ' · 未找到相关证据') + '</li>';
+  }).join("");
+  return (missing ? '<div class="notice"><strong>选定论文的证据覆盖</strong><ul>' + missing + '</ul></div>' : '') +
+    (checks ? '<details class="ranking-detail"><summary>逐条核对结论与原文</summary><ol class="qa-verdicts">' + checks + '</ol></details>' : '');
+}
+
 function renderAskHistory() {
-  $("#ask-history-list").innerHTML = state.askHistory.map((item, index) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.mode === "no_evidence" ? "无证据" : `${item.result.sources?.length || 0} 条证据`}</small></button>`).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
+  const conversations = new Map();
+  state.askHistory.forEach((item, index) => {
+    const id = item.conversation_id || "legacy-" + index;
+    if (!conversations.has(id)) conversations.set(id, []);
+    conversations.get(id).push({item, index});
+  });
+  $("#ask-history-list").innerHTML = [...conversations].map(([id, turns]) => {
+    const questions = turns.map(({item,index}) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.sources?.length || 0} 条证据</small></button>`).join("");
+    if (turns.length === 1) return questions;
+    return `<details class="ask-thread" ${id === state.askConversation ? "open" : ""}><summary>${escapeHTML(turns[turns.length - 1].item.question)} · ${turns.length} 轮</summary>${questions}</details>`;
+  }).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
   $$('[data-history-index]').forEach((button) => button.addEventListener("click", () => {
     if (state.askController) return toast("请先等待当前回答完成，或点击停止");
     const item = state.askHistory[Number(button.dataset.historyIndex)];
+    state.askConversation = item.conversation_id || crypto.randomUUID();
+    if (!item.conversation_id) item.conversation_id = state.askConversation;
+    state.askAnchor = item.created_at;
+    state.askSources = new Set(item.source_ids || []);
+    drawPaperScope();
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
-    $("#ask-input").value = item.question;
+    $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
     $("#ask-phases").innerHTML = '<span class="badge ok">历史回答</span>';
     renderAnswer(item.result, $("#ask-result"), $("#ask-mode"));
   }));
@@ -1070,6 +1162,7 @@ function syncLibraryIdentity(identity) {
   state.askController = null;
   state.currentAnswer = null;
   state.askHistory = [];
+  state.askConversation = ""; state.askAnchor = ""; state.askSources = new Set(); state.askPapers = [];
   state.libraryId = identity;
   try {
     const previousIdentity = localStorage.getItem("researchwiki.libraryId");
@@ -1095,8 +1188,9 @@ function syncLibraryIdentity(identity) {
   renderAskHistory();
 }
 
-function saveAnswer(question, result) {
-  state.askHistory.unshift({ question, result, created_at: new Date().toISOString() });
+function saveAnswer(question, result, request) {
+  state.askAnchor = "";
+  state.askHistory.unshift({ question, result, conversation_id: request.conversation_id, source_ids: request.source_ids, turn_history: request.history, created_at: new Date().toISOString() });
   state.askHistory = state.askHistory.slice(0, 25);
   try { if (state.libraryId) localStorage.setItem("researchwiki.askHistory", JSON.stringify({library_id: state.libraryId, items: state.askHistory})); } catch (_) { toast("浏览器存储空间不足，本次历史仅保留在当前会话"); }
   renderAskHistory();
@@ -1110,6 +1204,8 @@ async function submitQuestion(event) {
   const submit = $("#ask-submit");
   const question = input.value.trim();
   if (!question) return;
+  if (state.askSources.size > 20) return toast("请在论文范围内选取至多 20 篇，再提交问题");
+  const request = askPayload(question);
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
   state.askController = controller;
@@ -1123,7 +1219,7 @@ async function submitQuestion(event) {
   result.className = "answer empty-state";
   result.textContent = "正在读取已支持 Wiki 与原文片段并组织答案…";
   try {
-    const response = await fetch("/api/ask/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, evidence_scope: $("#ask-evidence-scope").value }), signal: controller.signal });
+    const response = await fetch("/api/ask/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
     if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(typeof payload.detail === "string" ? payload.detail : `HTTP ${response.status}`); }
     if (!response.body) throw new Error("当前浏览器不支持响应流");
     const reader = response.body.getReader();
@@ -1145,7 +1241,7 @@ async function submitQuestion(event) {
       if (eventName === "reset") { streamedText = ""; result.textContent = "正在切换回答方式…"; }
       if (eventName === "delta") { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
-      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload); $("#ask-phases").innerHTML = `<span class="badge ${payload.mode === "no_evidence" ? "warning" : "ok"}">${payload.mode === "no_evidence" ? "没有足够证据" : "回答已完成"}</span>`; }
+      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; $("#ask-phases").innerHTML = `<span class="badge ${payload.mode === "no_evidence" ? "warning" : "ok"}">${payload.mode === "no_evidence" ? "没有足够证据" : "回答已完成"}</span>`; }
     };
     while (true) {
       const { value, done } = await reader.read();
@@ -3202,10 +3298,11 @@ function bindEvents() {
   $("#entity-type-filter").addEventListener("change", () => loadEntityGovernance());
   $("#compile-build").addEventListener("click", buildKnowledge);
   $("#compilation-refresh").addEventListener("click", loadCompilation);
+  askScopeControls();
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => state.askController?.abort());
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
   $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);

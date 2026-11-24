@@ -37,7 +37,7 @@ def search(database: Database, query: str, top_k: int = 8,
            vector_config: Optional[Dict[str, Any]] = None,
            graph_expansion: bool = True, profile: str = "optimized",
            fusion_config: Optional[Dict[str, Any]] = None,
-           embedding_context: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+           embedding_context: Optional[Dict[str, Any]] = None, source_id: str = "") -> List[Dict[str, Any]]:
     """Overlap query embedding I/O with SQLite lexical recall on its owning thread.
 
     The worker only receives strings/config; it never touches the SQLite
@@ -50,21 +50,26 @@ def search(database: Database, query: str, top_k: int = 8,
     vector_config = vector_config if isinstance(vector_config, dict) else {}
     settings = fusion_settings(fusion_config)
     client = EmbeddingClient(vector_config)
-    executor = ThreadPoolExecutor(max_workers=1) if client.available and settings["vector_weight"] > 0 else None
+    scope_args = {"source_id": source_id} if source_id else {}
+    cached = embedding_context is not None and "query_vector" in embedding_context
+    executor = ThreadPoolExecutor(max_workers=1) if not cached and client.available and settings["vector_weight"] > 0 else None
     future = executor.submit(query_embedding, query, vector_config) if executor else None
     try:
-        weighted = retrieve_evidence(database, query, top_k=recall_k, profile=profile)
-        lexical = database.search(query, top_k=recall_k)
-        if future:
+        weighted = retrieve_evidence(database, query, top_k=recall_k, profile=profile, **scope_args)
+        lexical = database.search(query, top_k=recall_k, **scope_args)
+        if cached:
+            vectors = vector_search(database, query, vector_config, recall_k,
+                                    query_vector=embedding_context["query_vector"], **scope_args)
+        elif future:
             vector = future.result()
             if embedding_context is not None:
                 embedding_context["query_vector"] = vector
                 embedding_context["parallel_embedding"] = True
                 embedding_context["vector_status"] = "available" if vector else "unavailable_fallback"
-            vectors = vector_search(database, query, vector_config, recall_k, query_vector=vector)
+            vectors = vector_search(database, query, vector_config, recall_k, query_vector=vector, **scope_args)
         else:
             # Retain the adapter call for injected/offline implementations.
-            vectors = vector_search(database, query, vector_config, recall_k) if settings["vector_weight"] > 0 else []
+            vectors = vector_search(database, query, vector_config, recall_k, **scope_args) if settings["vector_weight"] > 0 else []
             if embedding_context is not None:
                 embedding_context["query_vector"] = []
                 embedding_context["parallel_embedding"] = False
@@ -83,7 +88,7 @@ def search(database: Database, query: str, top_k: int = 8,
         seeds = reciprocal_rank_fusion(rankings, settings["rank_constant"])[:min(5, top_k)]
         related_candidates = []
         for seed in seeds:
-            for related in database.related_pages(int(seed["page_id"]), limit=4):
+            for related in database.related_pages(int(seed["page_id"]), limit=4, **scope_args):
                 detail = database.get_wiki_page(int(related["id"])) or {}
                 related_candidates.append({**related, "content": detail.get("content", ""), "page_id": related["id"]})
         rankings.append(("graph", related_candidates, settings["graph_weight"]))

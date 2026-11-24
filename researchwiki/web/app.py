@@ -9,7 +9,7 @@ from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Annotated, Any, Dict, Iterator, List, Optional, Union
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, Request
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
@@ -46,10 +46,24 @@ _UPLOAD_LOCK = threading.Lock()
 _SETTINGS_LOCK = threading.Lock()
 
 
+class AskTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki)$")
+    source_ids: Optional[List[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]] = Field(default=None, max_length=20)
+    conversation_id: Optional[str] = Field(default=None, max_length=100)
+    history: List[AskTurn] = Field(default_factory=list, max_length=6)
+    semantic_verification: bool = False
+
+    def options(self):
+        return {"top_k": self.top_k, "evidence_scope": self.evidence_scope,
+                "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
+                "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
+                "semantic_verification": self.semantic_verification}
 
 
 class ClaimReviewRequest(BaseModel):
@@ -1123,7 +1137,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> Dict[str, Any]:
-        result = do_ask_with_metadata(config, request.question, top_k=request.top_k, evidence_scope=request.evidence_scope)
+        result = do_ask_with_metadata(config, request.question, **request.options())
         return _public_answer(config, result, request.question)
 
     @app.post("/api/ask/stream")
@@ -1134,7 +1148,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         def generate() -> Iterator[str]:
             yield event("status", {"stage": "retrieval", "message": "正在检索 Wiki 与原文证据" if request.evidence_scope == "hybrid" else "正在检索 Wiki 证据"})
             try:
-                for item in do_answer_events(config, request.question, top_k=request.top_k, evidence_scope=request.evidence_scope):
+                for item in do_answer_events(config, request.question, **request.options()):
                     payload = item["data"]
                     if item["event"] in {"sources", "result"}:
                         payload = _public_answer(config, payload, request.question)

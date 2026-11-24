@@ -22,6 +22,8 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
     per_object = _int_config(value, "max_page_chars", 9000, 1000, maximum)
     overhead = _int_config(value, "prompt_overhead_chars", 1200 + len(question), 0, 10_000_000)
     budget = max(0, maximum - reserve - overhead)
+    scope = set(value.get("source_ids") or ())
+    unrepresented = {span.get("source_id") for item in results for span in (item.get("sources") or [])} & scope
     pieces, included = [], []
     used, evidence_count = 0, 0
     for item in results:
@@ -33,9 +35,12 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             continue
         if kind == "supported_claim" and item.get("verification_status") != "supported":
             continue
-        remaining = min(per_object, budget - used - 8)
-        if remaining < 100:
+        owners = {span.get("source_id") for span in (item.get("sources") or [])}
+        slots = max(1, len(unrepresented) + int(bool(unrepresented) and not owners & unrepresented))
+        capacity = min(per_object, budget - used - 8)
+        if capacity <= 0:
             break
+        remaining = min(capacity, (budget - used) // slots - 8)
         child = item.get("matched_child")
         if kind == "raw_excerpt" and isinstance(child, dict) and child.get("sources"):
             child_content = str(child.get("content") or "")
@@ -50,7 +55,11 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
         header = "SOURCE [" + str(number) + "]: [[" + str(item.get("title") or "")[:180] + "]]\n"
         header += "EVIDENCE TYPE: " + label + "\n"
         source_lines, selected = [], []
-        provenance_limit = min(2200, max(0, remaining // 2 - len(header) - 100))
+        # A fair share can be smaller than the SHA, locator and excerpt of a
+        # single usable source. Borrow only its minimum cost, then recalculate
+        # all remaining shares with the actual amount spent.
+        content_reserve = min(80, len(content))
+        fixed_cost = len(header) + len("PROVENANCE:\n") + content_reserve
         provenance_used = 0
         for source in item.get("sources") or []:
             line = "- " + str(source.get("original_name") or source.get("source_path") or "source")[:150]
@@ -61,11 +70,17 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
                 line += " | claim_id=" + str(source["claim_id"])[:100]
             # Original slices already form the content; do not duplicate them.
             quote = str(source.get("evidence_text") or "")
+            minimum_quote = min(40, len(quote)) if kind != "raw_excerpt" else 0
+            quote_prefix = "\n  RAW EVIDENCE: " if minimum_quote else ""
+            if not selected:
+                minimum_cost = fixed_cost + len(line) + 1 + len(quote_prefix) + minimum_quote
+                remaining = min(capacity, max(remaining, minimum_cost))
+            provenance_limit = min(2200, remaining - fixed_cost)
             if quote and kind != "raw_excerpt":
-                available = provenance_limit - provenance_used - len(line) - 25
-                if available < 40:
+                available = provenance_limit - provenance_used - len(line) - len(quote_prefix) - 1
+                if available < minimum_quote:
                     continue
-                line += "\n  RAW EVIDENCE: " + quote[:min(900, available)]
+                line += quote_prefix + quote[:min(900, available)]
             if provenance_used + len(line) + 1 > provenance_limit:
                 continue
             source_lines.append(line)
@@ -93,6 +108,7 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
         block = header + excerpt
         pieces.append(block)
         included.append({**item, "citation_index": number, "context_excerpt": excerpt, "context_sources": selected})
+        unrepresented.difference_update(span.get("source_id") for span in selected)
         evidence_count += len(selected)
         used += len(block) + 8
     return "\n\n---\n\n".join(pieces), included, {

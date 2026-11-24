@@ -28,7 +28,8 @@ from .parsing.pdf import parse_file
 from .parsing.registry import assert_paper_parser, parse_for_paper, parser_for_path
 from .parsing.grobid import header_metadata
 from .qa.engine import answer_events, classify_question
-from .qa.retrieval import retrieve_hybrid
+from .qa.query import REFERENCE, plan_question
+from .qa.retrieval import retrieve_plan
 from .retrieval.search import search
 from .retrieval.vector import sync_vector_index
 from .wiki.manager import WikiManager
@@ -775,14 +776,29 @@ def do_search(config: Config, query: str, top_k: Optional[int] = None) -> List[D
 
 
 def _answer_evidence(config: Config, question: str, top_k: Optional[int], evidence_scope: str,
-                     on_stage=None) -> List[Dict[str, Any]]:
+                     on_stage=None, *, source_ids=None, history=()) -> List[Dict[str, Any]]:
     if evidence_scope not in {"hybrid", "wiki"}:
         raise ValueError("evidence_scope must be hybrid or wiki")
     initialize(config)
     db = Database(config.db_path)
     try:
-        return retrieve_hybrid(config, db, question, top_k or config.top_k,
-                               evidence_scope=evidence_scope, on_stage=on_stage)
+        aliases = db.conn.execute("SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'")
+        titles = []
+        for sid in source_ids or ():
+            paper = db.get_paper(sid)
+            if paper and paper.get("status") != "DELETED":
+                titles.append(paper["title"])
+        catalog_titles = titles
+        if history and source_ids is None and REFERENCE.search(question):
+            catalog_titles = [row[0] for row in db.conn.execute("SELECT title FROM papers WHERE status <> 'DELETED'")]
+        plan = plan_question(question, history=history, titles=titles, aliases=list(aliases), catalog_titles=catalog_titles,
+                             model=LLMClient(config.llm) if config.retrieval.get("query_rewrite", True) else None)
+        if on_stage:
+            on_stage({"stage": "query_understanding", "status": "completed", "query_plan": plan.copy()})
+        rows = retrieve_plan(config, db, plan, top_k or config.top_k, evidence_scope, source_ids, on_stage)
+        if on_stage:
+            on_stage({"stage": "source_coverage", "coverage": plan["coverage"]})
+        return rows
     finally:
         db.close()
 
@@ -791,19 +807,22 @@ def do_ask(config: Config, question: str, top_k: Optional[int] = None, evidence_
     return str(do_ask_with_metadata(config, question, top_k, evidence_scope)["answer"])
 
 
-def do_ask_with_metadata(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid") -> Dict[str, Any]:
-    for item in do_answer_events(config, question, top_k, evidence_scope):
+def do_ask_with_metadata(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid", **options) -> Dict[str, Any]:
+    for item in do_answer_events(config, question, top_k, evidence_scope, **options):
         if item["event"] == "result":
             return item["data"]
     raise RuntimeError("Answer pipeline did not return a result")
 
 
-def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid"):
+def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
+                     *, source_ids=None, history=(), conversation_id=None, semantic_verification=False):
     if evidence_scope not in {"hybrid", "wiki"}:
         raise ValueError("evidence_scope must be hybrid or wiki")
     trace = []
     results = []
-    if not classify_question(question):
+    guard = classify_question(question)
+    can_resolve = guard and guard["mode"] == "clarification" and (history or source_ids)
+    if not guard or can_resolve:
         # The worker owns its SQLite connection. The request thread consumes
         # progress immediately instead of withholding SSE until retrieval ends.
         queue: Queue = Queue()
@@ -815,7 +834,8 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
                 raise InterruptedError("Retrieval cancelled")
             queue.put(dict(value))
 
-        future = executor.submit(_answer_evidence, config, question, top_k, evidence_scope, on_stage)
+        options = {"source_ids": source_ids, "history": history} if source_ids is not None or history else {}
+        future = executor.submit(_answer_evidence, config, question, top_k, evidence_scope, on_stage, **options)
         try:
             while not future.done() or not queue.empty():
                 try:
@@ -830,10 +850,17 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
             future.cancel()
             executor.shutdown(wait=False, cancel_futures=True)
     yield {"event": "status", "data": {"stage": "context_assembly", "message": "正在按预算整理证据与引用"}}
-    for item in answer_events(question, results, LLMClient(config.llm),
+    plan = next((stage["query_plan"] for stage in trace if "query_plan" in stage), {})
+    coverage = next((stage["coverage"] for stage in trace if "coverage" in stage), [])
+    for item in answer_events(plan.get("standalone_question", question), results, LLMClient(config.llm),
                               context_config={**config.retrieval, "top_k": top_k or config.top_k,
-                                              "wiki_language": config.wiki_language}):
+                                              "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
+                                              "semantic_verification": semantic_verification}):
         if item["event"] == "result":
+            used = {s["source_id"] for obj in item["data"]["sources"] for s in obj["provenance"]}
+            item["data"]["source_coverage"] = [{**r, "included": r["source_id"] in used} for r in coverage]
+            item["data"]["query_plan"] = plan
+            item["data"]["conversation_id"] = conversation_id
             item["data"]["retrieval_trace"] = trace
         yield item
 

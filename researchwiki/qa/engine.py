@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from ..extraction.prompts import QA_SYSTEM, answer_language_rules
 from ..llm.client import LLMClient
 from .context import assemble_context
+from .verification import verify_answer
 from .retrieval import STOPWORDS, factual_text, query_terms
 from ..wiki.manager import normalize_name, parse_frontmatter
 
@@ -52,7 +53,7 @@ def _source_items(results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "paragraph": source.get("paragraph"),
             "evidence_text": str(source.get("evidence_text") or ""),
             "char_start": int(source.get("char_start") or 0), "char_end": int(source.get("char_end") or 0),
-            "confidence": source.get("confidence"),
+            "confidence": source.get("confidence"), "source_hash_verified": source.get("source_hash_verified") is True,
             "claim_id": source.get("claim_id"), "verification_status": source.get("verification_status"),
             "parser_id": source.get("parser_id"), "parser_version": source.get("parser_version"),
         } for source in item.get("context_sources", item.get("sources")) or []]
@@ -197,14 +198,21 @@ def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LL
             validation = citation_validation(generated, sources)
             if not generated.strip() or not validation["valid"]:
                 raise ValueError("模型回答缺少有效编号引用，已回退到可核对的证据摘录。")
+            checks = verify_answer(generated, sources, semantic_model=llm if config.get("semantic_verification") else None)
+            grounded = all(s["evidence_type"] in ("supported_claim", "raw_excerpt") for s in sources)
+            if grounded and (not checks or any(row["status"] in {"conflict", "insufficient"} for row in checks)):
+                raise ValueError("A conclusion could not be matched to its cited evidence")
             yield {"event": "result", "data": {"answer": generated, "mode": "llm", "provider": llm.provider, "model": llm.model,
-                   "fallback_reason": None, "sources": sources, "context": stats, "citations": validation, "claims": []}}
+                   "fallback_reason": None, "sources": sources, "context": stats, "citations": validation, "checks": checks, "claims": []}}
             return
         except Exception as exc:
             # Provider exception bodies may echo a prompt or credentials.
             fallback = "generation_incomplete_or_invalid_citations"
             yield {"event": "reset", "data": {"reason": "generation_fallback", "message": "模型回答未完成或引用无效，改用本地证据。"}}
     result = _local_result(question, included, stats, fallback, llm)
+    result["checks"] = [row for claim in result["claims"]
+                        for row in verify_answer(re.sub(r"\[(\d+)\]", "", claim["text"]) +
+                                     " [" + str(claim["citation_index"]) + "]", result["sources"])]
     for paragraph in result["answer"].splitlines(keepends=True):
         yield {"event": "delta", "data": {"text": paragraph}}
     yield {"event": "result", "data": result}
