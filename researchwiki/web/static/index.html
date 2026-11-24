@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261124-map-2" />
-    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261124-map-2" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261124-community-view" />
+    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261124-community-view" />
   </head>
   <body>
     <div class="shell">
@@ -228,6 +228,7 @@
                     <button class="secondary" type="button" id="graph-global">返回全图</button>
                     <details class="graph-layout-tools"><summary>布局工具</summary>
                       <div class="graph-edit-toolbar" role="toolbar" aria-label="图谱选择与布局工具">
+                        <button type="button" id="graph-motion-toggle" class="secondary" aria-label="动态布局" aria-pressed="true" title="切换动态布局或固定布局">动态布局</button>
                         <div><button data-graph-action="pan" class="secondary active" title="平移模式（V）" aria-pressed="true">平移</button><button data-graph-action="box" class="secondary" title="框选模式（B），或按 Shift 拖动空白处" aria-pressed="false">框选</button></div>
                         <span id="graph-selection-count" role="status" aria-live="polite">已选 0 个对象</span>
                         <button data-graph-action="neighbors" class="secondary">扩展一跳</button><button data-graph-action="focus" class="secondary">适配选中</button>
@@ -241,7 +242,7 @@
                   <div class="graph-stage-body">
                     <svg id="graph-community-regions" aria-hidden="true"></svg>
                     <div id="graph-g6" class="graph-g6 hidden" tabindex="0" aria-label="G6 科研关系图"></div>
-                    <svg id="graph-canvas" tabindex="0" viewBox="0 0 1000 600" role="img" aria-label="科研知识地图画布"></svg>
+                    <svg id="graph-canvas" tabindex="0" viewBox="0 0 1000 600" role="group" aria-label="科研知识地图画布"></svg>
                     <div id="graph-brush" class="graph-brush hidden" aria-hidden="true"></div>
                     <svg id="graph-minimap" class="graph-minimap" role="img" aria-label="图谱小地图，点击定位"></svg>
                     <div id="graph-empty-status" class="graph-empty-status hidden" role="status"></div>
@@ -262,6 +263,7 @@
             </div>
             <aside class="map-reader" aria-labelledby="graph-reader-title">
               <h3 class="map-reader-title" id="graph-reader-title" tabindex="-1">知识阅读</h3>
+              <section id="graph-community-summary" aria-label="当前画布的社区划分" hidden></section>
               <div class="graph-detail" id="graph-detail" aria-live="polite"><div class="graph-detail-empty"><h3>从地图选择一个节点</h3><p>查看它的 Wiki 记录、关联论文和证据。点击连线可核对关系出处。</p></div></div>
             </aside>
           </div>
@@ -379,6 +381,7 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/assets/app.js?v=20261124-map-2" defer></script>
+  <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
+  <script src="/assets/app.js?v=20261124-community-view" defer></script>
   </body>
 </html>

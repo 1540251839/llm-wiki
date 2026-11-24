@@ -1127,8 +1127,8 @@ dialog::backdrop { background: #14232c77; backdrop-filter: blur(3px); }
 .graph-compare-row h4 small,.graph-compare-row div small { display:block; }
 .graph-entity-pill { display:inline-block; margin:2px; padding:4px 8px; background:var(--graph-paper-soft); color:var(--graph-paper); border:1px solid var(--line); border-radius:5px; font:inherit; font-size:11px; }
 button.graph-entity-pill { cursor:pointer; }
-#graph-community-regions { position:absolute; inset:0; z-index:-1; height:100%; width:100%; pointer-events:none; }
-#graph-community-regions polygon { fill:var(--community-color); fill-opacity:.08; stroke:var(--community-color); stroke-opacity:.3; stroke-width:1; vector-effect:non-scaling-stroke; }
+#graph-community-regions { position:absolute; inset:0; z-index:0; height:100%; width:100%; pointer-events:none; }
+#view-graph #graph-canvas, #view-graph #graph-g6 { z-index:1; }
 #graph-topic-overview summary { color:var(--muted); font-size:12px; cursor:pointer; }
 #graph-topic-overview[open] summary { margin-bottom:8px; }
 @media(max-width:620px){
@@ -1329,21 +1329,55 @@ button.graph-entity-pill { cursor:pointer; }
 #view-graph .graph-force-node:is(.selected,:focus-visible,:hover,.search-match) .graph-node-halo { opacity: 1; }
 #view-graph .graph-force-node .graph-node-caption .graph-force-label { font-size: inherit; stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .graph-node-caption { pointer-events: none; }
+#view-graph .graph-force-node .graph-community-dot {
+  stroke: var(--panel);
+  stroke-width: .6px;
+  vector-effect: non-scaling-stroke;
+  filter: none;
+}
 .graph-node-caption[data-label-visible="false"] { visibility: hidden; }
 .graph-force-node:is(:hover,:focus-visible) .graph-node-caption { visibility: visible; }
 #view-graph .graph-force-node:is(:hover,:focus-visible) { opacity: 1; }
 #view-graph .graph-region-caption {
-  fill: color-mix(in srgb, var(--community-color) 56%, var(--text));
-  font-weight: 650; paint-order: stroke; stroke: var(--panel-strong);
-  stroke-width: 5px; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+  fill: color-mix(in srgb, var(--community-color) 25%, var(--text));
+  font-size: 13px; font-weight: 650;
 }
-#graph-community-regions polygon { fill-opacity: .055; stroke-opacity: .42; stroke-dasharray: 4 4; }
+.graph-community-field { opacity: .22; }
+:root[data-theme="dark"] .graph-community-field { opacity: .30; }
+.graph-community-tag {
+  fill: color-mix(in srgb, var(--community-color) 8%, var(--panel));
+  stroke: color-mix(in srgb, var(--community-color) 38%, var(--line));
+}
+.graph-community-mark { fill: none; stroke: var(--community-color); stroke-width: 3px; stroke-linecap: round; }
+.graph-community-paper-count { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#graph-motion-toggle[aria-pressed="true"] { color: var(--graph-paper); border-color: var(--graph-paper); background: var(--graph-paper-soft); }
 
 #graph-stage[data-detail="overview"] .secondary-symbol:not(:hover,:focus-visible,.selected,.dim) { opacity: .52; }
 #graph-stage[data-detail="overview"] .graph-force-node:not([data-type="paper"],:hover,:focus-visible,.selected,.center) .graph-node-icon-label { visibility: hidden; }
 
-#graph-community-regions .graph-region-tag {
-  fill: var(--panel-strong); stroke: var(--community-color); stroke-opacity: .44;
-  stroke-width: 1; vector-effect: non-scaling-stroke;
+/* Transient one-hop reading focus. Positions and edge trust styles stay independent. */
+#graph-workbench .graph-force-node,
+#graph-workbench .graph-edge,
+#graph-workbench .graph-edge-label,
+#graph-workbench .graph-node-caption {
+  transition: opacity 180ms ease-out;
 }
-#view-graph .graph-region-caption { stroke: none; }
+#graph-workbench .graph-node-caption[data-label-visible="false"] {
+  visibility: visible;
+  opacity: 0;
+}
+#graph-workbench .graph-force-node.peek-caption .graph-node-caption,
+#graph-workbench .graph-force-node.peek-caption .graph-force-label,
+#graph-workbench #graph-stage .graph-force-node:is(.peek-center,.peek-peer),
+#graph-workbench #graph-stage .graph-edge.peek-edge { opacity: 1; }
+#graph-workbench .graph-force-node.peek-center .graph-node-halo { opacity: 1; stroke-opacity: .65; }
+#graph-workbench .graph-force-node.peek-center .graph-node-core { stroke-width: 2.6; }
+#graph-workbench .graph-edge.peek-edge { stroke-width: 1.9; }
+#graph-workbench #graph-stage .graph-force-node.peek-muted:not(.selected) { opacity: .17; }
+#graph-workbench #graph-stage :is(.graph-edge,.graph-edge-label).peek-muted { opacity: .06; }
+#graph-workbench[data-motion="fixed"] :is(.graph-force-node,.graph-edge,.graph-edge-label,.graph-node-caption,.graph-node-core) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #graph-workbench :is(.graph-force-node,.graph-edge,.graph-edge-label,.graph-node-caption,.graph-node-core) { transition: none; }
+}

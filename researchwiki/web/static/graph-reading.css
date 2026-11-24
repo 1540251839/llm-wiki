@@ -25,3 +25,24 @@
 .graph-comparison-matrix td.matrix-absent { color: var(--muted); }
 .map-overview-reading h3, .map-overview-reading > h4 { margin-block: .45rem; line-height: 1.45; overflow-wrap: anywhere; }
 .map-reading-predicate { color: var(--blue); font-size: .78rem; margin-block: .45rem; }
+#graph-community-summary { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+#graph-community-summary :is(h4,h5,p,ul) { margin: 0; }
+#graph-community-summary h4 { font-size: .93rem; }
+#graph-community-summary :is(p,small), .map-node-affiliation > span { color: var(--muted); font-size: .75rem; font-weight: 400; }
+#graph-community-summary p { margin-top: .25rem; line-height: 1.6; }
+.map-community-band { display: flex; gap: 2px; height: .45rem; border-radius: 1rem; overflow: hidden; margin: .7rem 0; }
+.map-community-band i { flex-basis: 0; }
+#graph-community-summary ul { display: grid; gap: .45rem; padding: 0; list-style: none; }
+#graph-community-summary li { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; font-size: .8rem; }
+#graph-community-summary li b { flex: none; font-size: .77rem; font-variant-numeric: tabular-nums; }
+.map-community-tag { display: inline-flex; align-items: baseline; gap: .38rem; line-height: 1.5; overflow-wrap: anywhere; }
+.map-community-tag i { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--community-color); }
+.map-node-affiliation { display: grid; gap: .2rem; margin-block: .55rem; font-size: .8rem; }
+.map-node-affiliation > div { display: flex; flex-wrap: wrap; gap: .15rem .75rem; }
+.map-bridge-list { border-top: 1px solid var(--line); margin-top: .8rem; padding-top: .7rem; }
+.map-bridge-list h5 { font-size: .8rem; }
+.map-bridge-list h5 small { margin-inline-start: .3rem; }
+.map-bridge-list details { margin-top: .4rem; font-size: .78rem; }
+.map-bridge-list summary { cursor: pointer; }
+.map-bridge-link { display: inline-block; vertical-align: top; margin: .35rem .3rem 0 0; padding: .2rem .5rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--panel); color: var(--text); font: inherit; font-size: .78rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.map-bridge-link:is(:hover,:focus-visible) { color: var(--blue); border-color: var(--blue); }
