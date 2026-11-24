@@ -686,6 +686,11 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
     provenance = copy.deepcopy(bibliography["provenance"])
     baseline_provenance = baseline.extraction_meta.get("bibliographic")
     if isinstance(baseline_provenance, dict):
+        if baseline_provenance.get("publisher") and isinstance(baseline_provenance.get("pdf"), dict):
+            # A catalog-backed baseline already matched the full source title.
+            result.title = baseline.title
+            for name in ("publisher", "pdf"):
+                provenance[name] = copy.deepcopy(baseline_provenance[name])
         # Preserve the source of a reliable baseline field; missing fields
         # get the newly computed offline provenance instead. Never replace
         # it with a locator or a confidence score supplied by the model.

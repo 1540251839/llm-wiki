@@ -1,28 +1,38 @@
 """A research-reader graph projection, separate from the audit/debug graph contract.
 
 Four object types only. Wiki links and extraction associations are navigation,
-not facts. Only source-validated, entity-bound experimental claims create a
-verified relation. Projection never writes data or calls a model.
+not facts. Verified predicates need a supported, entity-bound claim; a citation
+needs a source-located bibliography match. Projection never calls a model.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, Optional
 from urllib.parse import urlencode
 
 from ..index.database import Database
+from .navigation import reading_view
 from ..wiki.manager import parse_frontmatter
 from ..wiki.entities import load_entity_registry
 from ..qa.retrieval import _validated_span
-from types import SimpleNamespace
+from .citations import uploaded_citations
+from .roles import entity_relation, paper_roles
 
 LABELS = {
     "STUDIES_TOPIC": "研究主题",
     "REFERENCES_METHOD": "关联方法",
+    "PROPOSES_METHOD": "提出方法",
+    "USES_METHOD": "采用方法",
+    "COMPARES_METHOD": "比较方法",
+    "IMPROVES_METHOD": "改进方法",
+    "VARIANT_OF": "方法变体",
+    "SUBTOPIC_OF": "是其子主题",
+    "CITES_PAPER": "引用论文",
     "MENTIONS_DATASET": "提及数据集",
     "TESTED_ON": "已核验测试用途",
     "TRAINED_ON": "已核验训练用途",
@@ -99,6 +109,70 @@ def _dataset_role(quote: str, name: str) -> str:
     return ""
 
 
+def _claim_relations(workspace, database, source_hash, claims, linked, registry, documents):
+    """Bind approved evidence once per claim, to unique typed pages of this paper."""
+    by_identity = defaultdict(set)
+    for page in linked:
+        try:
+            identity = registry.resolve(page["type"], page["title"])["canonical_id"]
+            by_identity[identity].add(int(page["id"]))
+        except ValueError:
+            continue
+    for claim in claims:
+        if not isinstance(claim, dict):
+            continue
+        verification, evidence = claim.get("verification"), claim.get("evidence")
+        if (not isinstance(verification, dict) or verification.get("status") != "supported"
+                or not isinstance(claim.get("claim_id"), str) or not claim["claim_id"].strip()
+                or not isinstance(claim.get("entities"), list) or not isinstance(evidence, dict)
+                or claim.get("source_id") not in (None, "", source_hash)
+                or evidence.get("source_id") not in (None, "", source_hash)):
+            continue
+        bound = []
+        for entry in claim["entities"]:
+            if not isinstance(entry, dict) or entry.get("type") not in ("topic", "method", "dataset"):
+                continue
+            name, kind = entry.get("name"), entry["type"]
+            if not isinstance(name, str) or not name.strip():
+                continue
+            try:
+                ids = by_identity.get(registry.resolve(kind, name)["canonical_id"], set())
+            except ValueError:
+                continue
+            if len(ids) == 1:
+                bound.append((next(iter(ids)), kind, name.strip()))
+        if not bound:
+            continue
+        span = _validated_span(SimpleNamespace(root=workspace), database,
+                               {**evidence, "source_id": source_hash}, documents)
+        if not span:
+            continue
+        document = documents[(source_hash, str(span.get("parser_id") or ""))][0]
+        span.update(parser_id=document.parser_id, parser_version=document.parser_version)
+        support = {"claim_id": claim["claim_id"], "span": span}
+        # A longer quote may also describe another paper's work. New predicates
+        # must occur within the reviewed statement itself when it is available.
+        text = span["evidence_text"]
+        statement = claim.get("statement")
+        if isinstance(statement, str) and statement.strip():
+            compact = " ".join(statement.split())
+            text = compact if compact in " ".join(text.split()) else ""
+        for pk, kind, name in bound:
+            if kind == "dataset":
+                role = _dataset_role(span["evidence_text"], name)
+                if role:
+                    yield None, pk, role, support
+                continue
+            others = [other for other_pk, other_kind, other in bound if other_pk != pk and other_kind == "method"]
+            for role in sorted(paper_roles(text, kind, name, others)):
+                yield None, pk, role, support
+            for other_pk, other_kind, other_name in bound:
+                if pk != other_pk and kind == other_kind:
+                    role = entity_relation(text, kind, name, other_name)
+                    if role:
+                        yield pk, other_pk, role, support
+
+
 def _relation_edge(source: str, target: str, relation: str, origin: str,
                    source_id: str = "", supports: Optional[list[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """An explicit trust contract; absence of evidence can never imply support.
@@ -110,13 +184,14 @@ def _relation_edge(source: str, target: str, relation: str, origin: str,
     evidence: Dict[str, Dict[str, Any]] = {}
     claim_ids = []
     for support in supports or []:
-        claim_id, span = support["claim_id"], support["span"]
-        reference = (f"raw:{source_id}:{span['page_number']}:"
+        claim_id, span = support.get("claim_id"), support["span"]
+        span_source = span["source_id"]
+        reference = (f"raw:{span_source}:{span['page_number']}:"
                      f"{span['char_start']}:{span['char_end']}")
-        if claim_id not in claim_ids:
+        if claim_id and claim_id not in claim_ids:
             claim_ids.append(claim_id)
         if reference in evidence:
-            if claim_id not in evidence[reference]["claim_ids"]:
+            if claim_id and claim_id not in evidence[reference]["claim_ids"]:
                 evidence[reference]["claim_ids"].append(claim_id)
             continue
         parser_id = str(span.get("parser_id") or "")
@@ -128,16 +203,20 @@ def _relation_edge(source: str, target: str, relation: str, origin: str,
         if parser_version:
             query["parser_version"] = parser_version
         evidence[reference] = {
-            "evidence_ref": reference, "claim_id": claim_id, "claim_ids": [claim_id],
-            "source_id": source_id, "page_number": span["page_number"],
+            "evidence_ref": reference, "claim_ids": [claim_id] if claim_id else [],
+            "source_id": span_source, "page_number": span["page_number"],
             "char_start": span["char_start"], "char_end": span["char_end"],
             "locator": span["locator"], "evidence_text": span["evidence_text"],
             "parser_id": parser_id, "parser_version": parser_version,
             "source_hash_verified": True,
             "filename": Path(str(span.get("original_name") or "source")).name,
-            "evidence_url": f"/api/documents/{source_id}/evidence?" + urlencode(query),
-            "file_url": f"/api/documents/{source_id}/file?inline=true#page={span['page_number']}",
+            "evidence_url": f"/api/documents/{span_source}/evidence?" + urlencode(query),
+            "file_url": f"/api/documents/{span_source}/file?inline=true#page={span['page_number']}",
         }
+        if claim_id:
+            evidence[reference]["claim_id"] = claim_id
+        if support.get("basis"):
+            evidence[reference]["citation_basis"] = support["basis"]
     verified = bool(evidence)
     key = (source, target, relation)
     edge = {
@@ -145,7 +224,7 @@ def _relation_edge(source: str, target: str, relation: str, origin: str,
         "source": source, "target": target, "semantic": relation, "relation": relation,
         "label": LABELS[relation], "trust_level": "verified" if verified else "extracted",
         "verification_status": "supported" if verified else "pending_review",
-        "relation_origin": "verified_claim" if verified else origin,
+        "relation_origin": "verified_claim" if claim_ids and verified else origin,
         "claim_ids": claim_ids, "evidence_refs": list(evidence),
         "evidence_items": list(evidence.values()),
     }
@@ -154,14 +233,17 @@ def _relation_edge(source: str, target: str, relation: str, origin: str,
     if verified:
         # Preserve the old single-evidence fields for existing API clients.
         first = edge["evidence_items"][0]
-        edge.update({"claim_id": first["claim_id"], "locator": first["locator"],
+        edge.update({"locator": first["locator"],
                      "page_number": first["page_number"], "char_start": first["char_start"],
                      "char_end": first["char_end"], "evidence": first["evidence_text"]})
+        if first.get("claim_id"):
+            edge["claim_id"] = first["claim_id"]
+        if origin == "reference_match":
+            edge["citation_basis"] = "doi" if any(s.get("basis") == "doi" for s in supports) else "exact_title"
     return edge
 
 
-def _topic_groups(nodes: list[Dict[str, Any]], edges: list[Dict[str, Any]],
-                  visible: set[str]) -> list[Dict[str, Any]]:
+def _topic_groups(nodes: list[Dict[str, Any]], edges: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
     """Overlapping reading groups based on real Topic associations, not a taxonomy.
 
     A paper can belong to several groups. Group membership is navigation only:
@@ -181,12 +263,9 @@ def _topic_groups(nodes: list[Dict[str, Any]], edges: list[Dict[str, Any]],
         for paper in papers:
             members.update(node_id for node_id in adjacency[paper]
                            if by_id.get(node_id, {}).get("type") in {"METHOD", "DATASET"})
-        visible_members = members & visible
         groups.append({"id": topic["id"], "topic_id": topic["id"], "name": topic["name"],
                        "node_ids": sorted(members), "paper_ids": sorted(papers),
                        "node_count": len(members), "paper_count": len(papers),
-                       "visible_node_ids": sorted(visible_members),
-                       "visible_node_count": len(visible_members),
                        "basis": "existing_topic_associations", "verification_status": "navigation_only"})
     return groups
 
@@ -194,6 +273,9 @@ def _topic_groups(nodes: list[Dict[str, Any]], edges: list[Dict[str, Any]],
 def project_research_graph(
     database: Database, workspace: Path, center: Optional[str] = None,
     depth: int = 1, limit: int = 120, wiki_root: Optional[Path] = None,
+    *, community: str = "", topic: str = "", paper_ids: tuple[str, ...] = (),
+    year_min: Optional[int] = None, year_max: Optional[int] = None,
+    compare: bool = False, include_derived: bool = False,
 ) -> Dict[str, Any]:
     wiki_root = Path(wiki_root) if wiki_root is not None else workspace / "wiki"
     entity_registry = load_entity_registry(workspace, wiki_root=wiki_root)
@@ -227,12 +309,13 @@ def project_research_graph(
             "page_id": pk,
             "aliases": list(dict.fromkeys(value.strip() for value in aliases if isinstance(value, str) and value.strip())),
         })
-    degree = Counter()
+        if page.get("type") == "paper":
+            year = str(front.get("year") or "")
+            nodes[-1]["year"] = int(year) if re.fullmatch(r"[1-9][0-9]{3}", year) else None
     raw_edges = database.conn.execute(
         "SELECT source_id,target_id,relation FROM links ORDER BY source_id,target_id"
     ).fetchall()
     edges = []
-    seen = set()
     manifest_pages = _manifest_pages(wiki_root)
     claims_by_source = {}
     for page in manifest_pages:
@@ -242,67 +325,34 @@ def project_research_graph(
         for source_id in page["sources"]:
             if isinstance(source_id, str) and source_id:
                 claims_by_source[source_id] = page["claims"]
-    validated_documents: Dict[str, Any] = {}
+    validated_documents: Dict[Any, Any] = {}
+    linked_by_paper = defaultdict(set)
     for link in raw_edges:
         sid, tid = int(link["source_id"]), int(link["target_id"])
-        if sid not in node_ids or tid not in node_ids or sid == tid:
-            continue
-        source = page_by_pk[sid]
-        target = page_by_pk[tid]
-        if source["type"] != "paper" or target["type"] not in {"topic", "method", "dataset"}:
-            continue
-        relation = {"topic": "STUDIES_TOPIC", "method": "REFERENCES_METHOD",
-                    "dataset": "MENTIONS_DATASET"}[target["type"]]
+        if (page_by_pk.get(sid, {}).get("type") == "paper"
+                and page_by_pk.get(tid, {}).get("type") in ("method", "topic", "dataset")):
+            linked_by_paper[sid].add(tid)
+    entity_facts = defaultdict(list)
+    for sid, targets in linked_by_paper.items():
         source_hash = str(metadata[sid].get("source_hash") or "")
-        supports_by_role: Dict[str, list[Dict[str, Any]]] = defaultdict(list)
-        if target["type"] == "dataset":
-            for claim in claims_by_source.get(source_hash, []):
-                if (not isinstance(claim, dict) or not isinstance(claim.get("verification"), dict)
-                        or claim["verification"].get("status") != "supported"
-                        or not isinstance(claim.get("claim_id"), str) or not claim["claim_id"].strip()
-                        or not isinstance(claim.get("entities"), list)
-                        or not isinstance(claim.get("evidence"), dict)):
-                    continue
-                if (claim.get("source_id") not in (None, "", source_hash)
-                        or claim["evidence"].get("source_id") not in (None, "", source_hash)):
-                    continue
-                try:
-                    target_identity = entity_registry.resolve("dataset", target["title"])["canonical_id"]
-                    entities = [entry for entry in claim["entities"] if isinstance(entry, dict)
-                                and entry.get("type") == "dataset" and isinstance(entry.get("name"), str)
-                                and entry["name"].strip()
-                                and entity_registry.resolve("dataset", entry["name"])["canonical_id"] == target_identity]
-                except ValueError:
-                    # Ambiguous/untrusted aliases cannot authorize a fact edge.
-                    continue
-                if not entities:
-                    continue
-                span = _validated_span(SimpleNamespace(root=workspace), database,
-                        {**(claim.get("evidence") or {}), "source_id": source_hash}, validated_documents)
-                if not span:
-                    continue
-                # Identity aliases do not prove an experiment. Bind the role to
-                # the claim's actual source spelling in the exact verified span.
-                role = next((found for entry in entities
-                             if (found := _dataset_role(span["evidence_text"], str(entry["name"])))), "")
-                if role:
-                    parsed = validated_documents.get((source_hash, str(span.get("parser_id") or "")))
-                    document = parsed[0] if parsed else None
-                    span = {**span,
-                            "parser_id": span.get("parser_id") or getattr(document, "parser_id", ""),
-                            "parser_version": span.get("parser_version") or getattr(document, "parser_version", "")}
-                    supports_by_role[role].append({"claim_id": claim["claim_id"], "span": span})
-        # Distinct verified roles are distinct facts. Repeated claims/spans for
-        # the same role are aggregated rather than rendered as parallel edges.
-        for semantic in sorted(supports_by_role) if supports_by_role else [relation]:
-            edge_id = (node_ids[sid], node_ids[tid], semantic)
-            if edge_id in seen:
-                continue
-            seen.add(edge_id)
-            edges.append(_relation_edge(node_ids[sid], node_ids[tid], semantic, "wiki_link",
-                                        source_hash, supports_by_role.get(semantic)))
-            degree[node_ids[sid]] += 1
-            degree[node_ids[tid]] += 1
+        paper_facts = defaultdict(lambda: defaultdict(list))
+        for source, target, role, support in _claim_relations(
+                workspace, database, source_hash, claims_by_source.get(source_hash, []),
+                [page_by_pk[pk] for pk in sorted(targets)], entity_registry, validated_documents):
+            if source is None:
+                paper_facts[target][role].append(support)
+            else:
+                entity_facts[source, target, role].append(support)
+        for tid in sorted(targets):
+            fallback = {"topic": "STUDIES_TOPIC", "method": "REFERENCES_METHOD",
+                        "dataset": "MENTIONS_DATASET"}[page_by_pk[tid]["type"]]
+            for role in sorted(paper_facts[tid]) or [fallback]:
+                edges.append(_relation_edge(node_ids[sid], node_ids[tid], role, "wiki_link",
+                                            source_hash, paper_facts[tid].get(role)))
+    for (sid, tid, role), supports in sorted(entity_facts.items()):
+        sources = {s["span"]["source_id"] for s in supports}
+        edges.append(_relation_edge(node_ids[sid], node_ids[tid], role, "verified_claim",
+                                    sources.pop() if len(sources) == 1 else "", supports))
     # Navigation-only fallback from the existing active compiler manifest.
     # No cache/schema writes, Claim promotion, or model calls. Stronger existing
     # links always win, and entities remain bound to their own source papers.
@@ -338,51 +388,13 @@ def project_research_graph(
             relation = "EXTRACTED_ASSOCIATION"
             edges.append(_relation_edge(pair[0], pair[1], relation, "compiler_manifest", str(source_id)))
             connected_pairs.add(pair)
-            degree[pair[0]] += 1
-            degree[pair[1]] += 1
-    by_node = {item["id"]: item for item in nodes}
-    all_edges = edges
-    all_nodes = nodes
-    global_view = center == "__all__"
-    if not global_view and (not center or center not in by_node):
-        paper_nodes = [node for node in nodes if node["type"] == "PAPER"]
-        anchor = max(paper_nodes or nodes, key=lambda n: degree[n["id"]], default=None)
-        center = anchor["id"] if anchor else ""
-    if center and not global_view:
-        allowed = {center}
-        frontier = {center}
-        depth = max(1, min(2, int(depth)))
-        adjacency: Dict[str, set[str]] = defaultdict(set)
-        for edge in all_edges:
-            adjacency[edge["source"]].add(edge["target"])
-            adjacency[edge["target"]].add(edge["source"])
-        for _ in range(depth):
-            candidates = set()
-            for current in frontier:
-                candidates.update(adjacency[current])
-            frontier = candidates - allowed
-            allowed.update(frontier)
-        ordered = sorted((by_node[nid] for nid in allowed if nid in by_node),
-                         key=lambda n: (n["id"] != center, n["type"], n["name"]))
-        selected = {node["id"] for node in ordered[:max(1, min(500, limit))]}
-        nodes = [node for node in ordered if node["id"] in selected]
-        edges = [edge for edge in all_edges
-                 if edge["source"] in selected and edge["target"] in selected]
-    if global_view:
-        nodes = all_nodes[:max(1, min(500, limit))]
-        selected = {node["id"] for node in nodes}
-        edges = [edge for edge in all_edges if edge["source"] in selected and edge["target"] in selected]
-    return {
-        "nodes": nodes, "edges": edges,
-        "stats": {"nodes": len(all_nodes), "edges": len(all_edges)},
-        "center": center,
-        "all_nodes": len(all_nodes), "all_edges": len(all_edges),
-        "visible_nodes": len(nodes),
-        "node_types": dict(Counter(node["type"] for node in nodes)),
-        "trust_counts": dict(Counter(edge["trust_level"] for edge in edges)),
-        "all_trust_counts": dict(Counter(edge["trust_level"] for edge in all_edges)),
-        "topic_groups": _topic_groups(all_nodes, all_edges, {node["id"] for node in nodes}),
-        "topic_grouping": "overlapping_navigation_not_taxonomy",
-        "relation_labels": LABELS,
-        "mode": "research",
-    }
+    for sid, tid, source_hash, supports in uploaded_citations(
+            workspace, database, paper_by_source, page_by_pk, metadata, validated_documents):
+        edges.append(_relation_edge(node_ids[sid], node_ids[tid], "CITES_PAPER", "reference_match",
+                                    source_hash, supports))
+    result = reading_view(nodes, edges, _topic_groups(nodes, edges), center=center, depth=depth,
+                          limit=limit, community=community, topic=topic, paper_ids=paper_ids,
+                          year_min=year_min, year_max=year_max, compare=compare,
+                          include_derived=include_derived)
+    result.update(relation_labels={**LABELS, "SHARES_KNOWLEDGE": "共享研究知识"}, mode="research")
+    return result

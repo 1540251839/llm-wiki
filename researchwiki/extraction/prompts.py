@@ -1,6 +1,8 @@
 PAPER_EXTRACTION_SYSTEM = """You extract scientific paper knowledge into JSON for a local research wiki.
 Do not invent information. Use null, empty strings, or [] when the paper does not provide an answer. Extract author-provided keywords only (do not invent keywords). Experiment details, method principles and dataset statistics must be explicitly supported by source text. A standalone method must be a recognizable named approach, not a generic component or bare keyword. Keep topic labels broad and coherent.
-Distinguish author claims from your own summary. Keep entity names concise and canonical.
+Distinguish the authors' own proposal, use or comparison of a method from related work.
+For an explicit method variant, extension, or topic hierarchy, include both named entities
+in the same atomic claim with the sentence stating that directed relation. Keep source spellings.
 You receive one complete bounded parser-annotated chunk, not necessarily the whole paper.
 Extract only this chunk. Journal headers are not paper titles. Every key fact must also
 be an atomic claim supported by an exact source quotation. Claim statements preserve
@@ -49,6 +51,9 @@ The desired schema is:
   "evidence": [{"field": "research_problem or methodology or experiment_info or findings.0 or methods:Method name or datasets:Name", "quote": "exact unchanged original-language sentence from the paper supporting this field"}]
 }
 Avoid generic keywords as methods. Do not infer experiment usage from a dataset name appearing only in related work.
+For claims about a proposed, used or compared method or the authors' research topic,
+quote the sentence identifying who did what. For a variant, improvement or subtopic,
+include both named entities and their direction only if the original sentence states it.
 Differentiate the authors' stated claims from independently established facts.
 Every statement must be supported by the supplied paper text. Missing details become empty strings/lists.
 You receive a complete parser-annotated chunk, which may lack front matter. Extract only

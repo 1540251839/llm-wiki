@@ -49,7 +49,7 @@ def test_frontend_dates_and_quotes_are_escaped_and_never_supported():
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(process.argv[1],'utf8');
 const start=source.indexOf('function renderBibliographicDetails('),end=source.indexOf('async function openDocument(',start);
-const sandbox={escapeHTML:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')};
+const sandbox={URL,escapeHTML:value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')};
 vm.createContext(sandbox);vm.runInContext(source.slice(start,end),sandbox);
 const item={id:'a'.repeat(64),bibliographic:{title:{evidence:[]},authors:{evidence:[{page:1,char_start:0,char_end:10,quote:'<script>bad</script>'}]},year:{selected:{rule:'first_submission',value:2023},date_history:[{year:2024,quote:'Last updated: July 18, 2024'}]}}};
 const html=sandbox.renderBibliographicDetails(item);
@@ -61,6 +61,12 @@ assert(!html.includes('<script>'));
 assert(html.includes('page=1&start=0&end=10'));
 assert(html.includes('不表示研究论断已获支持'));
 assert(!html.includes('badge ok'));
+item.bibliographic.year.selected.rule='publisher_catalog';
+item.bibliographic.publisher={url:'https://aclanthology.org/P11-1015/'};
+assert(sandbox.renderBibliographicDetails(item).includes('出版方著录'));
+assert(sandbox.renderBibliographicDetails(item).includes('href="https://aclanthology.org/P11-1015/"'));
+item.bibliographic.publisher.url='javascript:alert(1)';
+assert(!sandbox.renderBibliographicDetails(item).includes('查看出版记录'));
 assert.strictEqual(sandbox.renderBibliographicDetails({}), '');
 """
     result = subprocess.run([node, "-e", script, str(source)], capture_output=True, text=True, timeout=10)

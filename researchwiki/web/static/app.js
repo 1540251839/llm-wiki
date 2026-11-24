@@ -77,7 +77,7 @@ function statusClass(status) {
   return "processing";
 }
 
-function showView(name) {
+function showView(name, graphCenter = "__all__") {
   if (!document.getElementById(`view-${name}`)) name = "documents";
   state.activeView = name;
   history.replaceState(null, "", `#${name}`);
@@ -100,7 +100,7 @@ function showView(name) {
   if (name === "documents") loadDocuments();
   if (name === "compilation") loadCompilation();
   if (name === "wiki") loadWiki();
-  if (name === "graph") loadGraph();
+  if (name === "graph") loadGraph(graphCenter);
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
   if (name === "ask") renderAskHistory();
@@ -235,13 +235,18 @@ function renderJobProgress(job) {
 function renderBibliographicDetails(item) {
   const metadata=item.bibliographic || item.extraction?.extraction_meta?.bibliographic;
   if(!metadata || typeof metadata!=="object")return "";
-  const year=metadata.year||{}, labels={publication_header:"明确的出版/会议记录",publication_date:"出版日期",explicit_publication_year:"明确标注的出版年份",arxiv_first_submission:"arXiv 首次提交年份",first_submission:"首次提交年份",copyright:"版权年份（可进一步核对）"};
+  const year=metadata.year||{}, labels={publisher_catalog:"出版方著录",publication_header:"明确的出版/会议记录",publication_date:"出版日期",explicit_publication_year:"明确标注的出版年份",arxiv_first_submission:"arXiv 首次提交年份",first_submission:"首次提交年份",copyright:"版权年份（可进一步核对）"};
+  let publisherRecord="";
+  try {
+    const url=new URL(metadata.publisher?.url);
+    if(url.protocol==="https:"&&!url.username&&!url.password)publisherRecord='<p><a href="'+escapeHTML(url.href)+'" target="_blank" rel="noopener noreferrer">查看出版记录 ↗</a></p>';
+  } catch {}
   const history=Array.isArray(year.date_history)?year.date_history:[];
   const sources=[...(metadata.title?.evidence||[]),...(metadata.authors?.evidence||[]),...(year.selected?[year.selected]:[])];
   const unique=[...new Map(sources.filter(row=>row?.quote&&Number.isInteger(row.char_start)&&Number.isInteger(row.char_end)).map(row=>[`${row.page}:${row.char_start}:${row.char_end}`,row])).values()];
   const dateLabel=row=>/last updated|更新/i.test(row.quote||"")?"版本更新年份":/received|收稿/i.test(row.quote||"")?"收稿年份":/accepted|录用/i.test(row.quote||"")?"录用年份":row.kind==="arxiv_version_date"?"arXiv 版本年份":"修订或编辑年份";
   return `<details class="advanced-details bibliographic-details"><summary>著录依据与日期区分（离线识别）</summary><p class="muted">${escapeHTML((labels[year.selected?.rule]||"缺失或冲突的著录字段保持待核对；不采用文件名、创建日期或参考文献年份。")+(year.selected?.value?` · ${year.selected.value}`:""))}</p>`+
-    history.map(row=>`<p><strong>${escapeHTML(dateLabel(row))}：</strong>${escapeHTML(row.year)} <small>${escapeHTML(row.quote||"")}</small></p>`).join("")+
+    publisherRecord+history.map(row=>`<p><strong>${escapeHTML(dateLabel(row))}：</strong>${escapeHTML(row.year)} <small>${escapeHTML(row.quote||"")}</small></p>`).join("")+
     unique.map(row=>`<div class="evidence-item"><p>${escapeHTML(row.quote)}</p><a href="/api/documents/${encodeURIComponent(item.id)}/evidence?page=${Number(row.page)||1}&start=${row.char_start}&end=${row.char_end}" target="_blank" rel="noopener">第 ${Number(row.page)||1} 页 · 字符 ${row.char_start}–${row.char_end} ↗</a></div>`).join("")+
     '<p class="muted">这些定位用于核对书目信息，不表示研究论断已获支持。</p></details>';
 }
@@ -388,7 +393,7 @@ async function goToWikiPage(id, title = "") {
   showView("wiki");
   await loadWiki();
   const button = $(`[data-page-id="${CSS.escape(String(id))}"]`, $("#wiki-list"));
-  if (button) await openWikiPage(button);
+  await openWikiPage(button || {dataset:{pageId:id}});
 }
 
 async function goToWikiTitle(title) {
@@ -797,6 +802,7 @@ async function openWikiPage(button) {
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
+        <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${synthesisControl}
       </header>
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
@@ -814,6 +820,7 @@ async function openWikiPage(button) {
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
     bindWikiLinks(root);
+    $("#wiki-to-graph", root)?.addEventListener("click", () => showView("graph", "page:" + page.id));
     $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
       const control = event.currentTarget;
       control.disabled = true;
@@ -1225,9 +1232,12 @@ function graphEvidenceItems(edge) {
   const values=!legacy?edge.evidence_items:
     edge.verification_status==="supported"?[{...edge,evidence_text:edge.evidence}]:[];
   const spans=new Map(),conflicts=new Set();
+  const reference=edge.semantic==="CITES_PAPER"&&edge.relation_origin==="reference_match"&&["doi","exact_title"].includes(edge.citation_basis);
   for(const item of values){
     const itemClaims=[...new Set([...(Array.isArray(item?.claim_ids)?item.claim_ids:[]),item?.claim_id].filter(id=>typeof id==="string"&&claimIds.has(id)))];
-    if(!item||!itemClaims.length||!(/^[a-f0-9]{64}$/.test(String(item.source_id||"")))||
+    const referenceSpan=reference&&!legacy&&item?.source_id===edge.source_id&&item?.parser_id&&item.parser_version&&
+      ["doi","exact_title"].includes(item.citation_basis);
+    if(!item||(reference?!referenceSpan:!itemClaims.length)||!(/^[a-f0-9]{64}$/.test(String(item.source_id||"")))||
       (edge.source_id&&edge.source_id!==item.source_id)||(!legacy&&item.source_hash_verified!==true)||
       !Number.isInteger(item.page_number)||item.page_number<1||!Number.isInteger(item.char_start)||item.char_start<0||
       !Number.isInteger(item.char_end)||item.char_end<=item.char_start||
@@ -1245,12 +1255,16 @@ function graphEvidenceItems(edge) {
 function graphEdgeTrust(edge) {
   if(edge.trust_level==="derived"||edge.verification_status==="derived")return "derived";
   // A declared status alone cannot turn a Wiki hyperlink into an experiment.
-  if(edge.verification_status==="supported"&&["TESTED_ON","TRAINED_ON","VALIDATED_ON"].includes(edge.semantic)&&graphEvidenceItems(edge).length)return "verified";
+  if(edge.verification_status!=="supported")return "extracted";
+  const datasetRole=["TESTED_ON","TRAINED_ON","VALIDATED_ON"].includes(edge.semantic);
+  const explicitClaim=edge.relation_origin==="verified_claim"&&["PROPOSES_METHOD","USES_METHOD","COMPARES_METHOD","STUDIES_TOPIC","IMPROVES_METHOD","VARIANT_OF","SUBTOPIC_OF"].includes(edge.semantic);
+  const reference=edge.semantic==="CITES_PAPER"&&edge.relation_origin==="reference_match"&&["doi","exact_title"].includes(edge.citation_basis);
+  if((datasetRole||explicitClaim||reference)&&graphEvidenceItems(edge).length)return "verified";
   return "extracted";
 }
 
 const graphTrustLabels={verified:"原文支持关系",extracted:"待核验抽取关联",derived:"派生导航关系"};
-const graphOriginLabels={verified_claim:"受支持 Claim 与精确原文",wiki_link:"Wiki 内链",compiler_manifest:"编译来源关联",shared_topic:"共享主题导航"};
+const graphOriginLabels={verified_claim:"受支持 Claim 与精确原文",wiki_link:"Wiki 内链",compiler_manifest:"编译来源关联",shared_topic:"共享主题导航",shared_knowledge:"论文的共同知识对象",reference_match:"参考文献条目匹配"};
 
 function graphTopicGroups() {
   const g=graphState(),known=new Map(g.nodes.map(node=>[node.id,node]));
@@ -1289,6 +1303,9 @@ function renderGraphTopics() {
 
 function focusGraphTopic(id) {
   const g=graphState(),group=graphTopicGroups().find(item=>item.id===id);
+  if(g.mapOptions&&(g.mapOptions.community||g.mapOptions.topic||g.scopeNodes>g.nodes.length||!group&&id)){
+    return loadGraph("__all__",{...g.mapOptions,mode:"global",community:"",topic:id});
+  }
   g.topicId=group?group.id:"";$("#graph-topic-filter").value=g.topicId;
   g.selectedEdgeId="";g.selectedId="";g.selection.clear();renderGraph();graphUpdateDetails();graphFit(false);
 }
@@ -1299,7 +1316,7 @@ function graphEvidenceMarkup(item) {
     (item.parser_version?'&parser_version='+encodeURIComponent(item.parser_version):'');
   const base='/api/documents/'+item.source_id;
   const claimIds=[...new Set([...(Array.isArray(item.claim_ids)?item.claim_ids:[]),item.claim_id].filter(id=>typeof id==="string"&&id.trim()))];
-  return '<article class="graph-relation-evidence"><div class="evidence-meta"><strong>'+escapeHTML(item.filename||'来源论文')+'</strong><span>第 '+item.page_number+' 页 · 字符 '+item.char_start+'–'+item.char_end+'</span></div><blockquote>'+escapeHTML(item.evidence_text)+'</blockquote><small>Claim：'+escapeHTML(claimIds.join("、"))+'</small><div class="evidence-actions"><a href="'+escapeHTML(base+'/evidence?'+query)+'" target="_blank" rel="noopener">查看精确片段 ↗</a><a href="'+base+'/file?inline=true#page='+item.page_number+'" target="_blank" rel="noopener">查看原文 ↗</a></div></article>';
+  return '<article class="graph-relation-evidence"><div class="evidence-meta"><strong>'+escapeHTML(item.filename||'来源论文')+'</strong><span>第 '+item.page_number+' 页 · 字符 '+item.char_start+'–'+item.char_end+'</span></div><blockquote>'+escapeHTML(item.evidence_text)+'</blockquote><small>'+(claimIds.length?'Claim：'+escapeHTML(claimIds.join("、")):'参考文献原文')+'</small><div class="evidence-actions"><a href="'+escapeHTML(base+'/evidence?'+query)+'" target="_blank" rel="noopener">查看精确片段 ↗</a><a href="'+base+'/file?inline=true#page='+item.page_number+'" target="_blank" rel="noopener">查看原文 ↗</a></div></article>';
 }
 
 function selectGraphEdge(id) {
@@ -1311,7 +1328,7 @@ function renderGraphEdgeDetails(edge) {
   const g=graphState(),source=g.nodes.find(node=>node.id===edge.source),target=g.nodes.find(node=>node.id===edge.target);
   const trust=graphEdgeTrust(edge),items=trust==="verified"?graphEvidenceItems(edge):[];
   $("#graph-detail").innerHTML='<p class="eyebrow">RELATION INSPECTOR · 关系详情</p><span class="graph-trust-badge '+trust+'">'+graphTrustLabels[trust]+'</span><h3>'+escapeHTML(edge.label||graphRelationNames[edge.semantic]||edge.semantic)+'</h3><div class="graph-relation-endpoints"><span>'+escapeHTML(source?.name||edge.source)+'</span><span aria-hidden="true">↓</span><span>'+escapeHTML(target?.name||edge.target)+'</span></div><p class="muted">关系来源：'+escapeHTML(graphOriginLabels[edge.relation_origin]||'Wiki 导航关联')+'<br>核验状态：'+(trust==="verified"?'supported · 已核对来源与定位':trust==="derived"?'derived · 仅供导航':'pending_review · 不作为已核验事实')+'</p>'+
-    (trust!=="verified"?'<p class="graph-extracted-note">尚无可核验来源。该连线不证明论文实际采用此方法、完成实验或存在因果关系。</p>':'<p class="muted">原文支持不等于研究结论在现实中必然成立；可点击片段核查具体上下文。</p>')+
+    (trust==="derived"?'<p class="graph-extracted-note">按共同知识对象计算的导航关系。'+escapeHTML((edge.shared_entities||[]).map(entity=>entity.name).join("、"))+'</p>':trust==="extracted"?'<p class="graph-extracted-note">尚无可核验来源。该连线不证明论文实际采用此方法、完成实验或存在因果关系。</p>':edge.relation_origin==="reference_match"?'<p class="muted">引用依据为参考文献中的'+(edge.citation_basis==="doi"?' DOI':'完整题名')+'匹配。</p>':'<p class="muted">可点击片段核查论文的表述与上下文。</p>')+
     '<div class="detail-section"><h3>关系的原文证据 <small>'+items.length+'</small></h3>'+(items.map(graphEvidenceMarkup).join('')||'<p class="muted">没有可发布的关系级证据，不补造引文。</p>')+'</div><div class="settings-actions">'+
     (source?'<button class="secondary" data-relation-node="'+escapeHTML(source.id)+'">查看来源对象</button>':'')+
     (target?'<button class="secondary" data-relation-node="'+escapeHTML(target.id)+'">查看目标对象</button>':'')+
@@ -1480,6 +1497,7 @@ function graphPointerMove(event) {
   }else{
     g.panX+=(event.clientX-p.lastX)/v.factor;g.panY+=(event.clientY-p.lastY)/v.factor;
     if(g.renderer==="g6")graphG6Paint();else $("#graph-stage")?.setAttribute("transform",graphTransform());
+    $("#graph-region-stage")?.setAttribute("transform",graphTransform());
   }
   p.lastX=event.clientX;p.lastY=event.clientY;graphMiniMap();
 }
@@ -1570,15 +1588,18 @@ function graphPositions(visible, edges) {
   const g=graphState(),svg=$("#graph-canvas"),host=g.renderer==="g6"?$("#graph-g6"):svg;
   const viewportWidth=Math.max(320,host.clientWidth||svg.clientWidth||920),mobile=viewportWidth<680;
   const viewportHeight=host.clientHeight||(mobile?460:600);
-  const all=g.nodes.length?g.nodes:visible,links=g.edges.length?g.edges:edges;
-  const topology=JSON.stringify([g.center,all.map(n=>[n.id,n.type]).sort(),links.map(e=>[e.source,e.target]).sort()]);
+  const all=g.nodes.length?g.nodes:visible,links=(g.edges.length?g.edges:edges).filter(e=>graphEdgeTrust(e)!=="derived");
+  const communities=g.mapOptions?.mode==="global"?(g.communities||[]):[];
+  const opts=g.mapOptions||{};
+  const scopeKey=JSON.stringify([g.center,opts.mode,opts.depth,opts.topic||"",opts.community||"",String(opts.yearMin||""),String(opts.yearMax||""),opts.mode==="compare"?[...(opts.papers||[])].sort():[]]);
+  const topology=JSON.stringify([scopeKey,all.map(n=>[n.id,n.type]).sort(),links.map(e=>[e.source,e.target]).sort(),communities.map(c=>[c.id,c.node_ids])]);
   const library=state.libraryId||"session";
   if(g.layoutLibrary!==undefined&&g.layoutLibrary!==library){g.positions=null;g.pinned.clear();g.hidden.clear();g.selection.clear();g.selectedId="";g.undo=[];g.redo=[];}
   g.layoutLibrary=library;
   const oldPositions=g.positions||g.relayoutPrevious;
-  if(g.topology!==topology){g.positions=null;g.undo=[];g.redo=[];}
+  if(g.topology!==topology){g.positions=null;g.pinned.clear();g.undo=[];g.redo=[];}
   g.topology=topology;
-  g.storageKey=state.libraryId?`researchwiki.graph.v2:${state.libraryId}:${g.center||'local'}`:null;
+  g.storageKey=state.libraryId?`researchwiki.graph.v3:${state.libraryId}:${stableHash(scopeKey)}`:null;
   if(!g.positions&&!g.relayout&&g.storageKey){
     try{const saved=JSON.parse(localStorage.getItem(g.storageKey)||'null');
       const entries=saved?.positions,dimensions=saved?.dimensions;
@@ -1596,6 +1617,15 @@ function graphPositions(visible, edges) {
       degree.set(e.source,degree.get(e.source)+1);degree.set(e.target,degree.get(e.target)+1);
     }});
     const groups=[],orphans=[],seen=new Set();
+    const clusterMembers=new Map();
+    for(const c of communities)for(const id of c.node_ids){
+      if(!adjacent.has(id))continue;
+      clusterMembers.set(id,clusterMembers.has(id)?null:c.id);
+    }
+    for(const c of communities){
+      const ids=ordered.filter(n=>clusterMembers.get(n.id)===c.id).map(n=>n.id);
+      if(ids.length){groups.push(ids);ids.forEach(id=>seen.add(id));}
+    }
     for(const n of ordered){if(seen.has(n.id))continue;
       const ids=[n.id];seen.add(n.id);
       for(let i=0;i<ids.length;i++)for(const peer of adjacent.get(ids[i]))if(!seen.has(peer)){seen.add(peer);ids.push(peer);}
@@ -1742,6 +1772,7 @@ function graphEdgeHit(event,point) {
 }
 
 function refreshGraphGeometry() {
+  renderCommunityRegions(visibleResearchGraph().nodes);
   if(state.graph.renderer==="g6"){graphG6Paint();graphMiniMap();return;}
   const positions=state.graph.layout?.positions;if(!positions)return;
   $$('[data-graph-node]',$("#graph-canvas")).forEach(el=>{const p=positions.get(el.dataset.graphNode);if(p)el.setAttribute("transform",`translate(${p.x} ${p.y})`);});
@@ -1756,17 +1787,62 @@ function graphNodeMatches(node, query) {
   return [node.name,node.original_name,...aliases].some(value=>String(value||"").toLocaleLowerCase().includes(query));
 }
 
+function renderCommunityRegions(nodes) {
+  const g=graphState(),svg=$("#graph-community-regions"),groups=g.communities||[];
+  if(!g.dimensions||!g.positions||g.mapOptions?.mode!=="global"||!groups.length){
+    svg.innerHTML="";return;
+  }
+  const visible=new Set(nodes.map(n=>n.id)),owners=new Map();
+  for(const community of groups)for(const id of community.node_ids)owners.set(id,owners.has(id)?null:community.id);
+  const markup=groups.map(c=>{
+    const paperVisible=c.paper_ids.some(id=>visible.has(id));
+    if(!paperVisible)return "";
+    const corners=[];
+    for(const id of c.node_ids){
+      if(!visible.has(id)||owners.get(id)!==c.id)continue;
+      const p=g.positions.get(id);if(!p)continue;
+      const w=p.w/2+22,top=p.y-p.r-28,bottom=p.y+p.r+54;
+      corners.push([p.x-w,top],[p.x+w,top],[p.x+w,bottom],[p.x-w,bottom]);
+    }
+    if(!corners.length)return "";
+    corners.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    function hullSide(points){
+      const chain=[];
+      for(const point of points){
+        while(chain.length>1){
+          const a=chain[chain.length-2],b=chain[chain.length-1];
+          if((b[0]-a[0])*(point[1]-a[1])>(b[1]-a[1])*(point[0]-a[0]))break;
+          chain.pop();
+        }
+        chain.push(point);
+      }
+      chain.pop();return chain;
+    }
+    const outline=[...hullSide(corners),...hullSide([...corners].reverse())];
+    return '<polygon points="'+outline.map(p=>p.join(',')).join(' ')+'" style="--community-color:'+graphCommunityColor(c.id)+'"><title>'+escapeHTML(c.name)+'</title></polygon>';
+  }).join('');
+  svg.setAttribute("viewBox","0 0 "+g.dimensions.width+" "+g.dimensions.height);
+  svg.innerHTML='<g id="graph-region-stage" transform="'+graphTransform()+'">'+markup+'</g>';
+}
+
 function renderGraphMetrics(nodes, edges) {
   const graph=state.graph, summary=graph.libraryStats;
-  const group=graphTopicGroups().find(item=>item.id===graph.topicId);
+  const opts=graph.mapOptions||{}, community=(graph.communities||[]).find(c=>c.id===opts.community);
+  const group=graphTopicGroups().find(item=>item.id===(opts.topic||graph.topicId));
+  const depthLabel=opts.depth===2?"局部 · 两跳":"局部 · 一跳";
   if(group){
     if($("#graph-view-badge"))$("#graph-view-badge").textContent="主题聚焦 · "+group.name;
     if($("#graph-stage-title"))$("#graph-stage-title").textContent=group.name;
     if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent="基于已有主题关联的导航分组 · 可重叠，不代表已核验分类；保持力导向布局与手动位置。";
+  }else if(opts.community||opts.mode==="compare"){
+    $("#graph-view-badge").textContent=opts.mode==="compare"?"跨论文比较":"社区聚焦";
+    $("#graph-stage-title").textContent=opts.mode==="compare"?"选中论文的知识关系":(community?.name||"未形成社区的论文");
+    $("#graph-stage-subtitle").textContent=opts.mode==="compare"?"点击知识对象可打开 Wiki 或查看关联依据。":"底色标出社区成员，跨社区共享的对象可以作为连接点。";
   }else{
-    if($("#graph-view-badge"))$("#graph-view-badge").textContent=graph.center==="__all__"?(graph.totalNodes>graph.nodes.length?"全局 · 部分已加载":"全局 · 全部对象"):"局部 · 一跳";
+    const globalBadge=opts.yearMin||opts.yearMax?"全局 · 年份筛选":graph.totalNodes>graph.nodes.length?"全局 · 部分已加载":"全局 · 全部对象";
+    if($("#graph-view-badge"))$("#graph-view-badge").textContent=graph.center==="__all__"?globalBadge:depthLabel;
     if($("#graph-stage-title"))$("#graph-stage-title").textContent=graph.center==="__all__"?"研究知识全景":"以论文为中心，探索关联";
-    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent="离线力导向 · 实线有关系级原文支持；虚线待核验，没有关系的对象仍保留，不补造关系。";
+    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=graph.center==="__all__"?"力导向布局按共享知识标出社区，保留独立论文，不补造关系。":"从中心对象沿现有关系展开，点击连线可查看依据。";
   }
   const inView=nodes.filter(node=>node.type==="PAPER").length;
   const allPapers=summary?.page_types?.paper ?? (graph.center==="__all__"?graph.nodes.filter(node=>node.type==="PAPER").length:"—");
@@ -1780,19 +1856,19 @@ function renderGraphMetrics(nodes, edges) {
   if(note){
     const failed=summary?.statuses?.FAILED||0;
     const total=graph.totalNodes??graph.nodes.length;
-    note.innerHTML='<strong>'+(graph.topicId?"主题聚焦":graph.center==="__all__"?"全局视图":"局部 · 一跳")+'</strong> · 当前 '+nodes.length+' / 已加载 '+graph.nodes.length+' / 全库 '+total+' 个对象。'+
-      (total>graph.nodes.length?" 当前返回受到范围或数量上限限制，不代表完整全库。":"")+
+    note.innerHTML='<strong>'+(graph.topicId||opts.topic?"主题聚焦":opts.community?"社区聚焦":opts.mode==="compare"?"跨论文比较":graph.center==="__all__"?"全局视图":depthLabel)+'</strong> · 当前 '+nodes.length+' / 已加载 '+graph.nodes.length+' / 全库 '+total+' 个对象。'+
+      (graph.scopeNodes>graph.nodes.length?" 当前范围共 "+graph.scopeNodes+" 个对象，已达到加载上限。":total>graph.nodes.length?" 当前范围显示部分知识对象。":"")+
       (failed?' <span class="graph-import-warning">'+failed+' 份资料处理失败，未完成的知识编译可能尚未入图。</span>':"")+
       ' <a href="#documents">查看资料库与任务 ↗</a>';
   }
   const list=$("#graph-paper-list");
   if(list){
     const papers=graph.nodes.filter(node=>node.type==="PAPER");
-    list.classList.toggle("hidden",graph.center!=="__all__"||!papers.length);
+    list.classList.toggle("hidden",graph.center!=="__all__"||opts.mode==="compare"||!papers.length);
     const open=list.querySelector?.('details')?.open||false;
     list.innerHTML='<details'+(open?' open':'')+'><summary class="graph-paper-head"><strong>论文导航 <small>已加载 '+papers.length+' / 全库 '+escapeHTML(allPapers)+'</small></strong><span>展开目录 · 点击论文查看关联</span></summary><div class="graph-paper-grid">'+
       papers.map(node=>'<button class="graph-paper-entry" data-graph-paper="'+escapeHTML(node.id)+'"><span class="graph-paper-icon" aria-hidden="true">P</span><span>'+escapeHTML(node.name)+'</span><span class="graph-paper-arrow" aria-hidden="true">↗</span></button>').join("")+'</div></details>';
-    $$('[data-graph-paper]',list).forEach(button=>button.addEventListener("click",()=>loadGraph(button.dataset.graphPaper)));
+    $$('[data-graph-paper]',list).forEach(button=>button.addEventListener("click",()=>loadGraph(button.dataset.graphPaper,{mode:"paper",yearMin:opts.yearMin,yearMax:opts.yearMax})));
   }
 }
 
@@ -1823,6 +1899,7 @@ function renderGraph() {
   }
   $("#graph-canvas").classList.remove("hidden");$("#graph-g6").classList.add("hidden");
   const svg=$("#graph-canvas"),positions=graphPositions(nodes,edges);
+  renderCommunityRegions(nodes);
   $("#graph-empty-status")?.classList.add("hidden");
   if(!nodes.length){
     if(graph.g6){try{graph.g6.destroy();}catch(_){}graph.g6=null;}
@@ -1893,6 +1970,7 @@ function graphG6Paint() {
 function renderG6ResearchGraph(nodes,edges) {
   const g=graphState(),host=$("#graph-g6");$("#graph-canvas").classList.add("hidden");host.classList.remove("hidden");
   graphPositions(nodes,edges);
+  renderCommunityRegions(nodes);
   const key=JSON.stringify([g.requestId,nodes.map(n=>n.id),edges.map(e=>e.id)]);
   if(g.g6&&g.g6Key===key){g.g6.resize?.();graphG6Paint();return;}
   if(g.g6){g.g6.destroy();g.g6=null;}g.g6Ready=false;
@@ -1947,14 +2025,16 @@ async function selectGraphNode(id, preserveSelection=false) {
   $("#graph-detail").innerHTML='<p class="eyebrow">'+escapeHTML(name)+' · 知识对象</p><h3>'+escapeHTML(node.name)+'</h3>'+
     '<p class="muted">'+(connections.length?"当前视图包含 "+connections.length+" 条关联。关系仅代表已生成的知识链接，不代表因果。":"暂无可展示的科研关系；基础导入或待核验内容可能尚未形成连线。")+'</p>'+
     (extractedCount?'<p class="graph-extracted-note">'+extractedCount+' 条虚线来自 Wiki 内链或抽取关联，仅用于导航；不代表已核验、实际采用或完成实验。</p>':"")+
-    '<div class="settings-actions"><button class="primary" id="graph-expand-node">以此为中心</button><button class="secondary" id="graph-select-neighbors">选中对象及一跳关联</button>'+
+    '<div class="settings-actions"><button class="primary" id="graph-expand-node">查看一跳</button><button class="secondary" id="graph-expand-two">探索两跳</button><button class="secondary" id="graph-select-neighbors">选中直接邻居</button>'+
     (node.page_id?'<button class="secondary" data-open-graph-page="'+node.page_id+'">阅读 Wiki ↗</button>':"")+'</div>'+
     '<div class="detail-section"><h3>关联对象 <small>'+connections.length+'</small></h3>'+
     (connections.map(edge=>{const peer=edge.source===id?edge.target:edge.source,linked=graph.nodes.find(item=>item.id===peer);
       return '<div class="graph-connection-row"><button class="graph-connection" data-inspect-graph-edge="'+escapeHTML(edge.id)+'"><code>'+escapeHTML(edge.label||graphRelationNames[edge.semantic]||edge.semantic)+' · '+graphTrustLabels[graphEdgeTrust(edge)]+'</code><span>'+escapeHTML(linked?.name||peer)+'</span><small>查看这条关系的依据 →</small></button><button class="graph-peer-button" data-connected-node="'+escapeHTML(peer)+'" aria-label="查看对象 '+escapeHTML(linked?.name||peer)+'">↗</button></div>';}).join("")||'<p class="muted">可切换全局图浏览其他对象。</p>')+
     '</div><details class="advanced-details" id="graph-node-evidence"><summary>原始证据与定位</summary><p class="muted">正在读取来源定位…</p></details>';
   $("#graph-select-neighbors")?.addEventListener("click",graphNeighbors);
-  $("#graph-expand-node")?.addEventListener("click",()=>loadGraph(id));
+  const {yearMin,yearMax}=graph.mapOptions||{};
+  $("#graph-expand-node")?.addEventListener("click",()=>loadGraph(id,{mode:"paper",yearMin,yearMax}));
+  $("#graph-expand-two")?.addEventListener("click",()=>loadGraph(id,{mode:"paper",depth:2,yearMin,yearMax}));
   $('[data-open-graph-page]')?.addEventListener("click",()=>goToWikiPage(node.page_id,node.original_name||node.name));
   $$('[data-connected-node]').forEach(button=>button.addEventListener("click",()=>selectGraphNode(button.dataset.connectedNode)));
   $$('[data-inspect-graph-edge]',$("#graph-detail")).forEach(button=>button.addEventListener("click",()=>selectGraphEdge(button.dataset.inspectGraphEdge)));
@@ -1964,19 +2044,130 @@ async function selectGraphNode(id, preserveSelection=false) {
   }
 }
 
-async function loadGraph(center = "__all__") {
+function graphPaperOptions(papers, prompt) {
+  return '<option value="">'+escapeHTML(prompt)+'</option>'+papers.map(paper=>'<option value="'+escapeHTML(paper.id)+'">'+escapeHTML((paper.year?paper.year+' · ':'')+paper.name)+'</option>').join('');
+}
+
+function graphMapRequest(center, options) {
+  const params={center,depth:options.depth===2?2:1,limit:220,include_derived:true,
+    community:options.community,topic:options.topic,year_min:options.yearMin,year_max:options.yearMax};
+  if(options.mode==="compare"&&options.papers?.length>=2){
+    params.papers=options.papers.join(",");
+    params.compare=true;
+  }
+  return "/api/graph/research?"+Object.entries(params).filter(([key,value])=>key==="center"||value!==undefined&&value!=="").map(([key,value])=>key+"="+encodeURIComponent(value)).join("&");
+}
+
+function graphCommunityColor(id) {
+  const palette=["#437d87","#957448","#8572a0","#528262","#ad6364","#557bad"];
+  const index=(graphState().communities||[]).findIndex(c=>c.id===id);
+  return index>=0?palette[index%palette.length]:"#73838b";
+}
+
+function graphComparisonMarkup(result, catalog) {
+  if(!result)return '<p class="graph-map-note">选择至少两篇论文，查看它们共同和各自关联的主题、方法与数据集。</p>';
+  function entities(items){
+    return items?.length?items.map(item=>{
+      const papers=(item.paper_ids||[]).map(id=>catalog.get(id)?.name||id);
+      const label=escapeHTML(graphTypeNames[item.type]||item.type)+' · '+escapeHTML(item.name);
+      return item.page_id?'<button type="button" class="graph-entity-pill" data-map-wiki="'+escapeHTML(item.page_id)+'" title="'+escapeHTML(papers.join(" / "))+'">'+label+' ↗</button>':'<span class="graph-entity-pill">'+label+'</span>';
+    }).join(''):'<span class="muted">暂无关联对象</span>';
+  }
+  const shared=result.shared||[], partial=result.partial||[];
+  return '<section class="graph-compare-row"><h4>全部共有 <small>'+shared.length+'</small></h4><div>'+entities(shared)+'</div></section>'+
+    (partial.length?'<section class="graph-compare-row"><h4>部分论文共有</h4><div>'+partial.map(item=>'<div>'+entities([item])+'<small>'+escapeHTML((item.paper_ids||[]).map(id=>catalog.get(id)?.name||id).join('、'))+'</small></div>').join('')+'</div></section>':'')+
+    (result.paper_ids||[]).map(id=>'<section class="graph-compare-row"><h4>'+escapeHTML(catalog.get(id)?.name||id)+'<small>独有 '+(result.unique?.[id]||[]).length+'</small></h4><div>'+entities(result.unique?.[id])+'</div></section>').join('');
+}
+
+function renderGraphMapControls() {
+  const g=graphState(), opts=g.mapOptions, papers=g.paperCatalog, catalog=new Map(papers.map(p=>[p.id,p]));
+  const mode=opts.mode, groups=g.communities;
+  $$('[data-map-mode]').forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.mapMode===mode)));
+  $("#graph-community-panel").classList.toggle("hidden",mode!=="global");
+  $("#graph-paper-panel").classList.toggle("hidden",mode!=="paper");
+  $("#graph-compare-panel").classList.toggle("hidden",mode!=="compare");
+  const pending=mode==="compare"&&opts.papers.length<2;
+  $("#view-graph .graph-layout").classList.toggle("hidden",pending);
+  $("#view-graph .graph-toolbar").classList.toggle("hidden",pending);
+  $("#graph-stats").classList.toggle("hidden",pending);
+  $("#graph-library-note").classList.toggle("hidden",pending);
+  $("#graph-topic-overview").classList.toggle("hidden",mode!=="global");
+  $("#graph-topic-filter").classList.toggle("hidden",mode!=="global");
+  const years=[...new Set(papers.map(p=>p.year).filter(Number.isInteger))].sort((a,b)=>a-b);
+  for(const [key,id] of [["yearMin","min"],["yearMax","max"]]){
+    const field=$("#graph-year-"+id);
+    field.innerHTML='<option value="">不限</option>'+years.map(year=>'<option>'+year+'</option>').join('');
+    field.value=opts[key]||"";
+  }
+  const paperChoices=papers.filter(p=>(!opts.yearMin||p.year&&p.year>=opts.yearMin)&&(!opts.yearMax||p.year&&p.year<=opts.yearMax));
+  const card=(id,name,description,extra="")=>'<button type="button" class="graph-community-card" data-map-community="'+escapeHTML(id)+'" aria-pressed="'+String((opts.community||"")===id)+'" style="--community-color:'+graphCommunityColor(id)+'"><strong>'+escapeHTML(name)+'</strong><span>'+escapeHTML(description)+'</span>'+extra+'</button>';
+  $("#graph-community-count").textContent='全库 '+groups.length+' 个社区 · '+g.ungrouped.length+' 篇未分组论文';
+  $("#graph-community-list").innerHTML=(groups.length?card("","全部社区","查看全库知识对象"):'')+
+    groups.map(c=>card(c.id,c.name,c.paper_count+' 篇论文 · '+c.node_count+' 个知识对象','<small>'+escapeHTML((c.representative_entities||[]).slice(0,3).map(e=>e.name).join(' / '))+'</small>')).join('')+
+    (g.ungrouped.length?card("__unclassified__","未形成社区",g.ungrouped.length+' 篇论文未归入自动社区'):'')+
+    (!groups.length?'<p class="graph-map-note">论文之间出现共享主题、方法或数据集后，这里会显示自动社区。</p>':'');
+  $$('[data-map-community]',$("#graph-community-list")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,mode:"global",topic:"",community:button.dataset.mapCommunity})));
+  const picker=$("#graph-center-paper");
+  picker.innerHTML=graphPaperOptions(paperChoices,"选择库内论文");
+  picker.value=catalog.has(g.center)?g.center:"";
+  $$('[data-map-depth]').forEach(button=>button.setAttribute("aria-pressed",String(Number(button.dataset.mapDepth)===opts.depth)));
+  const related=$("#graph-related-papers"), eligible=new Set(paperChoices.map(p=>p.id));
+  const peers=g.relatedPapers.filter(p=>eligible.has(p.paper_id));
+  related.innerHTML=mode==="paper"&&catalog.has(g.center)?'<h4>相关论文 <small>按全库共享知识排序</small></h4>'+
+    (peers.map(p=>'<button class="graph-related-paper" type="button" data-map-related="'+escapeHTML(p.paper_id)+'"><strong>'+escapeHTML(p.name)+'</strong><span>'+escapeHTML((p.shared_entities||[]).map(e=>(graphTypeNames[e.type]||e.type)+' · '+e.name).join(' / '))+'</span></button>').join('')||'<p class="graph-map-note">当前年份范围内暂无相关论文推荐。</p>'):'';
+  $$('[data-map-related]',related).forEach(button=>button.addEventListener("click",()=>loadGraph(button.dataset.mapRelated,{...opts,mode:"paper"})));
+  const available=paperChoices.filter(p=>!opts.papers.includes(p.id)),compare=$("#graph-compare-paper");
+  compare.innerHTML=graphPaperOptions(available,"选择论文");
+  $("#graph-compare-add").disabled=!available.length||opts.papers.length>=12;
+  $("#graph-compare-selected").innerHTML=opts.papers.map(id=>'<button class="graph-entity-pill" type="button" data-remove-paper="'+escapeHTML(id)+'" aria-label="移除 '+escapeHTML(catalog.get(id)?.name||id)+'">'+escapeHTML(catalog.get(id)?.name||id)+' ×</button>').join('');
+  $$('[data-remove-paper]',$("#graph-compare-selected")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,papers:opts.papers.filter(id=>id!==button.dataset.removePaper)})));
+  const result=$("#graph-comparison");
+  result.innerHTML=mode==="compare"?graphComparisonMarkup(g.comparison,catalog):'';
+  $$('[data-map-wiki]',result).forEach(button=>button.addEventListener("click",()=>goToWikiPage(Number(button.dataset.mapWiki))));
+}
+
+function bindGraphMapControls() {
+  $$('[data-map-mode]').forEach(button=>button.addEventListener("click",()=>{
+    const g=graphState(), mode=button.dataset.mapMode, opts=g.mapOptions||{};
+    const picked=g.paperCatalog?.find(p=>p.id===g.selectedId)||g.paperCatalog?.find(p=>p.id===g.center)||
+      g.paperCatalog?.find(p=>(!opts.yearMin||p.year&&p.year>=opts.yearMin)&&(!opts.yearMax||p.year&&p.year<=opts.yearMax));
+    loadGraph(mode==="paper"?(picked?.id||""):"__all__",{mode,yearMin:opts.yearMin,yearMax:opts.yearMax,papers:opts.papers});
+  }));
+  $("#graph-center-paper").addEventListener("change",event=>{if(event.target.value)loadGraph(event.target.value,{...graphState().mapOptions,mode:"paper"});});
+  $$('[data-map-depth]').forEach(button=>button.addEventListener("click",()=>loadGraph(graphState().center,{...graphState().mapOptions,depth:Number(button.dataset.mapDepth)})));
+  $("#graph-compare-add").addEventListener("click",()=>{
+    const id=$("#graph-compare-paper").value, opts=graphState().mapOptions;
+    if(!id)return toast("请先选择论文");
+    if(opts&&opts.papers.length<12&&!opts.papers.includes(id))loadGraph("__all__",{...opts,papers:[...opts.papers,id]});
+  });
+  for(const id of ["min","max"])$("#graph-year-"+id).addEventListener("change",event=>{
+    const g=graphState(), opts=g.mapOptions||{}, yearMin=$("#graph-year-min").value,yearMax=$("#graph-year-max").value;
+    if(yearMin&&yearMax&&Number(yearMin)>Number(yearMax)){event.target.value=opts[id==="min"?"yearMin":"yearMax"]||"";return toast("起始年份应早于或等于截止年份");}
+    const inRange=g.paperCatalog.filter(p=>(!yearMin||p.year&&p.year>=yearMin)&&(!yearMax||p.year&&p.year<=yearMax));
+    const ids=new Set(inRange.map(p=>p.id)),papers=(opts.papers||[]).filter(p=>ids.has(p));
+    const center=opts.mode==="paper"&&g.paperCatalog.some(p=>p.id===g.center)&&!ids.has(g.center)?(inRange[0]?.id||""):g.center;
+    loadGraph(center,{...opts,papers,yearMin,yearMax});
+  });
+}
+
+async function loadGraph(center = "__all__", options = {}) {
   graphSave();
   const graph=graphState(),svg=$("#graph-canvas"),request=graph.requestId=(graph.requestId||0)+1;
+  const opts={...options,mode:options.mode||(center==="__all__"?"global":"paper"),depth:options.depth===2?2:1,papers:options.papers||[]};
   if(graph.emptyDetailHTML===undefined)graph.emptyDetailHTML=$("#graph-detail").innerHTML;
   graphMessage("正在读取图谱","加载真实知识对象与科研关系…");
   try{
     const [value,summary]=await Promise.all([
-      api("/api/graph/research?center="+encodeURIComponent(center)+"&depth=1&limit=220"),
+      api(graphMapRequest(center,opts)),
       api("/api/overview").catch(()=>null)
     ]);
     if(request!==graph.requestId)return;
     graph.libraryStats=summary;graph.hidden.clear();graph.selection.clear();graph.selectedId="";graph.selectedEdgeId="";graph.topicId="";
     graph.nodes=value.nodes||[];graph.edges=value.edges||[];graph.center=center==="__all__"?"__all__":value.center||"";
+    graph.mapOptions=opts;graph.communities=value.communities||[];graph.ungrouped=value.ungrouped_paper_ids||[];
+    graph.paperCatalog=value.paper_catalog||graph.nodes.filter(n=>n.type==="PAPER");graph.relatedPapers=value.related_papers||[];
+    graph.comparison=value.comparison||null;
+    graph.scopeNodes=value.scope_nodes??graph.nodes.length;
     graph.topicGroups=value.topic_groups||[];graph.totalNodes=value.all_nodes??value.stats?.nodes??graph.nodes.length;graph.totalEdges=value.all_edges??value.stats?.edges??graph.edges.length;
     graph.layouts=new Map();graph.layout=null;graph.pointer=null;graph.dragging=false;
     graph.visibleTypes=new Set(graph.nodes.map(node=>node.type));graph.scale=1;graph.panX=0;graph.panY=0;
@@ -1985,21 +2176,25 @@ async function loadGraph(center = "__all__") {
     const semantics=[...new Set(graph.edges.map(edge=>edge.semantic))].sort();
     $("#graph-edge-filter").innerHTML='<option value="">全部关系</option>'+semantics.map(key=>'<option value="'+escapeHTML(key)+'">'+escapeHTML(value.relation_labels?.[key]||graphRelationNames[key]||key)+'</option>').join("");
     $("#graph-edge-filter").value="";
-    $("#graph-topic-filter").innerHTML='<option value="">全部主题与未分类对象</option>'+graphTopicGroups().map(group=>'<option value="'+escapeHTML(group.id)+'">'+escapeHTML(group.name)+'</option>').join('');
-    $("#graph-topic-filter").value="";
+    const topicMenu=new Map(graphTopicGroups().map(group=>[group.id,group.name]));
+    if(opts.mode==="global")for(const group of graph.topicGroups)topicMenu.set(group.id,group.name);
+    $("#graph-topic-filter").innerHTML='<option value="">全部主题与未分类对象</option>'+[...topicMenu].map(([id,name])=>'<option value="'+escapeHTML(id)+'">'+escapeHTML(name)+'</option>').join('');
+    $("#graph-topic-filter").value=opts.topic||"";
     $("#graph-type-filters").innerHTML=Object.entries(value.node_types||{}).map(([type,count])=>'<label title="当前视图中的'+escapeHTML(graphTypeNames[type]||type)+'节点"><input type="checkbox" data-graph-type="'+escapeHTML(type)+'" checked>'+escapeHTML(graphTypeNames[type]||type)+' <small>'+count+'</small></label>').join("");
     $$('[data-graph-type]').forEach(input=>input.addEventListener("change",()=>{input.checked?graph.visibleTypes.add(input.dataset.graphType):graph.visibleTypes.delete(input.dataset.graphType);refreshGraphFilter();}));
     const global=center==="__all__";
     $("#graph-global").classList.toggle("active",global);$("#graph-global").textContent=global?"返回全图 / 清除主题筛选":"返回全图";
-    if($("#graph-view-badge"))$("#graph-view-badge").textContent=global?(graph.totalNodes>graph.nodes.length?"全局 · 部分已加载":"全局 · 全部对象"):"局部 · 一跳";
-    if($("#graph-stage-title"))$("#graph-stage-title").textContent=global?"研究知识全景":"以论文为中心，探索关联";
-    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=global?"离线力导向 · 全库对象自然分布，没有关系的对象仍保留，不补造关系。":"离线力导向 · 中心对象与直接邻居；拖拽节点探索，点击对象追溯证据。";
-    renderGraph();
+    renderGraphMapControls();renderGraph();
     if(!global&&graph.center)await selectGraphNode(graph.center);
     else if(graph.selectedId)await selectGraphNode(graph.selectedId);
   }catch(error){
     if(request!==graph.requestId)return;
     graph.nodes=[];graph.edges=[];graph.selectedId="";graph.selectedEdgeId="";graph.topicId="";graph.topicGroups=[];
+    graph.communities=[];graph.ungrouped=[];graph.relatedPapers=[];graph.comparison=null;graph.paperCatalog=graph.paperCatalog||[];
+    graph.mapOptions=opts;renderGraphMapControls();$("#graph-community-regions").innerHTML="";$("#graph-detail").innerHTML=graph.emptyDetailHTML;
+    for(const id of ["graph-stats","graph-topic-groups","graph-paper-list","graph-minimap","graph-library-note"])$("#"+id).innerHTML="";
+    $("#graph-view-badge").textContent="读取失败";
+    $("#graph-comparison").textContent=opts.mode==="compare"?(error.message||"暂时无法读取比较结果"):"";
     if(graph.g6){try{graph.g6.destroy();}catch(_){}graph.g6=null;}
     svg.innerHTML="";$("#graph-g6").classList.add("hidden");svg.classList.remove("hidden");
     $("#graph-visible-count").textContent="图谱尚未加载";
@@ -2148,6 +2343,7 @@ function bindEvents() {
   $("#graph-show-extracted")?.addEventListener("change",refreshGraphFilter);
   $("#graph-show-derived")?.addEventListener("change",refreshGraphFilter);
   $("#graph-extract").addEventListener("click", reextractGraph);
+  bindGraphMapControls();
   $("#graph-zoom-in").addEventListener("click",()=>graphZoom(1.18));
   $("#graph-zoom-out").addEventListener("click",()=>graphZoom(1/1.18));
   $("#graph-reset").addEventListener("click",()=>graphFit(false));

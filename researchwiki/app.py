@@ -444,7 +444,7 @@ def ingest(
             chunk_config=config.retrieval.get("chunking", {}),
         )
         db.update_paper_status(file_hash, "EXTRACTING")
-        base = extract_basic(document, source_path=source_path, workspace_root=config.root)
+        base = extract_basic(document, source_path=source_path, workspace_root=config.root, source_hash=file_hash)
         header = header_metadata(source_path, str(config.parser.get("grobid_url") or ""))
         _apply_header_metadata(base, document, header)
         if mode == "basic":
@@ -629,6 +629,8 @@ def delete_source(config: Config, source_id: str, delete_raw: bool = True) -> Di
             config.root / "data" / "extractions" / (source_id + ".json"),
             config.root / "data" / "analyses" / (source_id + ".md"),
             config.root / "data" / "claims" / (source_id + ".json"),
+            config.root / "data" / "bibliography" / (source_id + ".json"),
+            config.root / "data" / "catalog" / (source_id + ".json"),
         ]
         if re.fullmatch(r"[a-f0-9]{64}", source_id):
             candidates.append(config.root / "data" / "ingest_checkpoints" / source_id)
@@ -844,7 +846,7 @@ def parse_only(
 ) -> StructuredPaper:
     path = Path(source).expanduser().resolve()
     document = _parse_document(config, path)
-    base = extract_basic(document, source_path=path, workspace_root=config.root)
+    base = extract_basic(document, source_path=path, workspace_root=config.root, source_hash=_hash_file(path))
     header = header_metadata(path, str(config.parser.get("grobid_url") or ""))
     _apply_header_metadata(base, document, header)
     if mode == "basic":

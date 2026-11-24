@@ -12,6 +12,7 @@ from typing import Dict, Optional
 
 from ..models import EntityMention, ParsedDocument, StructuredPaper
 from .bibliography import extract_bibliography
+from .catalog import catalog_bibliography
 
 
 KNOWN_DATASETS: Dict[str, str] = {
@@ -177,11 +178,14 @@ def extract_basic(
     document: ParsedDocument,
     source_path: Optional[Path] = None,
     workspace_root: Optional[Path] = None,
+    *, source_hash: str = "",
 ) -> StructuredPaper:
     """Return facts clearly visible in the document, with no model invocation."""
     head = (document.text or "")[:14000]
     full = document.text or ""
     bibliography = extract_bibliography(document, source_path)
+    if workspace_root is not None and source_hash:
+        bibliography = catalog_bibliography(workspace_root, source_hash, bibliography)
     datasets = []
     for name, pattern in _catalog(workspace_root).items():
         if re.search(pattern, full, re.I):

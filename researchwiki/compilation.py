@@ -13,7 +13,7 @@ import re
 import tempfile
 import uuid
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -21,13 +21,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from .config import Config
+from .extraction.catalog import load_catalog
 from .extraction.synthesis import load_topic_synthesis
 from .extraction.quality import QualityGateError, assess_paper
 from .index.database import Database
 from .models import ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
-from .wiki.routing import select_wiki_entities
+from .wiki.routing import catalog_headings, select_wiki_entities
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
     wiki_links,
@@ -68,6 +69,8 @@ class _Source:
     document: ParsedDocument
     extraction_hash: str
     claims: Dict[str, Any]
+    has_catalog_headings: bool = False
+    catalog_doi: str = ""
 
 
 class CompilationService:
@@ -173,9 +176,30 @@ class CompilationService:
                 # source, with human decisions bound by the verifier to digests.
                 from .verification import verify_paper
                 bundle = verify_paper(paper, document, source_id, existing=existing)
+                headings = {}
+                record = load_catalog(self.config.root, source_id, paper.title)
+                bibliography = paper.extraction_meta.get("bibliographic")
+                publisher = bibliography.get("publisher") if isinstance(bibliography, dict) else None
+                doi = ""
+                if record and isinstance(publisher, dict) and all(
+                    publisher.get(key) == record.get(key) for key in ("source_hash", "url", "doi")
+                ):
+                    doi = record.get("doi") or ""
+                if doi:
+                    stable_payload["catalog_doi"] = doi
                 if paper.extraction_mode == "basic":
                     bundle["claims"] = []
-                source = _Source(source_id, paper, raw, item["raw_path"], document, _digest(stable_payload), bundle)
+                    headings = catalog_headings(record, document)
+                    if headings:
+                        # Apply catalog terms only to this navigation projection.
+                        # The extraction cache and verifier still see the original basic card.
+                        paper = replace(paper, **headings)
+                        stable_payload["catalog_headings"] = {
+                            kind: [term if isinstance(term, str) else term.name for term in terms]
+                            for kind, terms in headings.items()
+                        }
+                source = _Source(source_id, paper, raw, item["raw_path"], document,
+                                 _digest(stable_payload), bundle, bool(headings), doi)
                 supported = self._verified_claims(source, diagnostics)
                 item.update(title=paper.title, ready=True, evidence_pages=len(document.pages),
                             supported_claims=len(supported), pending_claims=len(bundle.get("claims", [])) - len(supported),
@@ -267,7 +291,7 @@ class CompilationService:
             selected = select_wiki_entities(
                 paper, claims, self.entities.resolve, self.config.wiki_granularity
             )
-            if paper.extraction_mode != "basic":
+            if paper.extraction_mode != "basic" or source.has_catalog_headings:
                 for kind, values in (("method", paper.methods), ("dataset", paper.datasets), ("topic", paper.topics)):
                     for original in values:
                         name = original if isinstance(original, str) else original.name
@@ -468,6 +492,8 @@ class CompilationService:
             paper = source.paper
             front.update(source=source.raw_path, source_hash=source.source_id,
                          authors=paper.authors, year=paper.year)
+            if source.catalog_doi:
+                front.update(doi=source.catalog_doi, doi_source="publisher_catalog", doi_source_hash=source.source_id)
             lines = ["# " + literal(paper.title), "", "## 基本信息", "",
                      "作者：" + (literal(", ".join(paper.authors)) or "未提供"),
                      "年份：" + str(paper.year or "未提供"), "",
@@ -508,9 +534,10 @@ class CompilationService:
                               literal(claim["statement"]) + f" [{index}]", ""])
             if not claims:
                 lines.extend(["暂无可作为受支持论断发布的原文陈述；上述阅读内容尚待核验。", ""])
-            if paper.extraction_mode != "basic":
+            if paper.extraction_mode != "basic" or source.has_catalog_headings:
                 lines.extend(["<!-- pending-reading:start -->", "## 关联知识", "",
-                              "以下为抽取的知识导航，不代表其用途或实验结论已经通过审核。", ""])
+                              "按本库标引词与原文首页匹配，可由此浏览相关论文。" if source.has_catalog_headings
+                              else "以下为抽取的知识导航，不代表其用途或实验结论已经通过审核。", ""])
                 claim_mentions: Dict[str, List[str]] = {
                     "method": [], "dataset": [], "topic": []
                 }
@@ -552,7 +579,7 @@ class CompilationService:
                               (first_entity_field(kind, "role") or "尚无明确任务说明。"), "",
                               "## 统计信息", "",
                               (first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), "",
-                              "## 使用该数据集的论文", ""])
+                              "## 关联论文与用途记录", ""])
                 for source, _description, role in contributors:
                     lines.append("- [[" + source.paper.title + "]]" +
                                  ("：" + literal(role) if str(role or "").strip() else ""))
