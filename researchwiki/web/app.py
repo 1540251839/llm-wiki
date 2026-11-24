@@ -334,6 +334,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app = FastAPI(title="ResearchWiki", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.ingest_executor = ingest_executor
+    from .experiments import register_experiment_routes
+    register_experiment_routes(app, config, _INGEST_LOCK)
     entity_governance = EntityGovernanceService(config)
     app.state.entity_governance = entity_governance
     identity_db = Database(config.db_path)
@@ -1015,6 +1017,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         page["path"] = _relative_name(config.root, str(page.get("path") or ""))
         metadata = parse_frontmatter(str(page.get("content") or ""))
         page["display_title"] = str(metadata.get("display_title") or page["title"])
+        if page["type"] == "paper":
+            page["experiment_source_id"] = metadata.get("source_hash")
         declared_sources = metadata.get("sources") or []
         if not isinstance(declared_sources, list):
             declared_sources = []

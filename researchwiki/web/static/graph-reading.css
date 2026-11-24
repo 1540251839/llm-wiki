@@ -46,3 +46,10 @@
 .map-bridge-list summary { cursor: pointer; }
 .map-bridge-link { display: inline-block; vertical-align: top; margin: .35rem .3rem 0 0; padding: .2rem .5rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--panel); color: var(--text); font: inherit; font-size: .78rem; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
 .map-bridge-link:is(:hover,:focus-visible) { color: var(--blue); border-color: var(--blue); }
+.experiment-body { padding: .7rem; font-size: .85rem; }
+.experiment-body details { margin-block: .5rem; }
+.experiment-scroll { overflow: auto; max-height: 24rem; }
+.experiment-body table { border-collapse: collapse; width: 100%; }
+.experiment-body :is(th,td) { padding: .4rem .55rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+.experiment-body select { max-width: min(20rem, 60vw); }
+.experiment-body li small { display: block; color: var(--muted); }

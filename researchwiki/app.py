@@ -412,7 +412,8 @@ def ingest(
         if duplicate and duplicate["status"] == "INDEXED":
             previous_record = db.get_paper(file_hash)
         structured_path = config.root / "data" / "extractions" / (file_hash + ".json")
-        for cached in (structured_path, config.root / "data" / "claims" / (file_hash + ".json"),
+        from .extraction.experiments import cache_path, extract_tables
+        for cached in (structured_path, cache_path(config.root, file_hash), config.root / "data" / "claims" / (file_hash + ".json"),
                        config.root / "data" / "analyses" / (file_hash + ".md")):
             previous_cache[cached] = cached.read_bytes() if cached.is_file() else None
         if focus and previous_cache[structured_path] is None:
@@ -493,6 +494,8 @@ def ingest(
                 + paper.title
                 + "'. Review the extraction before retrying to avoid overwriting its Wiki page."
             )
+        if raw_path.suffix.lower() == ".pdf":
+            extract_tables(config.root, raw_path, file_hash)
         paper.source_path = str(source_path)
         paper.source_hash = file_hash
         db.upsert_paper(file_hash, paper.title, paper.authors, paper.year, str(source_path), str(raw_path), "EXTRACTED")
@@ -632,6 +635,7 @@ def delete_source(config: Config, source_id: str, delete_raw: bool = True) -> Di
             config.root / "data" / "claims" / (source_id + ".json"),
             config.root / "data" / "bibliography" / (source_id + ".json"),
             config.root / "data" / "catalog" / (source_id + ".json"),
+            config.root / "data" / "experiments" / (source_id + ".json"),
         ]
         if re.fullmatch(r"[a-f0-9]{64}", source_id):
             candidates.append(config.root / "data" / "ingest_checkpoints" / source_id)

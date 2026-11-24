@@ -280,6 +280,7 @@ async function openDocument(id) {
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
       ${renderBibliographicDetails(item)}
+      <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
       ${item.error_message || job.error_message || job.last_error ? `<div class="detail-section"><h3>失败日志</h3><pre class="failure-log">${escapeHTML(item.error_message || job.error_message || job.last_error)}</pre></div>` : ""}
@@ -299,6 +300,7 @@ async function openDocument(id) {
         <button class="danger" id="delete-document">移到回收区</button>
         ${item.retryable ? `<button class="secondary" id="retry-document-high">高质量重试</button><button class="primary" id="retry-document">标准重试</button>` : ""}
       </div>`;
+    if (item.file_type === "pdf") window.ResearchExperiments?.documentPanel($("#document-experiments"), item.id);
     $$('[data-related-page]', root).forEach((button) => button.addEventListener("click", () => goToWikiPage(button.dataset.relatedPage, button.dataset.relatedTitle)));
     $("#enrich-document")?.addEventListener("click", async () => {
       if (!window.confirm("将调用模型更新自动生成的知识内容；原始英文和人工笔记会保留。继续吗？")) return;
@@ -810,6 +812,7 @@ async function openWikiPage(button) {
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <div id="wiki-experiments"></div>
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
@@ -824,6 +827,7 @@ async function openWikiPage(button) {
         <p class="wiki-location">${escapeHTML(page.path)}</p>
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
+    if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
     bindWikiLinks(root);
     $("#wiki-to-ask", root)?.addEventListener("click", () => {
       if (state.askController) return toast("请先等待当前问答完成");
@@ -3120,6 +3124,7 @@ function renderGraphMapControls() {
   $("#graph-compare-add").disabled=!available.length||opts.papers.length>=12;
   $("#graph-compare-selected").innerHTML=opts.papers.map(id=>'<button class="graph-entity-pill" type="button" data-remove-paper="'+escapeHTML(id)+'" aria-label="移除 '+escapeHTML(catalog.get(id)?.name||id)+'">'+escapeHTML(catalog.get(id)?.name||id)+' ×</button>').join('');
   $$('[data-remove-paper]',$("#graph-compare-selected")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,papers:opts.papers.filter(id=>id!==button.dataset.removePaper)})));
+  window.ResearchExperiments?.comparisonPanel($("#experiment-comparison"), mode==="compare" && g.comparison ? g.comparison.paper_ids.map(id=>catalog.get(id)?.page_id).filter(Boolean) : []);
   const result=$("#graph-comparison");
   result.innerHTML=mode==="compare"?graphComparisonMarkup(g.comparison,catalog):'';
   $$('[data-map-wiki]',result).forEach(button=>button.addEventListener("click",()=>goToWikiPage(Number(button.dataset.mapWiki))));
@@ -3211,6 +3216,7 @@ async function loadGraph(center = "__all__", options = {}) {
     graph.mapOptions=opts;renderGraphMapControls();$("#graph-community-summary").hidden=true;$("#graph-community-regions").innerHTML="";$("#graph-detail").innerHTML=graph.emptyDetailHTML;
     for(const id of ["graph-stats","graph-topic-groups","graph-paper-list","graph-minimap","graph-library-note"])$("#"+id).innerHTML="";
     $("#graph-view-badge").textContent="读取失败";
+    window.ResearchExperiments?.comparisonPanel($("#experiment-comparison"), []);
     $("#graph-comparison").textContent=opts.mode==="compare"?(error.message||"暂时无法读取比较结果"):"";
     if(graph.g6){try{graph.g6.destroy();}catch(_){}graph.g6=null;}
     svg.innerHTML="";$("#graph-g6").classList.add("hidden");svg.classList.remove("hidden");
