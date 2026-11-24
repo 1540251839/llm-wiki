@@ -2326,6 +2326,8 @@ function renderGraph() {
 function graphCanvasHint(level) {
   const caption={overview:"全局概览",community:"主要对象",detail:"节点细节"}[level];
   $(".graph-canvas-hint").textContent=caption+" · 拖拽平移 · Ctrl / ⌘ + 滚轮缩放";
+  const indicator=$("#graph-zoom-indicator");
+  if(indicator)indicator.textContent={overview:"01 / 全景阅读",community:"02 / 关联探索",detail:"03 / 细节阅读"}[level]||caption;
 }
 
 function graphG6Data(nodes,edges) {
