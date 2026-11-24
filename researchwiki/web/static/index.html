@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261013-entity-governance-2" />
+  <link rel="stylesheet" href="/assets/styles.css?v=20261124-graph-trust-1" />
   </head>
   <body>
     <div class="shell">
@@ -168,24 +168,31 @@
             <div class="graph-filter-row">
               <label class="search-field"><span aria-hidden="true">⌕</span><input id="graph-search" type="search" placeholder="查找论文、方法、数据集…" aria-label="搜索图谱节点" /></label>
               <div id="graph-type-filters" class="graph-filters" role="group" aria-label="当前视图的知识对象类型"></div>
-              <label class="graph-extracted-toggle"><input id="graph-show-extracted" type="checkbox" checked />显示待核验抽取关联</label>
+              <select id="graph-topic-filter" aria-label="按研究主题聚焦"><option value="">全部主题与未分类对象</option></select>
+              <select id="graph-trust-filter" aria-label="关系证据层级"><option value="">原文支持与待核验</option><option value="verified">仅原文支持</option><option value="extracted">仅待核验关联</option><option value="derived">仅派生导航</option></select>
               <select id="graph-edge-filter" aria-label="图谱关系类型"><option value="">全部关系</option></select>
             </div>
             <div class="graph-tool-row">
               <p class="graph-toolbar-note"><span class="graph-live-dot" aria-hidden="true"></span><span id="graph-status" role="status" aria-live="polite">从论文与证据中连接知识</span></p>
               <div class="graph-view-actions">
-                <button class="secondary" data-jump="entities" type="button">实体去重审核</button>
-                <button class="secondary" id="graph-global">查看全部论文</button>
-                <button class="secondary" id="graph-enable-g6" title="默认已支持离线力导向，可联网切换 G6 增强引擎">G6 增强引擎</button>
-                <button class="primary" id="graph-extract" title="用已有知识对象重建关系，不调用模型">重建关系</button>
+                <button class="secondary" id="graph-global">返回全图</button>
+                <details class="graph-more-actions"><summary>高级操作</summary><div>
+                  <label class="graph-extracted-toggle"><input id="graph-show-extracted" type="checkbox" checked />显示待核验关联</label>
+                  <label class="graph-extracted-toggle"><input id="graph-show-derived" type="checkbox" />显示派生导航</label>
+                  <button class="secondary" data-jump="entities" type="button">实体去重审核</button>
+                  <button class="secondary" id="graph-enable-g6" title="默认已支持离线力导向，可联网切换 G6 增强引擎">G6 增强引擎</button>
+                  <button class="secondary" id="graph-extract" title="用已有知识对象重建关系，不调用模型">重建关系</button>
+                </div></details>
               </div>
             </div>
           </div>
           <div class="graph-stats" id="graph-stats"></div>
           <p class="graph-library-note" id="graph-library-note" role="status"></p>
           <section class="panel graph-paper-list hidden" id="graph-paper-list" aria-label="全库论文导航"></section>
+          <section class="panel graph-topic-overview" id="graph-topic-overview" aria-label="研究主题导航"><div class="graph-topic-heading"><strong>按研究主题探索</strong><small>分组来自已加载 Topic 关联，仅作导航；一篇论文可以属于多个组。</small></div><div id="graph-topic-groups" class="graph-topic-groups"></div></section>
           <div class="graph-layout">
             <article class="panel graph-panel">
+              <details class="graph-layout-tools"><summary>高级布局操作 <span>框选、固定、隐藏与撤销</span></summary>
               <div class="graph-edit-toolbar" role="toolbar" aria-label="图谱选择与布局工具">
                 <div><button data-graph-action="pan" class="secondary active" title="平移模式（V）" aria-pressed="true">平移</button><button data-graph-action="box" class="secondary" title="框选模式（B），或按 Shift 拖动空白处" aria-pressed="false">框选</button></div>
                 <span id="graph-selection-count" role="status" aria-live="polite">已选 0 个对象</span>
@@ -195,6 +202,7 @@
                 <button data-graph-action="undo" class="secondary" title="撤销移动/固定/隐藏（Ctrl/Cmd+Z）">撤销</button><button data-graph-action="redo" class="secondary" title="重做（Ctrl/Cmd+Shift+Z）">重做</button>
                 <button data-graph-action="restore" class="secondary">恢复隐藏</button><button data-graph-action="layout" class="secondary">重新布局</button><button id="graph-fullscreen" class="secondary">全屏</button>
               </div>
+              </details>
               <div class="graph-stage-head">
                 <div class="graph-stage-heading"><p class="eyebrow">FORCE-DIRECTED KNOWLEDGE</p><h3 id="graph-stage-title">知识关系网络</h3><p id="graph-stage-subtitle">用力导向探索论文与知识对象，点击节点阅读关系和原文证据。</p></div>
                 <span class="graph-view-badge" id="graph-view-badge">全局 · 全部对象</span>
@@ -214,10 +222,10 @@
               </div>
               <div class="graph-stage-foot">
                 <div class="graph-type-legend" aria-label="知识对象颜色图例"><span data-type="paper"><i></i>论文</span><span data-type="method"><i></i>方法</span><span data-type="dataset"><i></i>数据集</span><span data-type="topic"><i></i>主题</span></div>
-                <span class="graph-relation-key">实线：既有关联 · 虚线：抽取关联（待核验）</span><span id="graph-visible-count"></span>
+                <span class="graph-relation-key"><i class="verified"></i>实线：原文支持 <i class="extracted"></i>虚线：待核验 <i class="derived"></i>点线：派生导航（默认隐藏）</span><span id="graph-visible-count"></span>
               </div>
             </article>
-            <aside class="panel graph-detail" id="graph-detail"><div class="graph-detail-empty"><span class="graph-detail-symbol" aria-hidden="true">↗</span><p class="eyebrow">KNOWLEDGE INSPECTOR</p><h3>从一个知识对象开始</h3><p>点击节点查看关联关系，阅读 Wiki，并回到原文证据。</p><small>Ctrl/⌘ + 单击多选 · Shift + 拖动框选<br>拖动选区内节点成组移动 · 空格临时平移</small></div></aside>
+            <aside class="panel graph-detail" id="graph-detail" aria-live="polite"><div class="graph-detail-empty"><span class="graph-detail-symbol" aria-hidden="true">↗</span><p class="eyebrow">KNOWLEDGE INSPECTOR</p><h3>选择对象或一条关系</h3><p>点击节点阅读 Wiki；点击连线查看它为什么存在、核验状态与原文证据。</p><small>主题分组只提供导航，不代表研究分类已核验。<br>高级布局操作中保留框选、固定、隐藏与撤销。</small></div></aside>
           </div>
           <details class="advanced-details"><summary>高级：检查检索索引</summary><article class="panel table-panel retrieval-panel"><div class="section-head"><div><p class="eyebrow">RETRIEVAL OBJECTS</p><h3>检索检查</h3></div><span class="truth-label">当前真实索引</span></div><form id="retrieval-form" class="toolbar"><label class="search-field"><input id="retrieval-input" type="search" required maxlength="500" placeholder="输入关键词，检查问答实际可用的知识页" /></label><button class="primary" type="submit">检索</button></form><div id="retrieval-results" class="retrieval-results"><div class="empty-state">查看命中的主题、得分与证据来源。</div></div></article></details>
         </section>
@@ -332,6 +340,6 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="/assets/app.js?v=20261013-entity-governance-2" defer></script>
+  <script src="/assets/app.js?v=20261124-graph-trust-1" defer></script>
   </body>
 </html>

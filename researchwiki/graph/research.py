@@ -1,19 +1,21 @@
 """A research-reader graph projection, separate from the audit/debug graph contract.
 
-Four object types only. Relations are projected from typed Wiki links; a
-mere dataset mention is NOT labeled as experimentally evaluated on.
+Four object types only. Wiki links and extraction associations are navigation,
+not facts. Only source-validated, entity-bound experimental claims create a
+verified relation. Projection never writes data or calls a model.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from collections import Counter, defaultdict, deque
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, Optional
+from urllib.parse import urlencode
 
 from ..index.database import Database
-from ..wiki.manager import normalize_name, parse_frontmatter
+from ..wiki.manager import parse_frontmatter
 from ..wiki.entities import load_entity_registry
 from ..qa.retrieval import _validated_span
 from types import SimpleNamespace
@@ -97,6 +99,98 @@ def _dataset_role(quote: str, name: str) -> str:
     return ""
 
 
+def _relation_edge(source: str, target: str, relation: str, origin: str,
+                   source_id: str = "", supports: Optional[list[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """An explicit trust contract; absence of evidence can never imply support.
+
+    Evidence objects use the same stable raw-span key as original-text search.
+    Multiple claims can share a quote, so each span is sent only once with its
+    own claim IDs. Private absolute paths from the validator are not exposed.
+    """
+    evidence: Dict[str, Dict[str, Any]] = {}
+    claim_ids = []
+    for support in supports or []:
+        claim_id, span = support["claim_id"], support["span"]
+        reference = (f"raw:{source_id}:{span['page_number']}:"
+                     f"{span['char_start']}:{span['char_end']}")
+        if claim_id not in claim_ids:
+            claim_ids.append(claim_id)
+        if reference in evidence:
+            if claim_id not in evidence[reference]["claim_ids"]:
+                evidence[reference]["claim_ids"].append(claim_id)
+            continue
+        parser_id = str(span.get("parser_id") or "")
+        parser_version = str(span.get("parser_version") or "")
+        query: Dict[str, Any] = {"page": span["page_number"], "start": span["char_start"],
+                                 "end": span["char_end"]}
+        if parser_id:
+            query["parser_id"] = parser_id
+        if parser_version:
+            query["parser_version"] = parser_version
+        evidence[reference] = {
+            "evidence_ref": reference, "claim_id": claim_id, "claim_ids": [claim_id],
+            "source_id": source_id, "page_number": span["page_number"],
+            "char_start": span["char_start"], "char_end": span["char_end"],
+            "locator": span["locator"], "evidence_text": span["evidence_text"],
+            "parser_id": parser_id, "parser_version": parser_version,
+            "source_hash_verified": True,
+            "filename": Path(str(span.get("original_name") or "source")).name,
+            "evidence_url": f"/api/documents/{source_id}/evidence?" + urlencode(query),
+            "file_url": f"/api/documents/{source_id}/file?inline=true#page={span['page_number']}",
+        }
+    verified = bool(evidence)
+    key = (source, target, relation)
+    edge = {
+        "id": "edge:" + hashlib.sha256("|".join(key).encode()).hexdigest()[:18],
+        "source": source, "target": target, "semantic": relation, "relation": relation,
+        "label": LABELS[relation], "trust_level": "verified" if verified else "extracted",
+        "verification_status": "supported" if verified else "pending_review",
+        "relation_origin": "verified_claim" if verified else origin,
+        "claim_ids": claim_ids, "evidence_refs": list(evidence),
+        "evidence_items": list(evidence.values()),
+    }
+    if source_id:
+        edge["source_id"] = source_id
+    if verified:
+        # Preserve the old single-evidence fields for existing API clients.
+        first = edge["evidence_items"][0]
+        edge.update({"claim_id": first["claim_id"], "locator": first["locator"],
+                     "page_number": first["page_number"], "char_start": first["char_start"],
+                     "char_end": first["char_end"], "evidence": first["evidence_text"]})
+    return edge
+
+
+def _topic_groups(nodes: list[Dict[str, Any]], edges: list[Dict[str, Any]],
+                  visible: set[str]) -> list[Dict[str, Any]]:
+    """Overlapping reading groups based on real Topic associations, not a taxonomy.
+
+    A paper can belong to several groups. Group membership is navigation only:
+    it does not turn any underlying extracted relation into an approved fact.
+    """
+    by_id = {node["id"]: node for node in nodes}
+    adjacency: Dict[str, set[str]] = defaultdict(set)
+    for edge in edges:
+        adjacency[edge["source"]].add(edge["target"])
+        adjacency[edge["target"]].add(edge["source"])
+    groups = []
+    for topic in sorted((node for node in nodes if node["type"] == "TOPIC"),
+                        key=lambda node: (node["name"].casefold(), node["id"])):
+        papers = {node_id for node_id in adjacency[topic["id"]]
+                  if by_id.get(node_id, {}).get("type") == "PAPER"}
+        members = {topic["id"], *papers}
+        for paper in papers:
+            members.update(node_id for node_id in adjacency[paper]
+                           if by_id.get(node_id, {}).get("type") in {"METHOD", "DATASET"})
+        visible_members = members & visible
+        groups.append({"id": topic["id"], "topic_id": topic["id"], "name": topic["name"],
+                       "node_ids": sorted(members), "paper_ids": sorted(papers),
+                       "node_count": len(members), "paper_count": len(papers),
+                       "visible_node_ids": sorted(visible_members),
+                       "visible_node_count": len(visible_members),
+                       "basis": "existing_topic_associations", "verification_status": "navigation_only"})
+    return groups
+
+
 def project_research_graph(
     database: Database, workspace: Path, center: Optional[str] = None,
     depth: int = 1, limit: int = 120, wiki_root: Optional[Path] = None,
@@ -159,9 +253,9 @@ def project_research_graph(
             continue
         relation = {"topic": "STUDIES_TOPIC", "method": "REFERENCES_METHOD",
                     "dataset": "MENTIONS_DATASET"}[target["type"]]
-        support = {}
+        source_hash = str(metadata[sid].get("source_hash") or "")
+        supports_by_role: Dict[str, list[Dict[str, Any]]] = defaultdict(list)
         if target["type"] == "dataset":
-            source_hash = str(metadata[sid].get("source_hash") or "")
             for claim in claims_by_source.get(source_hash, []):
                 if (not isinstance(claim, dict) or not isinstance(claim.get("verification"), dict)
                         or claim["verification"].get("status") != "supported"
@@ -169,11 +263,18 @@ def project_research_graph(
                         or not isinstance(claim.get("entities"), list)
                         or not isinstance(claim.get("evidence"), dict)):
                     continue
-                entities = [entry for entry in claim["entities"] if isinstance(entry, dict)
-                            and entry.get("type") == "dataset" and isinstance(entry.get("name"), str)
-                            and entry["name"].strip()
-                            and entity_registry.resolve("dataset", entry["name"])["canonical_id"]
-                            == entity_registry.resolve("dataset", target["title"])["canonical_id"]]
+                if (claim.get("source_id") not in (None, "", source_hash)
+                        or claim["evidence"].get("source_id") not in (None, "", source_hash)):
+                    continue
+                try:
+                    target_identity = entity_registry.resolve("dataset", target["title"])["canonical_id"]
+                    entities = [entry for entry in claim["entities"] if isinstance(entry, dict)
+                                and entry.get("type") == "dataset" and isinstance(entry.get("name"), str)
+                                and entry["name"].strip()
+                                and entity_registry.resolve("dataset", entry["name"])["canonical_id"] == target_identity]
+                except ValueError:
+                    # Ambiguous/untrusted aliases cannot authorize a fact edge.
+                    continue
                 if not entities:
                     continue
                 span = _validated_span(SimpleNamespace(root=workspace), database,
@@ -185,24 +286,23 @@ def project_research_graph(
                 role = next((found for entry in entities
                              if (found := _dataset_role(span["evidence_text"], str(entry["name"])))), "")
                 if role:
-                    relation = role
-                    support = {"claim_id": claim["claim_id"], "source_id": source_hash,
-                               "verification_status": "supported", "locator": span["locator"],
-                               "page_number": span["page_number"], "char_start": span["char_start"],
-                               "char_end": span["char_end"], "evidence": span["evidence_text"]}
-                    break
-        edge_id = (node_ids[sid], node_ids[tid], relation)
-        if edge_id in seen:
-            continue
-        seen.add(edge_id)
-        edges.append({
-            "id": "edge:" + hashlib.sha256("|".join(edge_id).encode()).hexdigest()[:18],
-            "source": node_ids[sid], "target": node_ids[tid],
-            "semantic": relation, "label": LABELS[relation],
-            **support,
-        })
-        degree[node_ids[sid]] += 1
-        degree[node_ids[tid]] += 1
+                    parsed = validated_documents.get((source_hash, str(span.get("parser_id") or "")))
+                    document = parsed[0] if parsed else None
+                    span = {**span,
+                            "parser_id": span.get("parser_id") or getattr(document, "parser_id", ""),
+                            "parser_version": span.get("parser_version") or getattr(document, "parser_version", "")}
+                    supports_by_role[role].append({"claim_id": claim["claim_id"], "span": span})
+        # Distinct verified roles are distinct facts. Repeated claims/spans for
+        # the same role are aggregated rather than rendered as parallel edges.
+        for semantic in sorted(supports_by_role) if supports_by_role else [relation]:
+            edge_id = (node_ids[sid], node_ids[tid], semantic)
+            if edge_id in seen:
+                continue
+            seen.add(edge_id)
+            edges.append(_relation_edge(node_ids[sid], node_ids[tid], semantic, "wiki_link",
+                                        source_hash, supports_by_role.get(semantic)))
+            degree[node_ids[sid]] += 1
+            degree[node_ids[tid]] += 1
     # Navigation-only fallback from the existing active compiler manifest.
     # No cache/schema writes, Claim promotion, or model calls. Stronger existing
     # links always win, and entities remain bound to their own source papers.
@@ -236,13 +336,7 @@ def project_research_graph(
             if pair in connected_pairs:
                 continue
             relation = "EXTRACTED_ASSOCIATION"
-            edge_key = (*pair, relation)
-            edges.append({
-                "id": "edge:" + hashlib.sha256("|".join(edge_key).encode()).hexdigest()[:18],
-                "source": pair[0], "target": pair[1], "semantic": relation,
-                "label": LABELS[relation], "source_id": str(source_id),
-                "verification_status": "pending_review", "relation_origin": "compiler_manifest",
-            })
+            edges.append(_relation_edge(pair[0], pair[1], relation, "compiler_manifest", str(source_id)))
             connected_pairs.add(pair)
             degree[pair[0]] += 1
             degree[pair[1]] += 1
@@ -285,6 +379,10 @@ def project_research_graph(
         "all_nodes": len(all_nodes), "all_edges": len(all_edges),
         "visible_nodes": len(nodes),
         "node_types": dict(Counter(node["type"] for node in nodes)),
+        "trust_counts": dict(Counter(edge["trust_level"] for edge in edges)),
+        "all_trust_counts": dict(Counter(edge["trust_level"] for edge in all_edges)),
+        "topic_groups": _topic_groups(all_nodes, all_edges, {node["id"] for node in nodes}),
+        "topic_grouping": "overlapping_navigation_not_taxonomy",
         "relation_labels": LABELS,
         "mode": "research",
     }

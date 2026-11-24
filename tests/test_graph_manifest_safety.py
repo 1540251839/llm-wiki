@@ -62,7 +62,9 @@ def _assert_navigation(graph, ids):
         (ids["paper"], ids["method"], "REFERENCES_METHOD"),
         (ids["paper"], ids["dataset"], "MENTIONS_DATASET"),
     }
-    assert all("verification_status" not in edge for edge in graph["edges"])
+    assert all(edge["verification_status"] == "pending_review" for edge in graph["edges"])
+    assert all(edge["trust_level"] == "extracted" for edge in graph["edges"])
+    assert all(not edge["claim_ids"] and not edge["evidence_refs"] for edge in graph["edges"])
 
 
 @pytest.mark.parametrize("manifest", [
@@ -131,4 +133,6 @@ def test_mixed_invalid_records_keep_verified_and_pending_relations_distinct(grap
     degraded = project_research_graph(database, root, center="__all__")
     dataset_edge = next(edge for edge in degraded["edges"] if by_id[edge["target"]] == ids["dataset"])
     assert dataset_edge["semantic"] == "MENTIONS_DATASET"
-    assert "verification_status" not in dataset_edge
+    assert dataset_edge["verification_status"] == "pending_review"
+    assert dataset_edge["trust_level"] == "extracted"
+    assert dataset_edge["evidence_refs"] == []

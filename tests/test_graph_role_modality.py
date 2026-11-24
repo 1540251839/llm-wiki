@@ -92,7 +92,11 @@ def test_supported_quote_does_not_promote_negated_or_planned_graph_use(tmp_path,
     edges = [edge for edge in graph["edges"] if edge["target"] in dataset_ids]
     assert len(edges) == 1 and edges[0]["semantic"] == role
     if role == "MENTIONS_DATASET":
-        assert "verification_status" not in edges[0]
+        assert edges[0]["verification_status"] == "pending_review"
+        assert edges[0]["trust_level"] == "extracted"
+        assert edges[0]["claim_ids"] == []
+        assert edges[0]["evidence_refs"] == []
     else:
         assert edges[0]["verification_status"] == "supported"
+        assert edges[0]["trust_level"] == "verified"
         assert edges[0]["evidence"] == statement

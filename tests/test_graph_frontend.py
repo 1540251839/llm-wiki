@@ -64,6 +64,13 @@ const payload = {
   node_types: {PAPER: 1, METHOD: 1, DATASET: 1},
 };
 const overview = {documents: 5, page_types: {paper: 4}, statuses: {INDEXED: 4, FAILED: 1}};
+function verifiedDatasetEdge() {
+  const sourceId='a'.repeat(64),quote='We tested on DemoSet.';
+  return {id:'edge:verified-dataset',source:nodes[0].id,target:nodes[2].id,semantic:'TESTED_ON',label:'已核验测试用途',
+    trust_level:'verified',verification_status:'supported',relation_origin:'verified_claim',source_id:sourceId,
+    claim_ids:['claim-test'],evidence_items:[{claim_id:'claim-test',source_id:sourceId,page_number:2,
+      char_start:10,char_end:10+quote.length,evidence_text:quote,source_hash_verified:true,parser_id:'pymupdf-layout',parser_version:'layout-v1'}]};
+}
 const requests = [], toasts = [];
 const state = {graph: {
   nodes: [], edges: [], visibleTypes: new Set(), scale: 1, panX: 0, panY: 0,
@@ -256,7 +263,7 @@ assert.strictEqual(state.graph.nodes.length, 4);
 assert.strictEqual(state.graph.edges.length, 2);
 assertSvgObjects(response.nodes, edges);
 assert(element('#graph-global').classList.contains('active'));
-assert(element('#graph-global').textContent.includes('切换局部'));
+assert(element('#graph-global').textContent.includes('返回全图'));
 assert(!element('#graph-canvas').innerHTML.includes('graph-section-title'));
 assert(element('#graph-stage-subtitle').textContent.includes('力导向'));
 assert(element('#graph-stage-subtitle').textContent.includes('不补造'));
@@ -669,13 +676,13 @@ await sandbox.selectGraphNode(nodes[0].id);
 assert(element('#graph-detail').innerHTML.includes('不代表已核验'));
 element('#graph-show-extracted').checked=false;sandbox.renderGraph();
 assert(!element('#graph-canvas').innerHTML.includes('data-graph-edge="edge:extracted"'));
-assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
+assertSvgObjects([],[]);
 element('#graph-show-extracted').checked=true;sandbox.renderGraph();
 assertSvgObjects(nodes,[edges[0],extracted]);
 """)
 
 
-def test_g6_uses_dashed_style_for_extraction_only(run_graph_js):
+def test_g6_uses_dashed_style_for_unverified_wiki_and_extraction_links(run_graph_js):
     run_graph_js(r"""
 let options;
 class FakeGraph {
@@ -684,7 +691,8 @@ class FakeGraph {
 sandbox.window.G6={Graph:FakeGraph};state.graph.renderer='g6';
 response={...payload,edges:[edges[0],{...edges[1],semantic:'EXTRACTED_ASSOCIATION'}]};
 await sandbox.loadGraph('__all__');
-assert.strictEqual(options.data.edges[0].style.endArrow,true);
+assert.strictEqual(options.data.edges[0].style.endArrow,false);
+assert.deepStrictEqual(Array.from(options.data.edges[0].style.lineDash),[6,5]);
 assert.strictEqual(options.data.edges[1].style.endArrow,false);
 assert.deepStrictEqual(Array.from(options.data.edges[1].style.lineDash),[6,5]);
 """)
@@ -694,14 +702,14 @@ assert.deepStrictEqual(Array.from(options.data.edges[1].style.lineDash),[6,5]);
 def test_hiding_extraction_links_prunes_orphans_and_clears_hidden_selection(run_graph_js):
     run_graph_js(r"""
 const other={id:'other-paper',name:'尚无已支持关联的论文',type:'PAPER'};
-const extracted={...edges[1],semantic:'EXTRACTED_ASSOCIATION'};
-response={...payload,nodes:[...nodes,other],edges:[edges[0],extracted]};
+const verified=verifiedDatasetEdge();
+response={...payload,nodes:[...nodes,other],edges:[edges[0],verified]};
 await sandbox.loadGraph('__all__');
-await sandbox.selectGraphNode(nodes[2].id);
+await sandbox.selectGraphNode(nodes[1].id);
 element('#graph-show-extracted').checked=false;sandbox.renderGraph();
-assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
+assertSvgObjects([nodes[0],nodes[2]],[verified]);
 assert.strictEqual(state.graph.selectedId,'');
-assert(!element('#graph-detail').innerHTML.includes('真实数据集'));
+assert(!element('#graph-detail').innerHTML.includes('证据约束方法'));
 assert.strictEqual(state.graph.nodes.length,4,'Underlying graph must remain intact');
 assert.strictEqual(state.graph.edges.length,2);
 await sandbox.selectGraphNode(nodes[0].id);
@@ -709,22 +717,25 @@ assert(element('#graph-detail').innerHTML.includes('1 条关联'));
 assert(!element('#graph-detail').innerHTML.includes('抽取关联（待核验）'));
 element('#graph-show-extracted').checked=true;sandbox.refreshGraphFilter();
 assert(element('#graph-detail').innerHTML.includes('2 条关联'));
-assertSvgObjects([...nodes,other],[edges[0],extracted]);
+assertSvgObjects([...nodes,other],[edges[0],verified]);
 """)
 
 
 def test_existing_relations_view_prunes_after_type_and_relation_filters(run_graph_js):
     run_graph_js(r"""
+const verified=verifiedDatasetEdge();response={...payload,edges:[edges[0],verified]};
 await sandbox.loadGraph('__all__');
 element('#graph-show-extracted').checked=false;
 state.graph.visibleTypes.delete('METHOD');sandbox.renderGraph();
-assertSvgObjects([nodes[0],nodes[2]],[edges[1]]);
+assertSvgObjects([nodes[0],nodes[2]],[verified]);
 state.graph.visibleTypes.add('METHOD');
 element('#graph-edge-filter').value='REFERENCES_METHOD';sandbox.renderGraph();
-assertSvgObjects([nodes[0],nodes[1]],[edges[0]]);
-element('#graph-edge-filter').value='TESTED_ON';sandbox.renderGraph();
 assertSvgObjects([],[]);
-assert(element('#graph-empty-status').innerHTML.includes('当前筛选没有实线关系'));
+element('#graph-edge-filter').value='TESTED_ON';sandbox.renderGraph();
+assertSvgObjects([nodes[0],nodes[2]],[verified]);
+element('#graph-edge-filter').value='TRAINED_ON';sandbox.renderGraph();
+assertSvgObjects([],[]);
+assert(element('#graph-empty-status').innerHTML.includes('当前筛选没有原文支持关系'));
 """)
 
 
@@ -736,12 +747,12 @@ class FakeGraph {
   destroy(){destroyed++;}setElementState(){return Promise.resolve();}
 }
 sandbox.window.G6={Graph:FakeGraph};state.graph.renderer='g6';
-response={...payload,edges:[edges[0],{...edges[1],semantic:'EXTRACTED_ASSOCIATION'}]};
+const verified=verifiedDatasetEdge();response={...payload,edges:[edges[0],verified]};
 await sandbox.loadGraph('__all__');
 element('#graph-show-extracted').checked=false;sandbox.renderGraph();
-assert.deepStrictEqual(Array.from(captured.data.nodes,n=>n.id),[nodes[0].id,nodes[1].id]);
+assert.deepStrictEqual(Array.from(captured.data.nodes,n=>n.id),[nodes[0].id,nodes[2].id]);
 assert.strictEqual(captured.data.edges.length,1);
-element('#graph-edge-filter').value='TESTED_ON';sandbox.renderGraph();
+element('#graph-edge-filter').value='REFERENCES_METHOD';sandbox.renderGraph();
 assert.strictEqual(state.graph.g6,null);
 assert(destroyed>=2);
 assert(element('#graph-g6').classList.contains('hidden'));
