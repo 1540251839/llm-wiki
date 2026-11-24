@@ -88,7 +88,7 @@ function showView(name, graphCenter = "__all__") {
     documents: ["SOURCE MANAGEMENT", "资料中心"],
     compilation: ["KNOWLEDGE COMPILER", "知识编译"],
     wiki: ["COMPILED KNOWLEDGE", "Wiki 页面"],
-    graph: ["KNOWLEDGE GRAPH", "图谱与检索"],
+    graph: ["RESEARCH KNOWLEDGE MAP", "科研知识地图"],
     ask: ["SOURCE-AWARE QA", "可溯源问答"],
     reviews: ["HUMAN REVIEW", "Review 队列"],
     settings: ["RUNTIME", "系统设置"],
@@ -1203,7 +1203,11 @@ function graphLabelLines(value, width, maxLines=2) {
     const cost=measure(token);
     if(units+cost>limit && line){
       lines.push(line.trim());line="";units=0;
-      if(lines.length===maxLines){lines[maxLines-1]=lines[maxLines-1].replace(/.$/u,"")+"…";return lines;}
+      if(lines.length===maxLines){
+        let last=lines[maxLines-1];
+        while(last&&measure(last)+1>limit)last=last.replace(/.$/u,"");
+        lines[maxLines-1]=last.trimEnd()+"…";return lines;
+      }
     }
     if(!line&&/^\s+$/.test(token))continue;
     line+=token;units+=cost;
@@ -1214,8 +1218,10 @@ function graphLabelLines(value, width, maxLines=2) {
 
 function graphCompactName(value) {
   // Keep meaningful short acronyms, but reserve bilingual expansions for the inspector.
-  return String(value).replace(/[（(]([^）)]*)[）)]/gu,(whole,inner)=>
-    /[\u3400-\u9fff]/u.test(value)&&(/[A-Za-z]+\s+[A-Za-z]+/.test(inner)||inner.length>14)?"":whole).trim();
+  return String(value).replace(/[（(]([^）)]*)[）)]/gu,(whole,inner,index)=>{
+    const repeated=String(value).slice(0,index).toLowerCase().includes(inner.toLowerCase());
+    return /[\u3400-\u9fff]/u.test(value)&&(repeated||/[A-Za-z]+\s+[A-Za-z]+/.test(inner)||inner.length>14)?"":whole;
+  }).trim();
 }
 
 // One interaction model for SVG and G6. All coordinates are graph-world units.
@@ -1310,13 +1316,17 @@ function focusGraphTopic(id) {
   g.selectedEdgeId="";g.selectedId="";g.selection.clear();renderGraph();graphUpdateDetails();graphFit(false);
 }
 
-function graphEvidenceMarkup(item) {
+function graphEvidenceFragmentURL(item) {
   const query='page='+item.page_number+'&start='+item.char_start+'&end='+item.char_end+
     (item.parser_id?'&parser_id='+encodeURIComponent(item.parser_id):'')+
     (item.parser_version?'&parser_version='+encodeURIComponent(item.parser_version):'');
+  return '/api/documents/'+item.source_id+'/evidence?'+query;
+}
+
+function graphEvidenceMarkup(item) {
   const base='/api/documents/'+item.source_id;
   const claimIds=[...new Set([...(Array.isArray(item.claim_ids)?item.claim_ids:[]),item.claim_id].filter(id=>typeof id==="string"&&id.trim()))];
-  return '<article class="graph-relation-evidence"><div class="evidence-meta"><strong>'+escapeHTML(item.filename||'来源论文')+'</strong><span>第 '+item.page_number+' 页 · 字符 '+item.char_start+'–'+item.char_end+'</span></div><blockquote>'+escapeHTML(item.evidence_text)+'</blockquote><small>'+(claimIds.length?'Claim：'+escapeHTML(claimIds.join("、")):'参考文献原文')+'</small><div class="evidence-actions"><a href="'+escapeHTML(base+'/evidence?'+query)+'" target="_blank" rel="noopener">查看精确片段 ↗</a><a href="'+base+'/file?inline=true#page='+item.page_number+'" target="_blank" rel="noopener">查看原文 ↗</a></div></article>';
+  return '<article class="graph-relation-evidence"><div class="evidence-meta"><strong>'+escapeHTML(item.filename||'来源论文')+'</strong><span>第 '+item.page_number+' 页 · 字符 '+item.char_start+'–'+item.char_end+'</span></div><blockquote>'+escapeHTML(item.evidence_text)+'</blockquote><small>'+(claimIds.length?'Claim：'+escapeHTML(claimIds.join("、")):'参考文献原文')+'</small><div class="evidence-actions"><a href="'+escapeHTML(graphEvidenceFragmentURL(item))+'" target="_blank" rel="noopener">查看精确片段 ↗</a><a href="'+base+'/file?inline=true#page='+item.page_number+'" target="_blank" rel="noopener">查看原文 ↗</a></div></article>';
 }
 
 function selectGraphEdge(id) {
@@ -1375,7 +1385,7 @@ function graphHistory(redo=false) {
 
 function graphSave() {
   const g=graphState();if(!g.storageKey||!g.positions)return;
-  try {localStorage.setItem(g.storageKey,JSON.stringify({signature:g.topology,dimensions:{width:g.dimensions.width,height:g.dimensions.height},positions:[...g.positions],pinned:[...g.pinned]}));}catch(_){}
+  try {localStorage.setItem(g.storageKey,JSON.stringify({scope:g.layoutScope,signature:g.topology,dimensions:{width:g.dimensions.width,height:g.dimensions.height},positions:[...g.positions],pinned:[...g.pinned]}));}catch(_){}
 }
 
 function graphSelect(ids,add=false) {
@@ -1400,7 +1410,7 @@ function graphUpdateDetails() {
   const g=graphState();
   if(g.selectedEdgeId){const edge=visibleResearchGraph().edges.find(item=>item.id===g.selectedEdgeId);if(edge){renderGraphEdgeDetails(edge);return;}g.selectedEdgeId="";}
   if(g.selection.size===1){selectGraphNode([...g.selection][0],true);return;}
-  if(!g.selection.size){if(g.emptyDetailHTML!==undefined)$("#graph-detail").innerHTML=g.emptyDetailHTML;return;}
+  if(!g.selection.size)return;
   const selected=visibleResearchGraph().nodes.filter(n=>g.selection.has(n.id));
   const counts=Object.entries(graphTypeNames).map(([type,name])=>`${name} ${selected.filter(n=>n.type===type).length}`).join(" · ");
   $("#graph-detail").innerHTML=`<p class="eyebrow">多选操作</p><h3>已选 ${selected.length} 个对象</h3><p class="muted">${escapeHTML(counts)}</p><p class="muted">拖动任意已选节点，整组选区一起移动。固定节点保持原位。</p><div class="graph-selected-list">${selected.map(n=>`<p>${escapeHTML(n.name)}${g.pinned.has(n.id)?" · 已固定":""}</p>`).join("")}</div>`;
@@ -1462,8 +1472,10 @@ function graphHit(event,point) {
   const dom=event.target.closest?.('[data-graph-node]');if(dom)return dom.dataset.graphNode;
   if(state.graph.renderer!=="g6")return "";
   const nodes=visibleResearchGraph().nodes;
-  for(let i=nodes.length-1;i>=0;i--){const p=state.graph.positions.get(nodes[i].id);
-    if(Math.hypot(point.x-p.x,point.y-p.y)<=p.r+6)return nodes[i].id;}
+  for(let i=nodes.length-1;i>=0;i--){
+    const p=state.graph.positions.get(nodes[i].id),dx=point.x-p.x,dy=point.y-p.y,distance=Math.hypot(dx,dy);
+    if(!distance||distance<=graphNodeBoundary(p,dx/distance,dy/distance)+3)return nodes[i].id;
+  }
   return "";
 }
 
@@ -1570,7 +1582,13 @@ function bindGraphTools() {
     host.addEventListener("wheel",event=>{if(!event.ctrlKey&&!event.metaKey)return;event.preventDefault();graphZoom(event.deltaY<0?1.12:1/1.12,event);},{passive:false});
   }
   $$('[data-graph-action]').forEach(el=>el.addEventListener("click",()=>graphAction(el.dataset.graphAction)));
-  $("#graph-fullscreen")?.addEventListener("click",async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $("#view-graph .graph-layout").requestFullscreen();}catch{toast("当前浏览器不支持全屏");}});
+  $("#graph-fullscreen")?.addEventListener("click",async()=>{
+    try {
+      if(document.fullscreenElement)await document.exitFullscreen();
+      else await $("#graph-workbench").requestFullscreen();
+      $(".graph-layout-tools").open=false;
+    } catch { toast("当前浏览器不支持全屏"); }
+  });
   document.addEventListener("fullscreenchange",()=>{state.graph.g6?.resize?.();renderGraph();});
   document.addEventListener("keydown",graphKeyboard);document.addEventListener("keyup",graphKeyboard);
   window.addEventListener("blur",()=>{graphState().space=false;const p=state.graph.pointer;if(p)graphPointerUp({pointerId:p.pointerId,currentTarget:p.host,type:"pointercancel"});});
@@ -1584,141 +1602,326 @@ function bindGraphTools() {
     const nodes=visibleResearchGraph().nodes.filter(n=>graphNodeMatches(n,q));if(!nodes.length)return toast("当前筛选下未找到对象；可调整类型与关系筛选");graphSelect(nodes.map(n=>n.id));graphFit(true);});
 }
 
+function graphLayoutBounds(points) {
+  let left=Infinity, right=-Infinity, top=Infinity, bottom=-Infinity;
+  for(const p of points){
+    left=Math.min(left,p.x-p.w/2); right=Math.max(right,p.x+p.w/2);
+    top=Math.min(top,p.y-p.h/2); bottom=Math.max(bottom,p.y+p.h/2);
+  }
+  return left===Infinity?{left:0,right:0,top:0,bottom:0}:{left,right,top,bottom};
+}
+
+// Place the label and glyph together. The spatial buckets keep collision tests local.
+function graphLayoutSlots() {
+  const buckets=new Map(),cell=128;
+  function visit(p,fn){
+    for(let i=Math.floor((p.x-p.w/2-3)/cell);i<=Math.floor((p.x+p.w/2+3)/cell);i++){
+      for(let j=Math.floor((p.y-p.h/2-3)/cell);j<=Math.floor((p.y+p.h/2+3)/cell);j++){
+        fn(i+","+j);
+      }
+    }
+  }
+  function occupy(p){
+    visit(p,key=>{
+      if(!buckets.has(key))buckets.set(key,[]);
+      buckets.get(key).push(p);
+    });
+  }
+  function free(p){
+    let available=true;
+    visit(p,key=>{
+      if(available && (buckets.get(key)||[]).some(other=>
+        Math.abs(p.x-other.x)<(p.w+other.w)/2+4 && Math.abs(p.y-other.y)<(p.h+other.h)/2+4))available=false;
+    });
+    return available;
+  }
+  return {occupy,place(p,x,y,inView=false){
+    const test=(dx,dy)=>{
+      p.x=inView?Math.max(p.w/2+12,x+dx):x+dx;
+      p.y=inView?Math.max(p.h/2+12,y+dy):y+dy;
+      if(!free(p))return false;
+      occupy(p);return true;
+    };
+    if(test(0,0))return;
+    for(let ring=1;;ring++){
+      const steps=ring*8;
+      for(let i=0;i<steps;i++){
+        const angle=i*2*Math.PI/steps+ring*2.39996;
+        if(test(Math.cos(angle)*ring*54,Math.sin(angle)*ring*45))return;
+      }
+    }
+  }};
+}
+
+function graphCommunityPositions(points,neighbors,communities,viewport) {
+  const owners=new Map(), groups=[], bridges=[], assigned=new Set();
+  for(const c of communities){
+    const ids=(c.node_ids||[]).filter(id=>points.has(id));
+    if(!ids.length)continue;
+    const group={points:[],center:null};
+    for(const id of ids){
+      if(!owners.has(id))owners.set(id,[]);
+      owners.get(id).push(group);
+    }
+    groups.push(group);
+  }
+  for(const [id,members] of owners){
+    const p=points.get(id);
+    p.communityCount=members.length;
+    if(members.length===1)members[0].points.push(p);
+    else bridges.push(p);
+    assigned.add(id);
+  }
+  // Compute real connected components for papers outside the community partition.
+  const isolated=[];
+  for(const id of points.keys()){
+    if(assigned.has(id))continue;
+    const ids=[id];assigned.add(id);
+    for(let i=0;i<ids.length;i++)for(const peer of neighbors.get(ids[i])){
+      if(!assigned.has(peer)){assigned.add(peer);ids.push(peer);}
+    }
+    if(ids.length===1)isolated.push(points.get(id));
+    else groups.push({points:ids.map(key=>points.get(key))});
+  }
+  if(isolated.length)groups.push({points:isolated});
+
+  function sizeGroup(group){
+    const ordered=group.points.sort((a,b)=>a.id.localeCompare(b.id));
+    const papers=ordered.filter(p=>p.type==="PAPER");
+    const spread=Math.max(72,Math.sqrt(ordered.length)*30);
+    const slots=graphLayoutSlots(),placed=new Map();
+    papers.forEach((p,i)=>{
+      const angle=i*2*Math.PI/papers.length-Math.PI;
+      const radius=papers.length>1?spread:0;
+      slots.place(p,Math.cos(angle)*radius,Math.sin(angle)*radius);placed.set(p.id,p);
+    });
+    const counts=new Map();
+    for(const p of ordered){
+      if(placed.has(p.id))continue;
+      const linked=[...neighbors.get(p.id)].filter(id=>placed.get(id)?.type==="PAPER").sort();
+      const owner=linked.join("|"),i=counts.get(owner)||0;counts.set(owner,i+1);
+      const x=linked.reduce((sum,id)=>sum+placed.get(id).x,0)/(linked.length||1);
+      const y=linked.reduce((sum,id)=>sum+placed.get(id).y,0)/(linked.length||1);
+      const phase=owner?stableHash(owner)%360*Math.PI/180:0;
+      const angle=i*2.399963+phase,radius=linked.length===1?64+16*Math.sqrt(i):38*Math.sqrt(i);
+      slots.place(p,x+Math.cos(angle)*radius,y+Math.sin(angle)*radius);
+    }
+    const b=graphLayoutBounds(ordered);
+    Object.assign(group,{b,width:b.right-b.left+48,height:b.bottom-b.top+60});
+  }
+  const packed=groups.filter(group=>group.points.length);
+  packed.forEach(sizeGroup);
+  function rowsFor(shelf){
+    const rows=[];
+    for(const group of packed){
+      let row=rows.at(-1);
+      if(!row || row.width+group.width>shelf+0.01){
+        row={items:[],width:0,height:0};rows.push(row);
+      }
+      row.items.push(group);row.width+=group.width;row.height=Math.max(row.height,group.height);
+    }
+    return rows;
+  }
+  // Try the actual single row, single column and intermediate shelves against this canvas.
+  // An area estimate alone often stacks two comparable communities on a wide screen.
+  const widest=Math.max(1,...packed.map(c=>c.width));
+  const fullWidth=packed.reduce((sum,c)=>sum+c.width,0);
+  let rows=[],best=Infinity;
+  for(let i=0;i<=12;i++){
+    const candidate=rowsFor(widest+(fullWidth-widest)*i/12);
+    const width=Math.max(0,...candidate.map(row=>row.width))/viewport.width;
+    const height=candidate.reduce((sum,row)=>sum+row.height,0)/viewport.height;
+    const cost=Math.max(width,height);
+    if(cost<=best){best=cost;rows=candidate;}
+  }
+  const occupied=graphLayoutSlots();
+  let y=0;
+  for(const row of rows){
+    let x=-row.width/2;
+    for(const group of row.items){
+      const cx=x+group.width/2,cy=y+row.height/2;
+      group.center={x:cx,y:cy};
+      for(const p of group.points){
+        p.x+=cx-(group.b.left+group.b.right)/2;p.y+=cy-(group.b.top+group.b.bottom)/2;
+        occupied.occupy(p);
+      }
+      x+=group.width;
+    }
+    y+=row.height;
+  }
+  for(const p of bridges.sort((a,b)=>a.id.localeCompare(b.id))){
+    const centers=owners.get(p.id).map(group=>group.center).filter(Boolean);
+    const x=centers.reduce((sum,c)=>sum+c.x,0)/(centers.length||1);
+    const y=centers.reduce((sum,c)=>sum+c.y,0)/(centers.length||1);
+    occupied.place(p,x,y);
+  }
+}
+
+function graphPaperPositions(points,neighbors,center) {
+  const focus=points.get(center);
+  if(!focus)return;
+  focus.x=0;focus.y=0;
+  const sectors=["METHOD","DATASET","TOPIC","PAPER"];
+  const all=[...points.values()].filter(p=>p!==focus);
+  let innerRadius=114;
+  for(const direct of [true,false]){
+    let outerRadius=innerRadius;
+    sectors.forEach((type,sector)=>{
+      const items=all.filter(p=>(p.type===type || (sector===2&&!sectors.includes(p.type))) &&
+        (p.hop!=null?p.hop===1:neighbors.get(center).has(p.id))===direct);
+      for(let offset=0,r=innerRadius;offset<items.length;r+=88){
+        const capacity=Math.max(1,Math.floor(r*1.18/86));
+        const row=items.slice(offset,offset+capacity);
+        row.forEach((p,i)=>{
+          const angle=sector*Math.PI/2+(i-(row.length-1)/2)*1.18/Math.max(1,row.length-1);
+          p.x=Math.cos(angle)*r;p.y=Math.sin(angle)*r;
+        });
+        offset+=row.length;outerRadius=Math.max(outerRadius,r);
+      }
+    });
+    innerRadius=outerRadius+110;
+  }
+}
+
+function graphComparisonOwners(comparison) {
+  const owners=new Map();
+  for(const item of [...(comparison?.shared||[]),...(comparison?.partial||[]),...Object.values(comparison?.unique||{}).flat()]){
+    owners.set(item.id,item.paper_ids);
+  }
+  return owners;
+}
+
+function graphComparePositions(points,neighbors,ownership,paperIds) {
+  const papers=paperIds.filter(id=>points.has(id)),columns=new Map();
+  const two=papers.length===2,step=172,rowLimit=9,columnGap=94;
+  const sharedCount=[...ownership].filter(([id,owners])=>points.has(id)&&owners?.length===papers.length).length;
+  const sharedColumns=Math.max(1,Math.ceil(sharedCount/rowLimit));
+  const paperX=i=>(i-(papers.length-1)/2)*(two?264+(sharedColumns-1)*columnGap:step);
+  papers.forEach((id,i)=>Object.assign(points.get(id),{x:paperX(i),y:0}));
+  for(const p of points.values()){
+    if(papers.includes(p.id))continue;
+    const owners=(ownership.get(p.id)||[...neighbors.get(p.id)]).filter(id=>papers.includes(id));
+    p.comparisonOwners=JSON.stringify(owners.slice().sort());
+    let x=owners.reduce((v,id)=>v+paperX(papers.indexOf(id)),0)/(owners.length||1);
+    if(two&&owners.length===1)x+=Math.sign(x)*136;
+    if(!two)x=Math.round(x/(step/2))*step/2;
+    const key=x+":"+(owners.length===1?"unique":"shared");
+    if(!columns.has(key))columns.set(key,{x,unique:owners.length===1,items:[]});
+    columns.get(key).items.push(p);
+  }
+  for(const {x,items,unique} of columns.values()){
+    items.forEach((p,i)=>{
+      if(two){
+        const col=Math.floor(i/rowLimit),rows=Math.min(rowLimit,items.length-col*rowLimit);
+        const offset=unique?Math.sign(x)*col:col-(Math.ceil(items.length/rowLimit)-1)/2;
+        p.x=x+offset*columnGap;p.y=(i%rowLimit-(rows-1)/2)*55;
+      }else{
+        p.x=x;p.y=(unique?1:-1)*(72+i*54);
+      }
+    });
+  }
+}
+
+function graphReadLayout(key,scope) {
+  if(!key)return null;
+  try{
+    const saved=JSON.parse(localStorage.getItem(key));
+    if(saved?.scope!==scope || !Number.isFinite(saved.dimensions?.width) || saved.dimensions.width<=0 ||
+      !Number.isFinite(saved.dimensions?.height) || saved.dimensions.height<=0 ||
+      !Array.isArray(saved.positions) || !Array.isArray(saved.pinned))return null;
+    const entries=new Map(saved.positions);
+    if(entries.size!==saved.positions.length || [...entries.values()].some(p=>
+      !p || !["x","y","r","w","h"].every(key=>Number.isFinite(p[key]))))return null;
+    return {signature:saved.signature,positions:entries,dimensions:saved.dimensions,pinned:new Set(saved.pinned)};
+  }catch(_){return null;}
+}
+
 function graphPositions(visible, edges) {
   const g=graphState(),svg=$("#graph-canvas"),host=g.renderer==="g6"?$("#graph-g6"):svg;
-  const viewportWidth=Math.max(320,host.clientWidth||svg.clientWidth||920),mobile=viewportWidth<680;
+  const viewportWidth=Math.max(1,host.clientWidth||svg.clientWidth||920),mobile=viewportWidth<680;
   const viewportHeight=host.clientHeight||(mobile?460:600);
   const all=g.nodes.length?g.nodes:visible,links=(g.edges.length?g.edges:edges).filter(e=>graphEdgeTrust(e)!=="derived");
-  const communities=g.mapOptions?.mode==="global"?(g.communities||[]):[];
-  const opts=g.mapOptions||{};
-  const scopeKey=JSON.stringify([g.center,opts.mode,opts.depth,opts.topic||"",opts.community||"",String(opts.yearMin||""),String(opts.yearMax||""),opts.mode==="compare"?[...(opts.papers||[])].sort():[]]);
-  const topology=JSON.stringify([scopeKey,all.map(n=>[n.id,n.type]).sort(),links.map(e=>[e.source,e.target]).sort(),communities.map(c=>[c.id,c.node_ids])]);
-  const library=state.libraryId||"session";
-  if(g.layoutLibrary!==undefined&&g.layoutLibrary!==library){g.positions=null;g.pinned.clear();g.hidden.clear();g.selection.clear();g.selectedId="";g.undo=[];g.redo=[];}
-  g.layoutLibrary=library;
-  const oldPositions=g.positions||g.relayoutPrevious;
-  if(g.topology!==topology){g.positions=null;g.pinned.clear();g.undo=[];g.redo=[];}
-  g.topology=topology;
-  g.storageKey=state.libraryId?`researchwiki.graph.v3:${state.libraryId}:${stableHash(scopeKey)}`:null;
-  if(!g.positions&&!g.relayout&&g.storageKey){
-    try{const saved=JSON.parse(localStorage.getItem(g.storageKey)||'null');
-      const entries=saved?.positions,dimensions=saved?.dimensions;
-      if(saved?.signature===topology&&Array.isArray(entries)&&entries.length===all.length&&dimensions?.width>0&&dimensions?.height>0&&
-        entries.every(([id,p])=>all.some(n=>n.id===id)&&['x','y','r','w','h'].every(k=>Number.isFinite(p[k])))){
-        g.positions=new Map(entries);g.dimensions=dimensions;g.pinned=new Set((saved.pinned||[]).filter(id=>g.positions.has(id)));
-      }
-    }catch(_){}
+  const opts=g.mapOptions||{}, mode=opts.mode||(g.center==="__all__"?"global":"paper");
+  const communities=mode==="global"?(g.communities||[]):[],papers=opts.papers||[];
+  const ownership=mode==="compare"?graphComparisonOwners(g.comparison):new Map();
+  const aspect=mode==="global"?(viewportWidth>=viewportHeight?"wide":"tall"):null;
+  const scope=JSON.stringify([mode,g.center,opts.depth,opts.topic,opts.community,opts.yearMin,opts.yearMax,papers,aspect]);
+  const topology=JSON.stringify([scope,all.map(n=>[n.id,n.type,n.linked_paper_count,n.hop]).sort(),links.map(e=>[e.source,e.target]).sort(),
+    communities.map(c=>[c.id,c.node_ids]),[...ownership].sort()]);
+  const library=state.libraryId||"session",sameScope=g.layoutLibrary===library&&g.layoutScope===scope;
+  if(g.layoutLibrary!==undefined && g.layoutLibrary!==library){
+    g.hidden.clear();g.selection.clear();g.selectedId="";
   }
-  if(!g.positions){
-    const ordered=[...all].sort((a,b)=>a.id.localeCompare(b.id)),degree=new Map(ordered.map(n=>[n.id,0]));
-    const adjacent=new Map(ordered.map(n=>[n.id,[]]));
-    links.forEach(e=>{if(adjacent.has(e.source)&&adjacent.has(e.target)){
-      adjacent.get(e.source).push(e.target);adjacent.get(e.target).push(e.source);
-      degree.set(e.source,degree.get(e.source)+1);degree.set(e.target,degree.get(e.target)+1);
-    }});
-    const groups=[],orphans=[],seen=new Set();
-    const clusterMembers=new Map();
-    for(const c of communities)for(const id of c.node_ids){
-      if(!adjacent.has(id))continue;
-      clusterMembers.set(id,clusterMembers.has(id)?null:c.id);
+  const key=state.libraryId?`researchwiki.map.v1:${state.libraryId}:${stableHash(scope)}`:null;
+  if(!sameScope || g.topology!==topology || !g.positions){
+    const previous=sameScope&&(g.positions||g.relayoutPrevious)?
+      {signature:g.topology,positions:g.positions||g.relayoutPrevious,pinned:g.pinned,dimensions:g.dimensions}:graphReadLayout(key,scope);
+    if(g.topology!==topology || !sameScope){g.undo=[];g.redo=[];}
+    g.layoutLibrary=library;g.layoutScope=scope;g.storageKey=key;g.topology=topology;
+    const ordered=all.slice().sort((a,b)=>a.id.localeCompare(b.id));
+    const byId=new Map(ordered.map(n=>[n.id,n])),neighbors=new Map(ordered.map(n=>[n.id,new Set()]));
+    for(const {source,target} of links)if(byId.has(source)&&byId.has(target)){
+      neighbors.get(source).add(target);neighbors.get(target).add(source);
     }
-    for(const c of communities){
-      const ids=ordered.filter(n=>clusterMembers.get(n.id)===c.id).map(n=>n.id);
-      if(ids.length){groups.push(ids);ids.forEach(id=>seen.add(id));}
-    }
-    for(const n of ordered){if(seen.has(n.id))continue;
-      const ids=[n.id];seen.add(n.id);
-      for(let i=0;i<ids.length;i++)for(const peer of adjacent.get(ids[i]))if(!seen.has(peer)){seen.add(peer);ids.push(peer);}
-      if(ids.length===1)orphans.push(...ids);else groups.push(ids);
-    }
-    if(orphans.length)groups.push(orphans);
-    const records=new Map(ordered.map(n=>[n.id,n]));
-    const clusters=groups.map(ids=>{
-      const particles=ids.map((id,i)=>{
-        const n=records.get(id),a=i*2.39996323,radius=Math.sqrt(i+1)*85;
-        const paper=n.type==="PAPER",r=paper?24:Math.min(18,12+Math.sqrt(degree.get(id)));
-        return {id,x:Math.cos(a)*radius,y:Math.sin(a)*radius,vx:0,vy:0,r,w:paper?158:118,h:paper?104:88};
-      });
-      const byId=new Map(particles.map(p=>[p.id,p]));
-      const springs=links.filter(e=>byId.has(e.source)&&byId.has(e.target)).map(e=>[byId.get(e.source),byId.get(e.target)]);
-      const papers=particles.filter(p=>records.get(p.id).type==="PAPER");
-      const paperIds=new Set(papers.map(p=>p.id));
-      // Shared entities must not pull every paper into the same small centre.
-      // The breathing room grows with each paper's number of neighbours.
-      const paperGap=(a,b)=>480+45*(Math.sqrt(degree.get(a.id))+Math.sqrt(degree.get(b.id)));
-      if(papers.length>1){
-        const maxDegree=Math.max(...papers.map(p=>degree.get(p.id)));
-        const gap=480+90*Math.sqrt(maxDegree),orbit=gap/(2*Math.sin(Math.PI/papers.length));
-        papers.forEach((p,i)=>{const angle=i*2*Math.PI/papers.length-Math.PI/2;p.x=Math.cos(angle)*orbit;p.y=Math.sin(angle)*orbit;});
-        const perOwner=new Map();
-        for(const p of particles){
-          if(paperIds.has(p.id))continue;
-          const owners=[...new Set(adjacent.get(p.id).filter(id=>paperIds.has(id)))].map(id=>byId.get(id));
-          if(!owners.length)continue;
-          const index=perOwner.get(owners[0].id)||0;perOwner.set(owners[0].id,index+1);
-          const angle=index*2.39996323,radius=150+Math.sqrt(index+1)*42;
-          p.x=owners.reduce((sum,o)=>sum+o.x,0)/owners.length+Math.cos(angle)*radius;
-          p.y=owners.reduce((sum,o)=>sum+o.y,0)/owners.length+Math.sin(angle)*radius;
-        }
+    const points=new Map(ordered.map(n=>{
+      const count=Number.isInteger(n.linked_paper_count)&&n.linked_paper_count>=0?n.linked_paper_count:
+        [...neighbors.get(n.id)].filter(id=>byId.get(id).type==="PAPER").length;
+      const paper=n.type==="PAPER",r=(paper?16:9)+Math.min(paper?3:5,Math.sqrt(count)*1.8);
+      return [n.id,{id:n.id,type:n.type,hop:n.hop,r,w:paper?104:78,h:paper?46:40,x:0,y:0}];
+    }));
+    const exact=previous?.signature===topology && previous.positions.size===points.size &&
+      [...previous.positions.keys()].every(id=>points.has(id));
+    const growing=previous?.positions.size>0 && previous.positions.size<points.size &&
+      [...previous.positions].every(([id,p])=>points.get(id)?.type===p.type);
+    g.pinned=new Set(exact||growing?[...previous.pinned].filter(id=>points.has(id)):[]);
+    if(exact && !g.relayout){
+      g.positions=previous.positions;g.dimensions={...previous.dimensions};
+    }else{
+      if(mode==="paper" && points.has(g.center))graphPaperPositions(points,neighbors,g.center);
+      else if(mode==="compare")graphComparePositions(points,neighbors,ownership,papers);
+      else graphCommunityPositions(points,neighbors,communities,{width:viewportWidth,height:viewportHeight});
+      const b=graphLayoutBounds(points.values());
+      const centered=mode==="paper"||mode==="compare";
+      const width=centered?2*Math.max(-b.left,b.right):b.right-b.left;
+      const height=centered?2*Math.max(-b.top,b.bottom):b.bottom-b.top;
+      const factor=Math.max(1,(width+64)/viewportWidth,(height+(communities.length?130:64))/viewportHeight);
+      const d={width:Math.ceil(viewportWidth*factor),height:Math.ceil(viewportHeight*factor)};
+      for(const p of points.values()){
+        p.x+=d.width/2-(centered?0:(b.left+b.right)/2);
+        p.y+=d.height/2-(centered?0:(b.top+b.bottom)/2);
       }
-      // Labels participate in collision resolution. No fixed viewport walls.
-      for(let tick=0;tick<260;tick++){
-        const alpha=1-tick/310;
-        for(const p of particles){p.vx-=p.x*.001*alpha;p.vy-=p.y*.001*alpha;}
-        for(let i=0;i<particles.length;i++)for(let j=i+1;j<particles.length;j++){
-          const a=particles[i],b=particles[j],dx=b.x-a.x||.1,dy=b.y-a.y||.1,d=Math.max(1,Math.hypot(dx,dy));
-          const repulsion=Math.min(10,2500/(d*d))*alpha,fx=dx/d*repulsion,fy=dy/d*repulsion;
-          a.vx-=fx;a.vy-=fy;b.vx+=fx;b.vy+=fy;
-          if(paperIds.has(a.id)&&paperIds.has(b.id)&&d<paperGap(a,b)){
-            const push=(paperGap(a,b)-d)*.18*alpha;
-            a.vx-=dx/d*push;a.vy-=dy/d*push;b.vx+=dx/d*push;b.vy+=dy/d*push;
-          }
-          const ox=(a.w+b.w)/2+20-Math.abs(dx),oy=(a.h+b.h)/2+20-Math.abs(dy);
-          if(ox>0&&oy>0){if(ox<oy){const f=Math.sign(dx)*ox*.28;a.vx-=f;b.vx+=f;}else{const f=Math.sign(dy)*oy*.28;a.vy-=f;b.vy+=f;}}
+      // Append new knowledge around the existing reading map, including manually moved nodes.
+      if(growing || (g.relayout&&g.pinned.size)){
+        const retained=new Set(g.pinned);
+        if(growing&&!g.relayout)for(const [id,old] of previous.positions){
+          const p=points.get(id);
+          // A former single-community member can become a bridge when a new paper arrives.
+          if(p.communityCount===old.communityCount && p.comparisonOwners===old.comparisonOwners &&
+            p.hop===old.hop)retained.add(id);
         }
-        for(const [a,b] of springs){const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;
-          const force=(d-(190+Math.min(80,(degree.get(a.id)+degree.get(b.id))*3)))*.012*alpha;
-          a.vx+=dx/d*force;a.vy+=dy/d*force;b.vx-=dx/d*force;b.vy-=dy/d*force;}
-        for(const p of particles){p.vx*=.65;p.vy*=.65;p.x+=Math.max(-12,Math.min(12,p.vx));p.y+=Math.max(-12,Math.min(12,p.vy));}
-      }
-      // Remove the last small label collisions after the simulation settles.
-      for(let step=0;step<100;step++){
-        let collisions=0;
-        for(let i=0;i<particles.length;i++)for(let j=i+1;j<particles.length;j++){
-          const a=particles[i],b=particles[j],dx=b.x-a.x||.1,dy=b.y-a.y||.1;
-          if(paperIds.has(a.id)&&paperIds.has(b.id)){
-            const distance=Math.max(1,Math.hypot(dx,dy)),gap=paperGap(a,b);
-            if(distance<gap){const push=(gap-distance)/2+.1;
-              a.x-=dx/distance*push;a.y-=dy/distance*push;b.x+=dx/distance*push;b.y+=dy/distance*push;collisions++;}
-          }
-          const ox=(a.w+b.w)/2+16-Math.abs(dx),oy=(a.h+b.h)/2+16-Math.abs(dy);
-          if(ox>0&&oy>0){collisions++;if(ox<oy){const f=Math.sign(dx)*(ox/2+.1);a.x-=f;b.x+=f;}else{const f=Math.sign(dy)*(oy/2+.1);a.y-=f;b.y+=f;}}
+        const slots=graphLayoutSlots(),offsets=new Map();
+        for(const id of retained){
+          const p=points.get(id),old=previous.positions.get(id);
+          offsets.set(id,{x:old.x-p.x,y:old.y-p.y});
+          p.x=old.x;p.y=old.y;slots.occupy(p);
         }
-        if(!collisions)break;
+        for(const p of points.values()){
+          if(retained.has(p.id))continue;
+          const peers=[...neighbors.get(p.id)].filter(id=>offsets.has(id));
+          const dx=peers.reduce((n,id)=>n+offsets.get(id).x,0)/(peers.length||1);
+          const dy=peers.reduce((n,id)=>n+offsets.get(id).y,0)/(peers.length||1);
+          slots.place(p,p.x+dx,p.y+dy,true);
+        }
+        const bounds=graphLayoutBounds(points.values());
+        d.width=Math.max(d.width,bounds.right+24);d.height=Math.max(d.height,bounds.bottom+27);
       }
-      const left=Math.min(...particles.map(p=>p.x-p.w/2))-25,top=Math.min(...particles.map(p=>p.y-p.r))-25;
-      const width=Math.max(...particles.map(p=>p.x+p.w/2))-left+25,height=Math.max(...particles.map(p=>p.y+p.r+40))-top+25;
-      return {particles,left,top,width,height};
-    }).sort((a,b)=>b.particles.length-a.particles.length);
-    const area=clusters.reduce((sum,c)=>sum+(c.width+100)*(c.height+100),0);
-    const shelf=Math.max(viewportWidth,Math.sqrt(area*viewportWidth/viewportHeight));
-    let x=35,y=35,row=0,right=viewportWidth;const positions=new Map();
-    for(const c of clusters){if(x>35&&x+c.width>shelf){x=35;y+=row+100;row=0;}
-      for(const p of c.particles){positions.set(p.id,{x:x+p.x-c.left,y:y+p.y-c.top,r:p.r,w:p.w,h:p.h});}
-      right=Math.max(right,x+c.width+35);x+=c.width+100;row=Math.max(row,c.height);
+      g.positions=points;g.dimensions=d;
     }
-    const factor=Math.max(1,right/viewportWidth,(y+row+35)/viewportHeight);
-    g.dimensions={width:Math.ceil(viewportWidth*factor),height:Math.ceil(viewportHeight*factor)};
-    // Pinning is a view operation. Explicit rearrangement respects fixed nodes.
-    if(g.relayout&&oldPositions)for(const id of g.pinned){const old=oldPositions.get(id);if(old&&positions.has(id))positions.set(id,{...old});}
-    g.positions=positions;g.relayout=false;g.relayoutPrevious=null;
+    g.relayout=false;g.relayoutPrevious=null;graphSave();
   }
   Object.assign(g.dimensions,{viewportWidth,viewportHeight,mobile,compact:visible.length>30});
   svg.setAttribute("viewBox",`0 0 ${g.dimensions.width} ${g.dimensions.height}`);
-  svg.style.height=viewportHeight+"px";
-  graphSave();
-  g.layout={key:topology,positions:g.positions};
-  return g.positions;
+  g.layout={key:topology,positions:g.positions};return g.positions;
 }
 
 function visibleResearchGraph() {
@@ -1749,36 +1952,84 @@ function graphMessage(title, description, error=false) {
   box.classList.remove("hidden");
 }
 
-function graphEdgeGeometry(a,b) {
+function graphEdgeLanes(edges) {
+  const pairs=new Map(),lanes=new Map();
+  for(const edge of edges){
+    const pair=JSON.stringify([edge.source,edge.target].sort());
+    if(!pairs.has(pair))pairs.set(pair,[]);
+    pairs.get(pair).push(edge);
+  }
+  for(const group of pairs.values()){
+    group.sort((a,b)=>a.id.localeCompare(b.id));
+    group.forEach((edge,index)=>{
+      const direction=edge.source<=edge.target?1:-1;
+      lanes.set(edge.id,(index-(group.length-1)/2)*direction*46);
+    });
+  }
+  return lanes;
+}
+
+const graphGlyphShapes={PAPER:"rect",METHOD:"diamond",DATASET:"hexagon",TOPIC:"circle"};
+
+function graphNodeBoundary(position,ux,uy) {
+  const x=Math.abs(ux),y=Math.abs(uy),r=position.r;
+  if(position.type==="METHOD")return r/(x+y||1);
+  if(position.type==="PAPER")return r/Math.max(x,y,.001);
+  if(position.type==="DATASET")return r/Math.max(2*x/Math.sqrt(3),y+x/Math.sqrt(3),.001);
+  return r;
+}
+
+function graphEdgeGeometry(a,b,offset=0) {
   const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
-  const s={x:a.x+dx/len*(a.r+3),y:a.y+dy/len*(a.r+3)};
-  const t={x:b.x-dx/len*(b.r+6),y:b.y-dy/len*(b.r+6)};
-  const cx=(s.x+t.x)/2-dy/len*9,cy=(s.y+t.y)/2+dx/len*9;
+  const ux=dx/len,uy=dy/len;
+  const source=graphNodeBoundary(a,ux,uy),target=graphNodeBoundary(b,ux,uy);
+  const s={x:a.x+ux*source,y:a.y+uy*source},t={x:b.x-ux*target,y:b.y-uy*target};
+  const cx=(s.x+t.x)/2-uy*offset,cy=(s.y+t.y)/2+ux*offset;
   return {path:`M ${s.x} ${s.y} Q ${cx} ${cy} ${t.x} ${t.y}`,x:(s.x+2*cx+t.x)/4,y:(s.y+2*cy+t.y)/4-6,s,t,c:{x:cx,y:cy}};
 }
 
 function graphEdgeHit(event,point) {
-  const dom=event.target.closest?.('[data-graph-edge]');if(dom?.dataset?.graphEdge)return dom.dataset.graphEdge;
-  const g=graphState();if(g.renderer!=="g6"||!g.positions)return "";
-  const threshold=8/(graphViewport(event.currentTarget).factor*g.scale);
-  for(const edge of visibleResearchGraph().edges){
-    const a=g.positions.get(edge.source),b=g.positions.get(edge.target);if(!a||!b)continue;
-    // G6 draws straight edges, while SVG uses a shallow curve and DOM hit area.
-    const dx=b.x-a.x,dy=b.y-a.y,length=dx*dx+dy*dy;
-    const ratio=Math.max(0,Math.min(1,((point.x-a.x)*dx+(point.y-a.y)*dy)/(length||1)));
-    if(Math.hypot(point.x-a.x-ratio*dx,point.y-a.y-ratio*dy)<threshold)return edge.id;
+  const dom=event.target.closest?.('[data-graph-edge]'),hitId=dom?.dataset?.graphEdge||"";
+  const g=graphState();if(!g.positions||(!hitId&&g.renderer!=="g6"))return "";
+  let {edges}=visibleResearchGraph();
+  if(hitId){
+    const hit=edges.find(e=>e.id===hitId);if(!hit)return "";
+    edges=edges.filter(e=>(e.source===hit.source&&e.target===hit.target)||(e.source===hit.target&&e.target===hit.source));
+    if(edges.length===1)return hitId;
   }
-  return "";
+  const threshold=8/(graphViewport(event.currentTarget).factor*g.scale);
+  const lanes=graphEdgeLanes(edges);
+  let closest=hitId,best=threshold;
+  for(const edge of edges){
+    const a=g.positions.get(edge.source),b=g.positions.get(edge.target);if(!a||!b)continue;
+    const {s,c,t}=graphEdgeGeometry(a,b,lanes.get(edge.id));
+    if(point.x<Math.min(s.x,c.x,t.x)-best||point.x>Math.max(s.x,c.x,t.x)+best||
+       point.y<Math.min(s.y,c.y,t.y)-best||point.y>Math.max(s.y,c.y,t.y)+best)continue;
+    const steps=lanes.get(edge.id)?24:1;
+    let previous=s;
+    for(let i=1;i<=steps;i++){
+      const v=i/steps,u=1-v;
+      const x=u*u*s.x+2*u*v*c.x+v*v*t.x,y=u*u*s.y+2*u*v*c.y+v*v*t.y;
+      const dx=x-previous.x,dy=y-previous.y;
+      const ratio=Math.max(0,Math.min(1,((point.x-previous.x)*dx+(point.y-previous.y)*dy)/(dx*dx+dy*dy||1)));
+      const distance=Math.hypot(point.x-previous.x-ratio*dx,point.y-previous.y-ratio*dy);
+      if(distance<best){best=distance;closest=edge.id;}
+      previous={x,y};
+    }
+  }
+  return closest;
 }
 
 function refreshGraphGeometry() {
-  renderCommunityRegions(visibleResearchGraph().nodes);
+  const {nodes,edges}=visibleResearchGraph();
+  renderCommunityRegions(nodes);
   if(state.graph.renderer==="g6"){graphG6Paint();graphMiniMap();return;}
   const positions=state.graph.layout?.positions;if(!positions)return;
   $$('[data-graph-node]',$("#graph-canvas")).forEach(el=>{const p=positions.get(el.dataset.graphNode);if(p)el.setAttribute("transform",`translate(${p.x} ${p.y})`);});
+  const lanes=graphEdgeLanes(edges);
   $$('[data-graph-edge]',$("#graph-canvas")).forEach(el=>{
     const a=positions.get(el.dataset.source),b=positions.get(el.dataset.target);if(!a||!b)return;
-    const g=graphEdgeGeometry(a,b);el.setAttribute(el.tagName.toLowerCase()==="path"?"d":"transform",el.tagName.toLowerCase()==="path"?g.path:`translate(${g.x} ${g.y})`);
+    const g=graphEdgeGeometry(a,b,lanes.get(el.dataset.graphEdge));el.setAttribute(el.tagName.toLowerCase()==="path"?"d":"transform",el.tagName.toLowerCase()==="path"?g.path:`translate(${g.x} ${g.y})`);
   });
 }
 
@@ -1787,8 +2038,108 @@ function graphNodeMatches(node, query) {
   return [node.name,node.original_name,...aliases].some(value=>String(value||"").toLocaleLowerCase().includes(query));
 }
 
+function graphGlyph(type,r) {
+  if(type==="PAPER")return `<rect class="graph-node-core" x="${-r}" y="${-r}" width="${2*r}" height="${2*r}" rx="${r*.3}"/>`;
+  if(type==="METHOD")return `<path class="graph-node-core" d="M 0 ${-r} L ${r} 0 0 ${r} ${-r} 0 Z"/>`;
+  if(type==="DATASET"){
+    const w=r*Math.sqrt(3)/2;
+    return `<polygon class="graph-node-core" points="0,${-r} ${w},${-r/2} ${w},${r/2} 0,${r} ${-w},${r/2} ${-w},${-r/2}"/>`;
+  }
+  return `<circle class="graph-node-core" r="${r}"/>`;
+}
+
+function graphTextWidth(text,size) {
+  return Array.from(text).reduce((sum,ch)=>sum+size*(ch.charCodeAt(0)>255?1:.58),0);
+}
+
+function graphVisualLabels(nodes,edges,host) {
+  const g=graphState(),k=graphViewport(host).factor*g.scale;
+  const level=k<.56?"overview":k<1.2?"community":"detail";
+  const query=$("#graph-search").value.trim().toLocaleLowerCase(),degree=new Map();
+  const representatives=new Set(),featured=new Set(),neighbors=new Set(),visible=new Set(nodes.map(n=>n.id));
+  for(const c of g.communities||[]){
+    const paper=(c.paper_ids||[]).find(id=>visible.has(id));
+    if(paper)featured.add(paper);
+    const entities=(c.representative_entities||[]).filter(n=>visible.has(n.id));
+    // Prefer an example that adds a name beyond the community heading itself.
+    const example=entities.find(n=>!c.name.includes(n.name))||entities[0];
+    if(example)featured.add(example.id);
+    for(const n of entities.slice(0,3))representatives.add(n.id);
+  }
+  for(const e of edges){
+    degree.set(e.source,(degree.get(e.source)||0)+1);
+    degree.set(e.target,(degree.get(e.target)||0)+1);
+    if(g.selection.has(e.source))neighbors.add(e.target);
+    if(g.selection.has(e.target))neighbors.add(e.source);
+  }
+  const byPriority=nodes.map(node=>{
+    const forced=featured.has(node.id)||g.selection.has(node.id)||node.id===g.center||Boolean(query&&graphNodeMatches(node,query));
+    const paper=node.type==="PAPER",representative=representatives.has(node.id),links=degree.get(node.id)||0;
+    const eligible=forced||level==="detail"||neighbors.has(node.id)||representative||
+      (level==="community"&&(nodes.length<=16||paper||links>=2))||
+      (paper&&!featured.size);
+    const priority=Number(forced)*1000+Number(neighbors.has(node.id))*200+Number(featured.has(node.id))*120+
+      Number(paper)*80+Number(representative)*60+Math.min(links,30);
+    return {node,eligible,priority,forced};
+  }).sort((a,b)=>b.priority-a.priority||a.node.id.localeCompare(b.node.id));
+
+  // Arrange labels in screen pixels so fitting a big world onto a narrow canvas also changes detail.
+  const labels=new Map(),cells=new Map(),cellSize=64;
+  const origin=graphPixelPoint({x:0,y:0},host),viewport=host.getBoundingClientRect();
+  function occupiedCells(box){
+    const result=[];
+    for(let x=Math.floor(box.left/cellSize);x<=Math.floor(box.right/cellSize);x++)
+      for(let y=Math.floor(box.top/cellSize);y<=Math.floor(box.bottom/cellSize);y++)result.push(x+","+y);
+    return result;
+  }
+  function reserve(box){
+    for(const key of occupiedCells(box)){
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push(box);
+    }
+  }
+  for(const {node} of byPriority){
+    const p=g.positions.get(node.id),r=p.r*k;
+    reserve({left:p.x*k-r,right:p.x*k+r,top:p.y*k-r,bottom:p.y*k+r});
+  }
+  for(const box of g.regionLabelBoxes||[])reserve(box);
+  for(const {node,eligible,forced} of byPriority){
+    const p=g.positions.get(node.id),px=node.type==="PAPER"?12:11;
+    const lines=graphLabelLines(graphCompactName(node.name),node.type==="PAPER"?(level==="overview"?225:174):138,level==="overview"?1:2);
+    const advance=px+3,width=Math.max(...lines.map(line=>graphTextWidth(line,px)))+6,height=advance*lines.length;
+    const x=p.x*k,y=p.y*k,gap=p.r*k+5;
+    const options=[
+      {placement:"bottom",left:x-width/2,top:y+gap},
+      {placement:"top",left:x-width/2,top:y-gap-height},
+      {placement:"right",left:x+gap,top:y-height/2},
+      {placement:"left",left:x-gap-width,top:y-height/2}
+    ];
+    let best=null,bestOverlap=Infinity;
+    for(const candidate of options){
+      const box={...candidate,right:candidate.left+width,bottom:candidate.top+height};
+      const nearby=new Set(occupiedCells(box).flatMap(key=>cells.get(key)||[]));
+      let overlap=0;
+      if(x+origin.x>=0&&y+origin.y>=0&&x+origin.x<=viewport.width&&y+origin.y<=viewport.height){
+        const visibleWidth=Math.max(0,Math.min(viewport.width-3,box.right+origin.x)-Math.max(3,box.left+origin.x));
+        const visibleHeight=Math.max(0,Math.min(viewport.height-3,box.bottom+origin.y)-Math.max(3,box.top+origin.y));
+        overlap+=Math.max(0,width*height-visibleWidth*visibleHeight-0.001)*10;
+      }
+      for(const b of nearby)overlap+=Math.max(0,Math.min(box.right,b.right)-Math.max(box.left,b.left))*
+        Math.max(0,Math.min(box.bottom,b.bottom)-Math.max(box.top,b.top));
+      if(overlap<bestOverlap){best=box;bestOverlap=overlap;}
+      if(!overlap)break;
+    }
+    const show=forced||(eligible&&!bestOverlap);
+    if(show)reserve(best);
+    labels.set(node.id,{show,primary:eligible,lines,px,placement:best.placement,
+      x:(best.left+width/2-x)/k,baseline:(best.top+px-y)/k,advance:advance/k});
+  }
+  return {labels,level,k};
+}
+
 function renderCommunityRegions(nodes) {
   const g=graphState(),svg=$("#graph-community-regions"),groups=g.communities||[];
+  g.regionLabelBoxes=[];
   if(!g.dimensions||!g.positions||g.mapOptions?.mode!=="global"||!groups.length){
     svg.innerHTML="";return;
   }
@@ -1819,7 +2170,17 @@ function renderCommunityRegions(nodes) {
       chain.pop();return chain;
     }
     const outline=[...hullSide(corners),...hullSide([...corners].reverse())];
-    return '<polygon points="'+outline.map(p=>p.join(',')).join(' ')+'" style="--community-color:'+graphCommunityColor(c.id)+'"><title>'+escapeHTML(c.name)+'</title></polygon>';
+    const y=Math.min(...outline.map(p=>p[1])),top=outline.filter(p=>p[1]===y);
+    const x=(Math.min(...top.map(p=>p[0]))+Math.max(...top.map(p=>p[0])))/2;
+    const host=g.renderer==="g6"?$("#graph-g6"):$("#graph-canvas"),point=graphPixelPoint({x,y},host),k=point.k;
+    const caption=graphLabelLines(graphCompactName(c.name),285,1)[0],width=graphTextWidth(caption,12)+16;
+    // Keep a roof label fully readable when its border touches the top of the fitted viewport.
+    const baseline=y+(point.y>=-12&&point.y<18?18-point.y:3)/k;
+    g.regionLabelBoxes.push({left:x*k-width/2,right:x*k+width/2,top:baseline*k-15,bottom:baseline*k+5});
+    return '<g style="--community-color:'+graphCommunityColor(c.id)+'"><polygon points="'+outline.map(p=>p.join(',')).join(' ')+'"/>'+
+      '<rect class="graph-region-tag" x="'+(x-width/(2*k))+'" y="'+(baseline-14/k)+'" width="'+width/k+'" height="'+19/k+'" rx="'+5/k+'"/>'+
+      '<text class="graph-region-caption" x="'+x+'" y="'+baseline+'" text-anchor="middle" style="font-size:'+12/k+'px">'+
+      escapeHTML(caption)+'<title>'+escapeHTML(c.name)+'</title></text></g>';
   }).join('');
   svg.setAttribute("viewBox","0 0 "+g.dimensions.width+" "+g.dimensions.height);
   svg.innerHTML='<g id="graph-region-stage" transform="'+graphTransform()+'">'+markup+'</g>';
@@ -1833,16 +2194,16 @@ function renderGraphMetrics(nodes, edges) {
   if(group){
     if($("#graph-view-badge"))$("#graph-view-badge").textContent="主题聚焦 · "+group.name;
     if($("#graph-stage-title"))$("#graph-stage-title").textContent=group.name;
-    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent="基于已有主题关联的导航分组 · 可重叠，不代表已核验分类；保持力导向布局与手动位置。";
+    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent="按已有论文关联聚焦这个主题。一个对象可以属于多个主题。";
   }else if(opts.community||opts.mode==="compare"){
     $("#graph-view-badge").textContent=opts.mode==="compare"?"跨论文比较":"社区聚焦";
-    $("#graph-stage-title").textContent=opts.mode==="compare"?"选中论文的知识关系":(community?.name||"未形成社区的论文");
-    $("#graph-stage-subtitle").textContent=opts.mode==="compare"?"点击知识对象可打开 Wiki 或查看关联依据。":"底色标出社区成员，跨社区共享的对象可以作为连接点。";
+    $("#graph-stage-title").textContent=opts.mode==="compare"?"跨论文知识对照":(community?.name||"未形成社区的论文");
+    $("#graph-stage-subtitle").textContent=opts.mode==="compare"?(opts.papers.length>2?"按论文对照每个知识对象的收录情况。":"共有关联置于论文之间，独有关联分列外侧。"):"社区内可沿连线追踪相关论文与知识对象。";
   }else{
     const globalBadge=opts.yearMin||opts.yearMax?"全局 · 年份筛选":graph.totalNodes>graph.nodes.length?"全局 · 部分已加载":"全局 · 全部对象";
     if($("#graph-view-badge"))$("#graph-view-badge").textContent=graph.center==="__all__"?globalBadge:depthLabel;
     if($("#graph-stage-title"))$("#graph-stage-title").textContent=graph.center==="__all__"?"研究知识全景":"以论文为中心，探索关联";
-    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=graph.center==="__all__"?"力导向布局按共享知识标出社区，保留独立论文，不补造关系。":"从中心对象沿现有关系展开，点击连线可查看依据。";
+    if($("#graph-stage-subtitle"))$("#graph-stage-subtitle").textContent=graph.center==="__all__"?"按共享知识聚合论文，放大可读节点名称。":"围绕中心对象按类型排列，点击连线可读原文依据。";
   }
   const inView=nodes.filter(node=>node.type==="PAPER").length;
   const allPapers=summary?.page_types?.paper ?? (graph.center==="__all__"?graph.nodes.filter(node=>node.type==="PAPER").length:"—");
@@ -1857,7 +2218,7 @@ function renderGraphMetrics(nodes, edges) {
     const failed=summary?.statuses?.FAILED||0;
     const total=graph.totalNodes??graph.nodes.length;
     note.innerHTML='<strong>'+(graph.topicId||opts.topic?"主题聚焦":opts.community?"社区聚焦":opts.mode==="compare"?"跨论文比较":graph.center==="__all__"?"全局视图":depthLabel)+'</strong> · 当前 '+nodes.length+' / 已加载 '+graph.nodes.length+' / 全库 '+total+' 个对象。'+
-      (graph.scopeNodes>graph.nodes.length?" 当前范围共 "+graph.scopeNodes+" 个对象，已达到加载上限。":total>graph.nodes.length?" 当前范围显示部分知识对象。":"")+
+      (graph.scopeNodes>graph.nodes.length?" 当前范围共 "+graph.scopeNodes+" 个对象。选取社区、主题或单篇论文可继续探索。":total>graph.nodes.length?" 当前范围显示部分知识对象。":"")+
       (failed?' <span class="graph-import-warning">'+failed+' 份资料处理失败，未完成的知识编译可能尚未入图。</span>':"")+
       ' <a href="#documents">查看资料库与任务 ↗</a>';
   }
@@ -1872,6 +2233,20 @@ function renderGraphMetrics(nodes, edges) {
   }
 }
 
+function graphOverviewReading(graph,nodes,edges) {
+  if(graph.selection.size || graph.selectedId || graph.selectedEdgeId)return;
+  const reader=$("#graph-detail");
+  const pending=graph.mapOptions?.mode==="compare" && graph.mapOptions.papers.length<2;
+  const sample=pending?null:edges.find(edge=>graphEdgeTrust(edge)==="verified");
+  if(!sample){
+    if(graph.emptyDetailHTML!==undefined && reader.innerHTML!==graph.emptyDetailHTML)reader.innerHTML=graph.emptyDetailHTML;
+    return;
+  }
+  if(reader.firstElementChild?.dataset.previewEdge===sample.id)return;
+  const span=graphEvidenceItems(sample)[0],source=nodes.find(n=>n.id===sample.source),target=nodes.find(n=>n.id===sample.target);
+  reader.innerHTML='<section class="map-overview-reading" data-preview-edge="'+escapeHTML(sample.id)+'"><p class="eyebrow">当前视图 · 原文支持关系</p><h3>'+escapeHTML(graphCompactName(source.name))+'</h3><p class="map-reading-predicate">'+escapeHTML(sample.label||graphRelationNames[sample.semantic])+' ↓</p><h4>'+escapeHTML(graphCompactName(target.name))+'</h4><section class="map-reading-section map-reading-quote"><h4>原文摘录</h4><blockquote>'+escapeHTML(span.evidence_text.length>240?span.evidence_text.slice(0,239)+"…":span.evidence_text)+'</blockquote><a href="'+escapeHTML(graphEvidenceFragmentURL(span))+'" target="_blank" rel="noopener">第 '+span.page_number+' 页 · 查看上下文 ↗</a></section></section>';
+}
+
 function renderGraph() {
   const graph=graphState(), {nodes,edges}=visibleResearchGraph();
   const visibleIds=new Set(nodes.map(n=>n.id));
@@ -1883,6 +2258,7 @@ function renderGraph() {
   if(graph.selectedEdgeId&&!edges.some(edge=>edge.id===graph.selectedEdgeId)){
     graph.selectedEdgeId="";if(graph.emptyDetailHTML!==undefined)$("#graph-detail").innerHTML=graph.emptyDetailHTML;
   }
+  graphOverviewReading(graph,nodes,edges);
   graphToolbar();
   renderGraphMetrics(nodes,edges);
   renderGraphTopics();
@@ -1911,8 +2287,9 @@ function renderGraph() {
     graphMessage(graph.nodes.length?"当前筛选没有对象":"还没有知识对象",graph.nodes.length?"勾选对象类型，或返回全局图查看。":"先导入论文，完成知识编译后即可查看关系。");
     return;
   }
+  const {labels,level,k}=graphVisualLabels(nodes,edges,svg),lanes=graphEdgeLanes(edges);
   const edgeMarkup=edges.map(edge=>{
-    const a=positions.get(edge.source),b=positions.get(edge.target),g=graphEdgeGeometry(a,b);
+    const a=positions.get(edge.source),b=positions.get(edge.target),g=graphEdgeGeometry(a,b,lanes.get(edge.id));
     const active=graph.selectedEdgeId===edge.id||graph.selection.has(edge.source)||graph.selection.has(edge.target);
     const dim=(query&&!matches.has(edge.source)&&!matches.has(edge.target))||((graph.selection.size||graph.selectedEdgeId)&&!active);
     const label=edge.label||graphRelationNames[edge.semantic]||edge.semantic;
@@ -1921,21 +2298,22 @@ function renderGraph() {
     const data=' data-graph-edge="'+escapeHTML(edge.id)+'" data-source="'+escapeHTML(edge.source)+'" data-target="'+escapeHTML(edge.target)+'"';
     return '<path class="graph-edge '+trust+' '+(active?"selected ":"")+(dim?"dim":"")+'"'+data+dash+' d="'+g.path+'"><title>'+escapeHTML(label+' · '+graphTrustLabels[trust])+'</title></path>'+
       '<path class="graph-edge-hit"'+data+' d="'+g.path+'" role="button" tabindex="0" aria-label="查看关系证据：'+escapeHTML(label+' · '+graphTrustLabels[trust])+'"/>'+
-      (active&&(graph.selectedEdgeId===edge.id||selectedEdgeCount<=5)?'<g class="graph-edge-label selected '+trust+' '+(dim?"dim":"")+'"'+data+' transform="translate('+g.x+' '+g.y+')"><rect x="'+(-labelWidth/2)+'" y="-11" width="'+labelWidth+'" height="21" rx="6"/><text text-anchor="middle" y="3">'+escapeHTML(label)+'</text></g>':"");
+      ((active&&(graph.selectedEdgeId===edge.id||selectedEdgeCount<=5))||(level==="detail"&&trust==="verified"&&!dim)?'<g class="graph-edge-label '+(active?'selected ':'')+trust+' '+(dim?"dim":"")+'"'+data+' transform="translate('+g.x+' '+g.y+')"><rect x="'+(-labelWidth/2)+'" y="-11" width="'+labelWidth+'" height="21" rx="6"/><text text-anchor="middle" y="3">'+escapeHTML(label)+'</text></g>':"");
   }).join("");
   const nodeMarkup=nodes.map(node=>{
     const p=positions.get(node.id),selected=graph.selection.has(node.id),central=node.id===graph.center;
-    const lines=graphLabelLines(graphCompactName(node.name),p.w+26,2),start=p.r+16;
+    const label=labels.get(node.id);
     const muted=query?!matches.has(node.id)&&!graph.selection.has(node.id):(graph.selection.size&&!graph.selection.has(node.id)&&!peers.has(node.id));
-    return '<g class="graph-node graph-force-node '+(selected?"selected ":"")+(graph.pinned.has(node.id)?"pinned ":"")+(central?"center ":"")+(query&&matches.has(node.id)?"search-match ":"")+(peers.has(node.id)&&!selected?"neighbor ":"")+(muted?"dim":"match")+'" data-type="'+escapeHTML(node.type.toLowerCase())+'" data-graph-node="'+escapeHTML(node.id)+'" role="button" tabindex="0" aria-label="'+escapeHTML((graphTypeNames[node.type]||node.type)+" "+node.name)+'" transform="translate('+p.x+' '+p.y+')">'+
-      '<circle class="graph-node-halo" r="'+(p.r+7)+'"/>'+
-      '<circle class="graph-node-core" r="'+p.r+'"/>'+
-      '<text class="graph-node-icon-label" y="4" text-anchor="middle">'+escapeHTML({PAPER:"P",METHOD:"M",DATASET:"D",TOPIC:"T"}[node.type]||"·")+'</text>'+
-      lines.map((line,i)=>'<text class="graph-force-label" text-anchor="middle" y="'+(start+i*14)+'">'+escapeHTML(line)+'</text>').join("")+
+    return '<g class="graph-node graph-force-node '+(selected?"selected ":"")+(graph.pinned.has(node.id)?"pinned ":"")+(central?"center ":"")+(query&&matches.has(node.id)?"search-match ":"")+(peers.has(node.id)&&!selected?"neighbor ":"")+(muted?"dim":"match")+(label.primary?"":" secondary-symbol")+'" data-type="'+escapeHTML(node.type.toLowerCase())+'" data-graph-node="'+escapeHTML(node.id)+'" role="button" tabindex="0" aria-label="'+escapeHTML((graphTypeNames[node.type]||node.type)+" "+node.name)+'" transform="translate('+p.x+' '+p.y+')">'+
+      '<circle class="graph-node-halo" r="'+(p.r+5)+'"/>'+
+      graphGlyph(node.type,p.r)+
+      '<text class="graph-node-icon-label" text-anchor="middle" dominant-baseline="central" style="font-size:'+Math.min(p.r*1.05,(node.type==="PAPER"?12:9)/k)+'px">'+escapeHTML({PAPER:"P",METHOD:"M",DATASET:"D",TOPIC:"T"}[node.type]||"·")+'</text>'+
+      '<g class="graph-node-caption" data-label-visible="'+label.show+'" style="font-size:'+label.px/k+'px">'+
+      label.lines.map((line,i)=>'<text class="graph-force-label" text-anchor="middle" x="'+label.x+'" y="'+(label.baseline+i*label.advance)+'">'+escapeHTML(line)+'</text>').join("")+'</g>'+
       '<title>'+escapeHTML(node.name)+'</title></g>';
   }).join("");
-  svg.innerHTML='<defs><marker id="graph-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M 0 0 L 6 3 L 0 6 Z" fill="var(--muted)" opacity=".6"/></marker></defs><g id="graph-stage" class="'+(graph.dimensions.compact?"graph-compact"+(graph.scale>=1.8?" graph-labels-expanded":""):"")+'" transform="'+graphTransform()+'">'+edgeMarkup+nodeMarkup+'</g>';
-  $(".graph-canvas-hint").innerHTML='<span aria-hidden="true"></span>'+(graph.dimensions.compact?"点击圆点读详情 · 拖拽 · 缩放":"拖拽节点 · 平移 · 缩放");
+  svg.innerHTML='<defs><marker id="graph-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M 0 0 L 6 3 L 0 6 Z" fill="var(--graph-paper)"/></marker></defs><g id="graph-stage" data-detail="'+level+'" transform="'+graphTransform()+'">'+edgeMarkup+nodeMarkup+'</g>';
+  graphCanvasHint(level);
   $$('[data-graph-node]',svg).forEach(node=>{
     node.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();graphSelect([node.dataset.graphNode]);}});
   });
@@ -1945,22 +2323,59 @@ function renderGraph() {
   graphToolbar();
 }
 
+function graphCanvasHint(level) {
+  const caption={overview:"全局概览",community:"主要对象",detail:"节点细节"}[level];
+  $(".graph-canvas-hint").textContent=caption+" · 拖拽平移 · Ctrl / ⌘ + 滚轮缩放";
+}
+
+function graphG6Data(nodes,edges) {
+  const host=$("#graph-g6"),g=graphState(),{labels,level}=graphVisualLabels(nodes,edges,host);
+  const query=$("#graph-search").value.trim().toLocaleLowerCase(),focus=g.selection;
+  const neighbors=new Set(edges.filter(e=>focus.has(e.source)||focus.has(e.target)).flatMap(e=>[e.source,e.target]));
+  const css=window.getComputedStyle?.(host);
+  const color=(key,fallback)=>css?.getPropertyValue(key)?.trim()||fallback;
+  const mutedColor=color("--muted","#81909a"),textColor=color("--text","#35444a"),accent=color("--graph-paper",graphColors.PAPER);
+  const states={},lanes=graphEdgeLanes(edges),nodesById=new Map(nodes.map(n=>[n.id,n]));
+  const nodeData=nodes.map(n=>{
+    const p=g.positions.get(n.id),q=graphPixelPoint(p,host),hit=query&&graphNodeMatches(n,query),label=labels.get(n.id);
+    const selected=focus.has(n.id)||g.center===n.id,hovered=g.hoverId===n.id;
+    const muted=(query&&!hit&&!selected)||(focus.size&&!selected&&!neighbors.has(n.id));
+    const variable="--graph-"+n.type.toLowerCase(),stroke=color(variable,graphColors[n.type]),soft=color(variable+"-soft",graphSoftColors[n.type]);
+    states[n.id]=selected?["selected"]:[];
+    return {id:n.id,type:graphGlyphShapes[n.type]||"circle",style:{
+      x:q.x,y:q.y,size:p.r*2*q.k,radius:p.r*.3*q.k,opacity:muted&&!hovered ? .17 : level==="overview"&&!label.primary&&!hovered ? .52 : 1,
+      stroke:g.pinned.has(n.id)?"#bb8532":stroke,fill:selected?stroke:soft,lineWidth:selected?2.5:1.5,
+      lineDash:g.pinned.has(n.id)?[3,2]:[],icon:level!=="overview"||n.type==="PAPER"||hovered||selected,iconText:n.type[0],iconFill:selected?soft:stroke,
+      iconFontSize:Math.min(p.r*1.05*q.k,n.type==="PAPER"?12:9),
+      labelText:label.lines.join("\n"),labelPlacement:label.placement,labelFontSize:label.px,labelLineHeight:label.px+3,
+      labelFill:textColor,labelOffsetY:{bottom:5,top:-5}[label.placement]||0,labelOffsetX:{right:5,left:-5}[label.placement]||0,labelOpacity:label.show||hovered?1:0
+    }};
+  });
+  const activeCount=edges.filter(e=>focus.has(e.source)||focus.has(e.target)).length;
+  const edgeData=edges.map(e=>{
+    const active=e.id===g.selectedEdgeId||focus.has(e.source)||focus.has(e.target),trust=graphEdgeTrust(e);
+    const dim=(query&&!graphNodeMatches(nodesById.get(e.source),query)&&
+      !graphNodeMatches(nodesById.get(e.target),query))||((focus.size||g.selectedEdgeId)&&!active);
+    const geometry=graphEdgeGeometry(g.positions.get(e.source),g.positions.get(e.target),lanes.get(e.id));
+    const c=graphPixelPoint(geometry.c,host);
+    states[e.id]=e.id===g.selectedEdgeId?["active"]:[];
+    return {id:e.id,type:"quadratic",source:e.source,target:e.target,style:{
+      controlPoint:[c.x,c.y],stroke:active||trust==="verified"?accent:mutedColor,lineWidth:active?2:trust==="verified"?1.6:1,
+      opacity:dim?.08:active?.95:trust==="verified"?.8:.35,endArrow:trust==="verified",
+      lineDash:trust==="extracted"?[6,5]:trust==="derived"?[2,5]:[],endArrowSize:4,
+      labelText:e.label||graphRelationNames[e.semantic]||e.semantic,labelFontSize:10,labelFill:textColor,
+      labelOpacity:(active&&(e.id===g.selectedEdgeId||activeCount<=5))||(level==="detail"&&trust==="verified"&&!dim)?1:0
+    }};
+  });
+  graphCanvasHint(level);
+  return {nodes:nodeData,edges:edgeData,states};
+}
+
 function graphG6Paint() {
   const g=graphState(),instance=g.g6;if(!instance||!g.g6Ready)return;
-  const {nodes,edges}=visibleResearchGraph(),query=$("#graph-search").value.trim().toLocaleLowerCase();
-  const focus=new Set(g.selection),neighbors=new Set(edges.filter(e=>focus.has(e.source)||focus.has(e.target)).flatMap(e=>[e.source,e.target]));
-  const states={};
-  const updates=nodes.map(n=>{const p=g.positions.get(n.id),q=graphPixelPoint(p),hit=query&&graphNodeMatches(n,query);
-    states[n.id]=focus.has(n.id)?["selected"]:[];
-    const muted=(query&&!hit&&!focus.has(n.id))||(focus.size&&!focus.has(n.id)&&!neighbors.has(n.id));
-    const show=!g.dimensions.compact||q.k>=.85||n.type==="PAPER"||focus.has(n.id)||neighbors.has(n.id)||hit;
-    return {id:n.id,style:{x:q.x,y:q.y,size:p.r*2*q.k,opacity:muted?.15:1,labelFontSize:Math.max(7,11*q.k),labelOpacity:show?1:0,
-      lineWidth:focus.has(n.id)?3:1.5,lineDash:g.pinned.has(n.id)?[3,2]:[],stroke:g.pinned.has(n.id)?"#bb8532":graphColors[n.type]}};
-  });
-  edges.forEach(e=>{states[e.id]=e.id===g.selectedEdgeId?["active"]:[];});
-  const activeCount=edges.filter(e=>focus.has(e.source)||focus.has(e.target)).length;
-  instance.updateEdgeData?.(edges.map(e=>{const active=e.id===g.selectedEdgeId||focus.has(e.source)||focus.has(e.target),trust=graphEdgeTrust(e);return {id:e.id,style:{stroke:active||trust==="verified"?"#397d78":"#9eafbb",lineWidth:active?2:trust==="verified"?1.6:1,opacity:active?.95:focus.size||g.selectedEdgeId?.07:trust==="verified"?.8:.35,endArrow:trust==="verified",lineDash:trust==="extracted"?[6,5]:trust==="derived"?[2,5]:[],endArrowSize:4,labelOpacity:active&&(e.id===g.selectedEdgeId||activeCount<=5)?1:0}};}));
-  instance.updateNodeData?.(updates);
+  const {nodes,edges}=visibleResearchGraph(),data=graphG6Data(nodes,edges);
+  const states=data.states;
+  instance.updateNodeData?.(data.nodes);instance.updateEdgeData?.(data.edges);
   // Coalesce draws while pointer events arrive faster than the renderer.
   if(instance.rwDrawing){instance.rwDrawAgain=true;return;}
   instance.rwDrawing=true;
@@ -1975,21 +2390,19 @@ function renderG6ResearchGraph(nodes,edges) {
   if(g.g6&&g.g6Key===key){g.g6.resize?.();graphG6Paint();return;}
   if(g.g6){g.g6.destroy();g.g6=null;}g.g6Ready=false;
   try{
+    const data=graphG6Data(nodes,edges);
     const instance=new window.G6.Graph({container:host,animation:false,padding:0,
-      node:{state:{selected:{lineWidth:3,stroke:"#397d78",halo:true,haloFill:"#397d78"},dim:{opacity:.15}}},
-      edge:{state:{active:{stroke:"#397d78",lineWidth:1.8,opacity:.85},dim:{opacity:.07}}},
-      data:{nodes:nodes.map(n=>{const p=g.positions.get(n.id),q=graphPixelPoint(p);return {id:n.id,style:{x:q.x,y:q.y,size:p.r*2*q.k,
-        fill:graphSoftColors[n.type],stroke:graphColors[n.type],lineWidth:1.5,
-        labelText:graphLabelLines(graphCompactName(n.name),p.w).join("\n"),labelPlacement:"bottom",labelFontSize:Math.max(7,11*q.k),labelFill:"#53616b",labelOffsetY:7}};}),
-        edges:edges.map(e=>({id:e.id,source:e.source,target:e.target,style:{stroke:graphEdgeTrust(e)==="verified"?"#397d78":"#9eafbb",opacity:graphEdgeTrust(e)==="verified"?.8:.35,lineWidth:graphEdgeTrust(e)==="verified"?1.6:1,
-          endArrow:graphEdgeTrust(e)==="verified",endArrowSize:4,lineDash:graphEdgeTrust(e)==="extracted"?[6,5]:graphEdgeTrust(e)==="derived"?[2,5]:[],
-          labelText:e.label||graphRelationNames[e.semantic],labelOpacity:0,labelFontSize:10}}))},
+      node:{type:d=>d.type,state:{selected:{lineWidth:2.5}}},
+      edge:{type:"quadratic",state:{active:{lineWidth:2}}},
+      data:{nodes:data.nodes,edges:data.edges},
       // Native canvas/node gestures are replaced by the shared pointer handler.
       behaviors:[]});
-    g.g6=instance;g.g6Key=key;
-    const fail=()=>{if(g.g6!==instance)return;try{instance.destroy();}catch(_){}g.g6=null;g.g6Ready=false;g.renderer="svg";$("#graph-enable-g6").textContent="G6 增强引擎";renderGraph();toast("G6 暂不可用，已切换本地布局（力导向）");};
+    g.g6=instance;g.g6Key=key;g.hoverId="";
+    instance.on?.("node:pointerenter",event=>{if(g.g6===instance){g.hoverId=event.target.id;graphG6Paint();}});
+    instance.on?.("node:pointerleave",()=>{if(g.g6===instance){g.hoverId="";graphG6Paint();}});
+    const fail=()=>{if(g.g6!==instance)return;try{instance.destroy();}catch(_){}g.g6=null;g.g6Ready=false;g.renderer="svg";$("#graph-enable-g6").textContent="G6 增强引擎";renderGraph();toast("G6 暂不可用，已切换本地布局");};
     Promise.resolve(instance.render()).then(()=>{if(g.g6!==instance)return;g.g6Ready=true;graphG6Paint();}).catch(fail);
-  }catch(_){g.g6=null;g.renderer="svg";renderGraph();toast("G6 暂不可用，已切换本地布局（力导向）");}
+  }catch(_){g.g6=null;g.renderer="svg";renderGraph();toast("G6 暂不可用，已切换本地布局");}
 }
 
 async function enableG6ResearchGraph() {
@@ -2008,10 +2421,38 @@ async function enableG6ResearchGraph() {
         tag.onload=()=>{window.clearTimeout(timer);resolve();};tag.onerror=()=>{window.clearTimeout(timer);tag.remove();reject(new Error("G6 unavailable"));};
         document.head.appendChild(tag);
       });
-    }catch{toast("无法加载 G6，仍可使用本地力导向布局");btn.disabled=false;btn.textContent="G6 增强引擎";return;}
+    }catch{toast("无法加载 G6，当前使用离线地图");btn.disabled=false;btn.textContent="G6 增强引擎";return;}
     btn.disabled=false;
   }
-  state.graph.renderer="g6";btn.textContent="返回离线力导向";renderGraph();
+  state.graph.renderer="g6";btn.textContent="返回离线地图";renderGraph();
+}
+
+function graphWikiPreview(page) {
+  const body=String(page.content||"").split(/^## (?:我的笔记|个人笔记)\s*$/m)[0];
+  const section=(text,heading)=>{
+    const match=new RegExp("^## "+heading+"[ \\t]*\\r?$","m").exec(text);
+    return match?text.slice(match.index+match[0].length).split(/^## |^<!--/m)[0].trim():"";
+  };
+  const info=section(body,"基本信息");
+  const author=info.match(/^作者[：:]\s*(.+)$/m)?.[1];
+  const pending=body.match(/<!-- pending-reading:start -->([\s\S]*?)<!-- pending-reading:end -->/);
+  const headings={paper:["中文摘要","研究问题"],method:["方法定义","基本原理"],dataset:["数据集简介","任务"],topic:["主题简介","研究问题"]};
+  let preview="";
+  for(const heading of headings[page.type]||[]){
+    const paragraph=section(pending?.[1]||"",heading).split(/\n\s*\n/)[0]
+      .replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/\s+/g," ").trim();
+    if(paragraph&&!/^(?:尚无|暂无|尚未|未提取)/.test(paragraph)){
+      preview='<section class="map-reading-section"><h4>'+escapeHTML(heading)+' <small>待核验解读</small></h4><p>'+escapeHTML(paragraph.length>260?paragraph.slice(0,259)+"…":paragraph)+'</p></section>';
+      break;
+    }
+  }
+  const sources=page.sources||[];
+  const located=sources.filter(source=>source.verification_status==="supported" && source.claim_id && source.evidence_text &&
+    source.page_number>0 && Number.isInteger(source.char_start) && source.char_start>=0 && source.char_end>source.char_start &&
+    source.evidence_url?.startsWith("/api/documents/"));
+  const first=located[0];
+  const quote=first?'<section class="map-reading-section map-reading-quote"><h4>原文摘录</h4><blockquote>'+escapeHTML(first.evidence_text.length>240?first.evidence_text.slice(0,239)+"…":first.evidence_text)+'</blockquote><a href="'+escapeHTML(first.evidence_url)+'" target="_blank" rel="noopener">['+Number(first.citation_index||1)+'] 第 '+Number(first.page_number)+' 页 · 查看上下文 ↗</a></section>':'';
+  return (author?'<p class="map-reading-authors">'+escapeHTML(author)+'</p>':'')+preview+quote;
 }
 
 async function selectGraphNode(id, preserveSelection=false) {
@@ -2022,15 +2463,16 @@ async function selectGraphNode(id, preserveSelection=false) {
   renderGraph();
   const name=graphTypeNames[node.type]||node.type;
   const extractedCount=connections.filter(edge=>graphEdgeTrust(edge)==="extracted").length;
-  $("#graph-detail").innerHTML='<p class="eyebrow">'+escapeHTML(name)+' · 知识对象</p><h3>'+escapeHTML(node.name)+'</h3>'+
-    '<p class="muted">'+(connections.length?"当前视图包含 "+connections.length+" 条关联。关系仅代表已生成的知识链接，不代表因果。":"暂无可展示的科研关系；基础导入或待核验内容可能尚未形成连线。")+'</p>'+
-    (extractedCount?'<p class="graph-extracted-note">'+extractedCount+' 条虚线来自 Wiki 内链或抽取关联，仅用于导航；不代表已核验、实际采用或完成实验。</p>':"")+
-    '<div class="settings-actions"><button class="primary" id="graph-expand-node">查看一跳</button><button class="secondary" id="graph-expand-two">探索两跳</button><button class="secondary" id="graph-select-neighbors">选中直接邻居</button>'+
-    (node.page_id?'<button class="secondary" data-open-graph-page="'+node.page_id+'">阅读 Wiki ↗</button>':"")+'</div>'+
-    '<div class="detail-section"><h3>关联对象 <small>'+connections.length+'</small></h3>'+
+  const reader=$("#graph-detail");
+  reader.innerHTML='<header class="map-node-heading"><p class="eyebrow">'+escapeHTML(name)+(node.year?' · '+escapeHTML(node.year):'')+'</p><h3>'+escapeHTML(node.name)+'</h3>'+
+    (node.page_id?'<button class="inline-link" data-open-graph-page="'+escapeHTML(node.page_id)+'">阅读全文 Wiki ↗</button>':'')+'</header>'+
+    (node.page_id?'<div id="graph-reading-preview" aria-live="polite"><p class="muted">正在读取 Wiki…</p></div>':'')+
+    '<div class="settings-actions map-node-tools"><button class="secondary" id="graph-expand-node">查看一跳</button><button class="secondary" id="graph-expand-two">探索两跳</button><button class="secondary" id="graph-select-neighbors">选中直接邻居</button></div>'+
+    '<details class="advanced-details graph-node-relations"><summary>'+connections.length+' 条关联</summary>'+
+    (extractedCount?'<p class="muted">'+extractedCount+' 条虚线表示待核验关联，不代表已核验的科研事实。</p>':'')+
     (connections.map(edge=>{const peer=edge.source===id?edge.target:edge.source,linked=graph.nodes.find(item=>item.id===peer);
-      return '<div class="graph-connection-row"><button class="graph-connection" data-inspect-graph-edge="'+escapeHTML(edge.id)+'"><code>'+escapeHTML(edge.label||graphRelationNames[edge.semantic]||edge.semantic)+' · '+graphTrustLabels[graphEdgeTrust(edge)]+'</code><span>'+escapeHTML(linked?.name||peer)+'</span><small>查看这条关系的依据 →</small></button><button class="graph-peer-button" data-connected-node="'+escapeHTML(peer)+'" aria-label="查看对象 '+escapeHTML(linked?.name||peer)+'">↗</button></div>';}).join("")||'<p class="muted">可切换全局图浏览其他对象。</p>')+
-    '</div><details class="advanced-details" id="graph-node-evidence"><summary>原始证据与定位</summary><p class="muted">正在读取来源定位…</p></details>';
+      return '<div class="graph-connection-row"><button class="graph-connection" data-inspect-graph-edge="'+escapeHTML(edge.id)+'"><code>'+escapeHTML(edge.label||graphRelationNames[edge.semantic]||edge.semantic)+' · '+graphTrustLabels[graphEdgeTrust(edge)]+'</code><span>'+escapeHTML(linked?.name||peer)+'</span></button><button class="graph-peer-button" data-connected-node="'+escapeHTML(peer)+'" aria-label="查看对象 '+escapeHTML(linked?.name||peer)+'">↗</button></div>';}).join("")||'<p class="muted">当前视图中没有相连对象。</p>')+
+    '</details>'+(node.page_id?'<details class="advanced-details" id="graph-node-evidence"><summary>原始证据与定位</summary></details>':'');
   $("#graph-select-neighbors")?.addEventListener("click",graphNeighbors);
   const {yearMin,yearMax}=graph.mapOptions||{};
   $("#graph-expand-node")?.addEventListener("click",()=>loadGraph(id,{mode:"paper",yearMin,yearMax}));
@@ -2039,8 +2481,18 @@ async function selectGraphNode(id, preserveSelection=false) {
   $$('[data-connected-node]').forEach(button=>button.addEventListener("click",()=>selectGraphNode(button.dataset.connectedNode)));
   $$('[data-inspect-graph-edge]',$("#graph-detail")).forEach(button=>button.addEventListener("click",()=>selectGraphEdge(button.dataset.inspectGraphEdge)));
   if(node.page_id){
-    try{const page=await api("/api/wiki/pages/"+node.page_id);if(graph.selectedId===id)$("#graph-node-evidence").innerHTML='<summary>原始证据与定位</summary>'+((page.sources||[]).map(evidenceMarkup).join("")||'<p class="muted">此对象暂无已支持论断的原文定位；可在 Wiki 查看待核验解读。</p>');}
-    catch{if(graph.selectedId===id)$("#graph-node-evidence").innerHTML='<summary>原始证据与定位</summary><p class="muted">暂时无法读取定位，请稍后重试。</p>';}
+    const preview=$("#graph-reading-preview",reader),evidence=$("#graph-node-evidence",reader);
+    const current=()=>graph.selectedId===id && $("#graph-reading-preview",reader)===preview;
+    try{
+      const page=await api("/api/wiki/pages/"+node.page_id);
+      if(!current())return;
+      preview.innerHTML=graphWikiPreview(page);
+      const sources=page.sources||[];
+      evidence.innerHTML='<summary>原始证据与定位 · '+sources.length+'</summary>'+
+        (sources.map(evidenceMarkup).join("")||'<p class="muted">当前 Wiki 没有可定位的来源条目。</p>');
+    }catch{
+      if(current())preview.innerHTML='<p class="muted">暂时无法读取 Wiki，可打开全文重试。</p>';
+    }
   }
 }
 
@@ -2049,7 +2501,8 @@ function graphPaperOptions(papers, prompt) {
 }
 
 function graphMapRequest(center, options) {
-  const params={center,depth:options.depth===2?2:1,limit:220,include_derived:true,
+  const overview=center==="__all__" && options.mode==="global" && !options.community && !options.topic;
+  const params={center,depth:options.depth===2?2:1,limit:overview?120:400,include_derived:true,
     community:options.community,topic:options.topic,year_min:options.yearMin,year_max:options.yearMax};
   if(options.mode==="compare"&&options.papers?.length>=2){
     params.papers=options.papers.join(",");
@@ -2074,9 +2527,22 @@ function graphComparisonMarkup(result, catalog) {
     }).join(''):'<span class="muted">暂无关联对象</span>';
   }
   const shared=result.shared||[], partial=result.partial||[];
-  return '<section class="graph-compare-row"><h4>全部共有 <small>'+shared.length+'</small></h4><div>'+entities(shared)+'</div></section>'+
+  const paperIds=result.paper_ids||[];
+  if(paperIds.length>=3){
+    const rows=[...shared.map(item=>[item,"全部共有",item.paper_ids]),...partial.map(item=>[item,"部分论文共有",item.paper_ids]),
+      ...paperIds.flatMap(id=>(result.unique?.[id]||[]).map(item=>[item,"独有",[id]]))];
+    const headers=paperIds.map(id=>'<th scope="col">'+escapeHTML(catalog.get(id)?.name||id)+'</th>').join("");
+    const body=rows.map(([item,group,owners])=>{
+      const member=new Set(owners||[]);
+      return '<tr><th scope="row"><small>'+group+'</small>'+entities([item])+'</th>'+paperIds.map(id=>member.has(id)?'<td aria-label="有关联">●</td>':'<td class="matrix-absent" aria-label="未收录关联">—</td>').join("")+'</tr>';
+    }).join("");
+    return '<details class="map-comparison-sheet" open><summary>'+paperIds.length+' 篇论文 · 知识对照矩阵 <small>'+rows.length+' 个对象</small></summary>'+
+      (rows.length?'<div class="map-matrix-scroll" tabindex="0" role="region" aria-label="论文知识对照矩阵"><table class="graph-comparison-matrix"><caption>● 表示 Wiki 收录了该论文与对象的关联</caption><thead><tr><th scope="col">知识对象</th>'+headers+'</tr></thead><tbody>'+body+'</tbody></table></div>':'<p class="graph-map-note">这些论文尚无可比较的知识对象。</p>')+'</details>';
+  }
+  const rows='<section class="graph-compare-row"><h4>全部共有 <small>'+shared.length+'</small></h4><div>'+entities(shared)+'</div></section>'+
     (partial.length?'<section class="graph-compare-row"><h4>部分论文共有</h4><div>'+partial.map(item=>'<div>'+entities([item])+'<small>'+escapeHTML((item.paper_ids||[]).map(id=>catalog.get(id)?.name||id).join('、'))+'</small></div>').join('')+'</div></section>':'')+
     (result.paper_ids||[]).map(id=>'<section class="graph-compare-row"><h4>'+escapeHTML(catalog.get(id)?.name||id)+'<small>独有 '+(result.unique?.[id]||[]).length+'</small></h4><div>'+entities(result.unique?.[id])+'</div></section>').join('');
+  return '<details class="map-comparison-sheet"><summary>比较明细 <small>全部共有 '+shared.length+'</small></summary>'+rows+'</details>';
 }
 
 function renderGraphMapControls() {
@@ -2100,10 +2566,16 @@ function renderGraphMapControls() {
     field.value=opts[key]||"";
   }
   const paperChoices=papers.filter(p=>(!opts.yearMin||p.year&&p.year>=opts.yearMin)&&(!opts.yearMax||p.year&&p.year<=opts.yearMax));
-  const card=(id,name,description,extra="")=>'<button type="button" class="graph-community-card" data-map-community="'+escapeHTML(id)+'" aria-pressed="'+String((opts.community||"")===id)+'" style="--community-color:'+graphCommunityColor(id)+'"><strong>'+escapeHTML(name)+'</strong><span>'+escapeHTML(description)+'</span>'+extra+'</button>';
+  function card(id,name,description,representatives=[]) {
+    const shortName=graphCompactName(name);
+    const titleTerms=shortName.split(" · ");
+    const entities=[...new Set(representatives.map(e=>graphCompactName(e.name)).filter(term=>!titleTerms.includes(term)))].slice(0,3);
+    const hint=name+(entities.length?"\n代表对象 · "+entities.join("、"):"");
+    return '<button type="button" class="graph-community-card" data-map-community="'+escapeHTML(id)+'" aria-pressed="'+String((opts.community||"")===id)+'" title="'+escapeHTML(hint)+'" style="--community-color:'+graphCommunityColor(id)+'"><strong>'+escapeHTML(shortName)+'</strong><span>'+escapeHTML(description)+'</span></button>';
+  }
   $("#graph-community-count").textContent='全库 '+groups.length+' 个社区 · '+g.ungrouped.length+' 篇未分组论文';
   $("#graph-community-list").innerHTML=(groups.length?card("","全部社区","查看全库知识对象"):'')+
-    groups.map(c=>card(c.id,c.name,c.paper_count+' 篇论文 · '+c.node_count+' 个知识对象','<small>'+escapeHTML((c.representative_entities||[]).slice(0,3).map(e=>e.name).join(' / '))+'</small>')).join('')+
+    groups.map(c=>card(c.id,c.name,c.paper_count+' 篇论文 · '+c.node_count+' 个对象',c.representative_entities||[])).join('')+
     (g.ungrouped.length?card("__unclassified__","未形成社区",g.ungrouped.length+' 篇论文未归入自动社区'):'')+
     (!groups.length?'<p class="graph-map-note">论文之间出现共享主题、方法或数据集后，这里会显示自动社区。</p>':'');
   $$('[data-map-community]',$("#graph-community-list")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,mode:"global",topic:"",community:button.dataset.mapCommunity})));
@@ -2127,8 +2599,22 @@ function renderGraphMapControls() {
 }
 
 function bindGraphMapControls() {
+  $("#graph-reader-jump").addEventListener("click",event=>{
+    event.preventDefault();
+    const heading=$("#graph-reader-title");
+    heading.scrollIntoView({block:"start"});
+    heading.focus({preventScroll:true});
+  });
+  const navigation=$("#graph-navigation");
+  const narrowMap=window.matchMedia?.("(max-width: 850px)");
+  if(navigation&&narrowMap){
+    const resizeNavigation=()=>{navigation.open=!narrowMap.matches;};
+    resizeNavigation();
+    narrowMap.addEventListener?.("change",resizeNavigation);
+  }
   $$('[data-map-mode]').forEach(button=>button.addEventListener("click",()=>{
     const g=graphState(), mode=button.dataset.mapMode, opts=g.mapOptions||{};
+    if(navigation&&narrowMap?.matches)navigation.open=mode!=="global";
     const picked=g.paperCatalog?.find(p=>p.id===g.selectedId)||g.paperCatalog?.find(p=>p.id===g.center)||
       g.paperCatalog?.find(p=>(!opts.yearMin||p.year&&p.year>=opts.yearMin)&&(!opts.yearMax||p.year&&p.year<=opts.yearMax));
     loadGraph(mode==="paper"?(picked?.id||""):"__all__",{mode,yearMin:opts.yearMin,yearMax:opts.yearMax,papers:opts.papers});
@@ -2183,7 +2669,8 @@ async function loadGraph(center = "__all__", options = {}) {
     $("#graph-type-filters").innerHTML=Object.entries(value.node_types||{}).map(([type,count])=>'<label title="当前视图中的'+escapeHTML(graphTypeNames[type]||type)+'节点"><input type="checkbox" data-graph-type="'+escapeHTML(type)+'" checked>'+escapeHTML(graphTypeNames[type]||type)+' <small>'+count+'</small></label>').join("");
     $$('[data-graph-type]').forEach(input=>input.addEventListener("change",()=>{input.checked?graph.visibleTypes.add(input.dataset.graphType):graph.visibleTypes.delete(input.dataset.graphType);refreshGraphFilter();}));
     const global=center==="__all__";
-    $("#graph-global").classList.toggle("active",global);$("#graph-global").textContent=global?"返回全图 / 清除主题筛选":"返回全图";
+    $("#graph-global").classList.toggle("active",global);$("#graph-global").textContent="返回全图";
+    $("#graph-global").title="返回社区地图并清除筛选";
     renderGraphMapControls();renderGraph();
     if(!global&&graph.center)await selectGraphNode(graph.center);
     else if(graph.selectedId)await selectGraphNode(graph.selectedId);
@@ -2333,7 +2820,7 @@ function bindEvents() {
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);
   $("#graph-global").addEventListener("click",()=>{
-    $("#graph-trust-filter").value="";$("#graph-edge-filter").value="";$("#graph-show-extracted").checked=true;$("#graph-show-derived").checked=false;
+    $("#graph-search").value="";$("#graph-trust-filter").value="";$("#graph-edge-filter").value="";$("#graph-show-extracted").checked=true;$("#graph-show-derived").checked=false;
     return loadGraph("__all__");
   });
   $("#graph-enable-g6").addEventListener("click",enableG6ResearchGraph);

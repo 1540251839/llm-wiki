@@ -108,3 +108,22 @@ def test_graph_scopes_and_comparison_use_full_library(tmp_path):
                              ({"compare": True, "papers": catalog["H2"]}, 422),
                              ({"papers": "unknown"}, 404), ({"year_min": 2020, "year_max": 1900}, 422)]:
             assert client.get(url, params=params).status_code == code
+
+
+def test_truncated_overview_keeps_communities_and_full_paper_counts():
+    from researchwiki.graph.navigation import reading_view
+
+    nodes, associations = research_map()
+    edges = [dict(e, id=str(i), trust_level="extracted") for i, e in enumerate(associations)]
+    def read(center="__all__", limit=4):
+        return reading_view(nodes, edges, [], center=center, depth=2, limit=limit, community="",
+                            topic="", paper_ids=(), year_min=None, year_max=None,
+                            compare=False, include_derived=False)
+    overview = read()
+    assert overview["scope_nodes"] == len(nodes)
+    for group in overview["communities"]:
+        assert set(group["visible_node_ids"]).intersection(group["paper_ids"])
+        assert set(group["visible_node_ids"]).intersection(e["id"] for e in group["representative_entities"])
+    local = {node["id"]: node for node in read("H1", 50)["nodes"]}
+    assert local["H1"]["hop"] == 0 and local["S1"]["hop"] == 2
+    assert local["Encoder"]["linked_paper_count"] == 4

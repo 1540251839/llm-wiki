@@ -1,0 +1,27 @@
+.map-node-heading h3 { margin: .25rem 0 .45rem; font-size: clamp(1.05rem, 1.4vw, 1.4rem); line-height: 1.35; overflow-wrap: anywhere; }
+.map-node-heading .inline-link { padding-inline: 0; }
+.map-reading-authors { color: var(--muted); font-size: .82rem; line-height: 1.55; }
+.map-reading-section { padding-block: .85rem; border-bottom: 1px solid var(--line); }
+.map-reading-section h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; margin: 0 0 .4rem; }
+.map-reading-section p, .map-reading-section blockquote { font-size: .94rem; line-height: 1.7; margin: 0; overflow-wrap: anywhere; }
+.map-reading-section h4 small, .map-comparison-sheet summary small { color: var(--muted); font-size: .75rem; font-weight: 500; }
+.map-reading-quote blockquote { border-inline-start: 2px solid var(--blue); padding-inline-start: .65rem; }
+.map-reading-quote a { display: inline-block; margin-top: .5rem; font-size: .8rem; }
+.map-node-tools { margin-block: .9rem; flex-wrap: wrap; gap: .35rem; }
+.map-node-tools button { font-size: .78rem; padding: .35rem .55rem; }
+.map-comparison-sheet { margin-block: .35rem; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; background: var(--panel); }
+.map-comparison-sheet summary { cursor: pointer; padding: .55rem .75rem; font-weight: 600; }
+.map-comparison-sheet summary small { margin-inline-start: .45rem; }
+.map-matrix-scroll { overflow: auto; max-height: min(33vh, 21rem); }
+.graph-comparison-matrix { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .8rem; }
+.graph-comparison-matrix caption { text-align: start; padding: .35rem .75rem; color: var(--muted); }
+.graph-comparison-matrix :is(th,td) { border-bottom: 1px solid var(--line); padding: .38rem .55rem; }
+.graph-comparison-matrix thead th { min-width: 7rem; max-width: 13rem; position: sticky; top: 0; z-index: 2; background: var(--panel); line-height: 1.35; }
+.graph-comparison-matrix th:first-child { position: sticky; left: 0; min-width: 8.5rem; max-width: 16rem; background: var(--panel); text-align: start; z-index: 1; }
+.graph-comparison-matrix thead th:first-child { z-index: 3; }
+.graph-comparison-matrix tbody small { display: block; color: var(--muted); font-weight: normal; }
+.graph-comparison-matrix .graph-entity-pill { padding: 0; border: 0; background: none; text-align: start; }
+.graph-comparison-matrix td { text-align: center; color: var(--blue); }
+.graph-comparison-matrix td.matrix-absent { color: var(--muted); }
+.map-overview-reading h3, .map-overview-reading > h4 { margin-block: .45rem; line-height: 1.45; overflow-wrap: anywhere; }
+.map-reading-predicate { color: var(--blue); font-size: .78rem; margin-block: .45rem; }

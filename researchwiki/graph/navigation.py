@@ -42,10 +42,35 @@ def _distances(edges, center, scope, depth):
     return distances
 
 
+def _overview_order(knowledge, groups, scope, frequency):
+    """Give each community a paper and a representative before filling the overview."""
+    priority = {}
+    for group in groups:
+        anchor = next((p for p in group["paper_ids"] if p in scope), None)
+        if anchor:
+            priority.setdefault(anchor, 0)
+            for entity in group["representative_entities"]:
+                if entity["id"] in scope:
+                    priority.setdefault(entity["id"], 1)
+                    break
+    def rank(node_id):
+        node = knowledge.nodes[node_id]
+        tier = priority.get(node_id, 2 if node["type"] == "PAPER" else 3)
+        return tier, -frequency[node_id], node["name"].casefold(), node_id
+    return sorted(scope, key=rank)
+
+
 def reading_view(nodes, edges, topic_groups, *, center, depth, limit, community, topic,
                  paper_ids, year_min, year_max, compare, include_derived):
     knowledge = PaperKnowledge(nodes, edges)
     by_id = knowledge.nodes
+    paper_counts = Counter(entity for entities in knowledge.entities.values() for entity in entities)
+    paper_pairs = set(knowledge.scores)
+    paper_pairs.update(tuple(sorted((e["source"], e["target"]))) for e in edges
+                       if e["source"] in knowledge.entities and e["target"] in knowledge.entities
+                       and e["source"] != e["target"])
+    for left, right in paper_pairs:
+        paper_counts.update((left, right))
     groups = knowledge.communities()
     ungrouped = set(knowledge.entities).difference(p for group in groups for p in group["paper_ids"])
     scope = set(by_id)
@@ -86,17 +111,24 @@ def reading_view(nodes, edges, topic_groups, *, center, depth, limit, community,
         preferred = [n for n in anchors if n["type"] == "PAPER"]
         anchor = max(preferred or anchors, key=lambda n: degree[n["id"]], default=None)
         center = anchor["id"] if anchor else ""
+    cap = max(1, min(500, limit))
+    distances = {}
     if center == "__all__":
         ordered = [n for n in nodes if n["id"] in scope]
         if paper_ids:
             priority = {p: i for i, p in enumerate(paper_ids)}
             ordered.sort(key=lambda n: priority.get(n["id"], len(priority)))
+        elif len(scope) > cap:
+            ordered = [by_id[node_id] for node_id in _overview_order(knowledge, groups, scope, paper_counts)]
     else:
         distances = _distances(edges, center, scope, max(1, min(2, depth)))
         scope = set(distances)
         ordered = sorted((by_id[node] for node in scope), key=lambda n: (
             distances[n["id"]], n["type"], n["name"].casefold(), n["id"]))
-    visible_nodes = ordered[:max(1, min(500, limit))]
+    visible_nodes = [dict(n, linked_paper_count=paper_counts[n["id"]]) for n in ordered[:cap]]
+    for node in visible_nodes:
+        if node["id"] in distances:
+            node["hop"] = distances[node["id"]]
     visible = {n["id"] for n in visible_nodes}
     scoped_edges = [e for e in edges if e["source"] in scope and e["target"] in scope]
     visible_edges = [e for e in scoped_edges if e["source"] in visible and e["target"] in visible]
