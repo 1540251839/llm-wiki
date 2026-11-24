@@ -22,6 +22,7 @@ from ..parsing.registry import parse_for_paper, document_parser_identity
 from ..verification.claims import VERIFIER_VERSION, content_digest, verify_paper
 from ..wiki.manager import WikiManager
 from .bibliography import extract_bibliography
+from .catalog import catalog_bibliography
 
 
 def _source_hash(path: Path) -> str:
@@ -53,8 +54,8 @@ def _without_bibliography(payload: Dict[str, Any]) -> Dict[str, Any]:
     quality = result.setdefault("quality", {})
     if isinstance(quality, dict):
         quality.pop("missing_metadata", None)
-        quality["issues"] = [item for item in quality.get("issues", [])
-                             if not isinstance(item, dict) or item.get("code") != "missing_metadata"]
+        quality["issues"] = [item for item in quality.get("issues", []) if not isinstance(item, dict)
+                             or item.get("code") not in {"missing_metadata", "bibliographic_year_conflict"}]
     return result
 
 
@@ -62,8 +63,12 @@ def _repair_quality(payload: Dict[str, Any]) -> None:
     quality = copy.deepcopy(payload.get("quality") or {})
     missing = [name for name in ("authors", "year", "abstract", "keywords") if not payload.get(name)]
     quality["missing_metadata"] = missing
-    quality["issues"] = [item for item in quality.get("issues", [])
-                         if not isinstance(item, dict) or item.get("code") != "missing_metadata"]
+    year = payload["extraction_meta"]["bibliographic"]["year"]
+    quality["issues"] = [item for item in quality.get("issues", []) if not isinstance(item, dict)
+                         or item.get("code") not in {"missing_metadata", "bibliographic_year_conflict"}]
+    if year.get("status") == "conflict":
+        quality["issues"].append({"code": "bibliographic_year_conflict", "severity": "warning",
+                                  "message": "原文出现相同优先级但不同的出版年份，暂不选择；请核对著录候选及其原文位置。"})
     if missing:
         quality["issues"].append({"code": "missing_metadata", "severity": "warning",
                                  "message": "基础资料缺少字段（" + ", ".join(missing)
@@ -190,7 +195,8 @@ def refresh_bibliography(config: Config, source_ids: Optional[Iterable[str]] = N
             raise ValueError("抽取缓存来源不符，不能修正著录：" + source_id)
         document = (parse_for_paper(raw, StructuredPaper.from_dict(cached_payload))
                     if cached_payload is not None else parse_file(raw))
-        bibliography = extract_bibliography(document, source_path=raw)
+        source_bibliography = extract_bibliography(document, source_path=raw)
+        bibliography = catalog_bibliography(config.root, source_id, source_bibliography)
         old = _old_fields(record)
         new = {"title": bibliography.get("title") or old["title"],
                "authors": bibliography.get("authors") or [], "year": bibliography.get("year")}
@@ -238,7 +244,8 @@ def refresh_bibliography(config: Config, source_ids: Optional[Iterable[str]] = N
         plans.append({"record": record, "raw": raw, "cache": cache, "original": original, "updated": updated,
                       "claim_path": claim_path, "claims": claim_bundle, "migrated": migrated,
                       "sidecar_path": sidecar_path, "sidecar": sidecar, "original_sidecar": original_sidecar,
-                      "new": new, "old": old, "cache_changed": cache_changed, "changed": changed})
+                      "new": new, "old": old, "cache_changed": cache_changed, "changed": changed,
+                      "source_bibliography": source_bibliography, "bibliography": bibliography})
     result: Dict[str, Any] = {"status": "preview", "source_count": len(items),
                               "changed_count": sum(item["changed"] for item in items), "items": items,
                               "model_requests": 0}
@@ -263,6 +270,8 @@ def refresh_bibliography(config: Config, source_ids: Optional[Iterable[str]] = N
             current = actual_connection.execute("SELECT * FROM papers WHERE id=?", (record["id"],)).fetchone()
             if not current or dict(current) != record or _source_hash(plan["raw"]) != record["id"]:
                 raise RuntimeError("资料在著录准备期间发生变化，未应用修正。")
+            if catalog_bibliography(config.root, record["id"], plan["source_bibliography"]) != plan["bibliography"]:
+                raise RuntimeError("出版方著录在准备期间发生变化，未应用修正。")
             if plan["original"] is not None and json.loads(plan["cache"].read_text(encoding="utf-8")) != plan["original"]:
                 raise RuntimeError("抽取缓存在著录准备期间发生变化，未应用修正。")
             if plan["claims"] is not None and json.loads(plan["claim_path"].read_text(encoding="utf-8")) != plan["claims"]:

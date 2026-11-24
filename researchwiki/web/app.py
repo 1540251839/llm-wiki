@@ -22,6 +22,7 @@ from ..compilation import CompilationService, compilation_status
 from ..config import Config, load_config
 from ..graph import extract_graph
 from ..graph.research import project_research_graph
+from ..graph.navigation import GraphScopeError, UnknownGraphObject
 from ..index.database import Database, IngestJobConflict
 from ..index.source_text import chunk_settings
 from ..llm.client import LLMClient
@@ -998,12 +999,27 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         center: str = Query(default="", max_length=100),
         depth: int = Query(default=1, ge=1, le=2),
         limit: int = Query(default=130, ge=1, le=400),
+        community: str = Query(default="", max_length=100),
+        topic: str = Query(default="", max_length=100),
+        papers: str = Query(default="", max_length=1500),
+        year_min: Optional[int] = Query(default=None, ge=1000, le=9999),
+        year_max: Optional[int] = Query(default=None, ge=1000, le=9999),
+        compare: bool = False,
+        include_derived: bool = False,
     ) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
             center = entity_governance.redirect_graph_center(center, db)
+            paper_ids = tuple(p.strip() for p in papers.split(",") if p.strip())
             return project_research_graph(db, config.root, center=center or None,
-                                          depth=depth, limit=limit, wiki_root=config.wiki_root)
+                                          depth=depth, limit=limit, wiki_root=config.wiki_root,
+                                          community=community, topic=topic, paper_ids=paper_ids,
+                                          year_min=year_min, year_max=year_max, compare=compare,
+                                          include_derived=include_derived)
+        except UnknownGraphObject as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except GraphScopeError as exc:
+            raise HTTPException(422, str(exc)) from exc
         finally:
             db.close()
 

@@ -8,7 +8,10 @@ Claim's verification status.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Callable, Dict, Iterable, Set
+
+from ..models import EntityMention
 
 
 KINDS = ("method", "dataset", "topic")
@@ -28,6 +31,38 @@ _GENERIC_NAMES = {
     "方法", "模型", "数据", "数据集", "论文", "主题", "研究",
     "实验", "结论", "任务", "框架", "研究方法", "研究主题",
 }
+
+
+def catalog_headings(record, document):
+    """Resolve a curator's optional index terms against the actual first page."""
+    rows = record.get("headings", [])
+    if not isinstance(rows, list) or not document.pages:
+        return {}
+
+    def normalized(text):
+        return " ".join(unicodedata.normalize("NFKC", text).casefold().split())
+
+    front = normalized(document.pages[0].text)
+    matches = {kind: [] for kind in KINDS}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        kind, name, phrase = (row.get(key) for key in ("type", "name", "phrase"))
+        if (not isinstance(kind, str) or kind not in matches or not isinstance(name, str)
+                or not _usable_name(name) or re.search(r"[\[\]<>\n\r|#]", name)
+                or not isinstance(phrase, str) or not 2 <= len(phrase.strip()) <= 180):
+            continue
+        needle = normalized(phrase)
+        # Chinese subject terms may be embedded in unsegmented sentences.
+        start = "" if re.match(r"[\u3400-\u9fff]", needle) else r"(?<!\w)"
+        end = "" if re.search(r"[\u3400-\u9fff]$", needle) else r"(?!\w)"
+        if re.search(start + re.escape(needle) + end, front):
+            matches[kind].append(name.strip())
+    if not any(matches.values()):
+        return {}
+    return {"topics": list(dict.fromkeys(matches["topic"])),
+            "methods": [EntityMention(name) for name in dict.fromkeys(matches["method"])],
+            "datasets": [EntityMention(name) for name in dict.fromkeys(matches["dataset"])]}
 
 
 def _usable_name(value: Any) -> bool:
