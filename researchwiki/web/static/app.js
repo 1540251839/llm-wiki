@@ -2137,6 +2137,22 @@ function graphVisualLabels(nodes,edges,host) {
   return {labels,level,k};
 }
 
+function graphCommunityIslandPath(outline) {
+  // A closed Catmull-Rom curve keeps the padded hull vertices enclosed while
+  // replacing polygon corners with smooth tangents. This is decoration only:
+  // no clustering, community membership or knowledge edge is modified.
+  if(outline.length<3)return "";
+  const tangent=.155, fmt=n=>Number(n.toFixed(2)),segments=[];
+  for(let i=0;i<outline.length;i++){
+    const prev=outline[(i+outline.length-1)%outline.length];
+    const a=outline[i],b=outline[(i+1)%outline.length],next=outline[(i+2)%outline.length];
+    const c1=[a[0]+(b[0]-prev[0])*tangent,a[1]+(b[1]-prev[1])*tangent];
+    const c2=[b[0]-(next[0]-a[0])*tangent,b[1]-(next[1]-a[1])*tangent];
+    segments.push("C "+fmt(c1[0])+" "+fmt(c1[1])+" "+fmt(c2[0])+" "+fmt(c2[1])+" "+fmt(b[0])+" "+fmt(b[1]));
+  }
+  return "M "+fmt(outline[0][0])+" "+fmt(outline[0][1])+" "+segments.join(" ")+" Z";
+}
+
 function renderCommunityRegions(nodes) {
   const g=graphState(),svg=$("#graph-community-regions"),groups=g.communities||[];
   g.regionLabelBoxes=[];
@@ -2177,8 +2193,11 @@ function renderCommunityRegions(nodes) {
     // Keep a roof label fully readable when its border touches the top of the fitted viewport.
     const baseline=y+(point.y>=-12&&point.y<18?18-point.y:3)/k;
     g.regionLabelBoxes.push({left:x*k-width/2,right:x*k+width/2,top:baseline*k-15,bottom:baseline*k+5});
-    return '<g style="--community-color:'+graphCommunityColor(c.id)+'"><polygon points="'+outline.map(p=>p.join(',')).join(' ')+'"/>'+
-      '<rect class="graph-region-tag" x="'+(x-width/(2*k))+'" y="'+(baseline-14/k)+'" width="'+width/k+'" height="'+19/k+'" rx="'+5/k+'"/>'+
+    const island=graphCommunityIslandPath(outline);
+    return '<g style="--community-color:'+graphCommunityColor(c.id)+'">'+
+      '<path class="graph-region-haze" d="'+island+'"/>'+
+      '<path class="graph-region-island" d="'+island+'"/>'+
+      '<rect class="graph-region-tag" x="'+(x-width/(2*k))+'" y="'+(baseline-14/k)+'" width="'+width/k+'" height="'+19/k+'" rx="'+8/k+'"/>'+
       '<text class="graph-region-caption" x="'+x+'" y="'+baseline+'" text-anchor="middle" style="font-size:'+12/k+'px">'+
       escapeHTML(caption)+'<title>'+escapeHTML(c.name)+'</title></text></g>';
   }).join('');
