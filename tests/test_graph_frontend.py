@@ -265,16 +265,17 @@ assertSvgObjects(response.nodes, edges);
 assert(element('#graph-global').classList.contains('active'));
 assert(element('#graph-global').textContent.includes('返回全图'));
 assert(!element('#graph-canvas').innerHTML.includes('graph-section-title'));
-assert(element('#graph-stage-subtitle').textContent.includes('力导向'));
-assert(element('#graph-stage-subtitle').textContent.includes('不补造'));
+assert(element('#graph-stage-subtitle').textContent.includes('共享知识'));
 """)
 
 
 @pytest.mark.parametrize("center", ["__all__", ""])
-def test_all_svg_graphs_use_circles_not_cards(run_graph_js, center):
+def test_svg_graphs_use_type_specific_glyphs(run_graph_js, center):
     run_graph_js("await sandbox.loadGraph(" + repr(center) + ");\n" + r"""
 const markup = element('#graph-canvas').innerHTML;
-assert.strictEqual((markup.match(/<circle class="graph-node-core"/g) || []).length, nodes.length);
+for(const tag of ['rect','path','polygon']) assert(markup.includes('<'+tag+' class="graph-node-core"'));
+assert(sandbox.graphGlyph('TOPIC',12).startsWith('<circle'));
+assert.strictEqual((markup.match(/class="graph-node-core"/g) || []).length,nodes.length);
 assert(!markup.includes('<rect class="graph-node-card"'));
 assert(!markup.includes('graph-section-title'));
 assertSvgObjects(nodes, edges);
@@ -434,7 +435,9 @@ assert(Number.isFinite(state.graph.dimensions.height));
 assert.strictEqual(state.graph.dimensions.mobile, element('#graph-canvas').clientWidth < 680);
 assert.strictEqual(state.graph.dimensions.viewportHeight, state.graph.dimensions.mobile ? 460 : 600);
 assert(state.graph.dimensions.height>=state.graph.dimensions.viewportHeight);
-assert.strictEqual(element('#graph-canvas').style.height, state.graph.dimensions.viewportHeight + 'px');
+assert.strictEqual(element('#graph-canvas').attributes.viewBox,
+  '0 0 '+state.graph.dimensions.width+' '+state.graph.dimensions.height);
+assert(!element('#graph-canvas').style.height, 'CSS must be able to resize the map when the workbench changes width');
 assert.strictEqual(before, JSON.stringify({nodes: state.graph.nodes, edges: state.graph.edges}));
 assertSvgObjects(response.nodes, edges);
 """)
@@ -605,8 +608,8 @@ response = {...payload, nodes: [...nodes, ...many]};
 await sandbox.loadGraph('__all__');
 assert(state.graph.dimensions.compact);
 assertSvgObjects(response.nodes, edges);
-assert(element('#graph-canvas').innerHTML.includes('class="graph-compact"'));
-assert(element('.graph-canvas-hint').innerHTML.includes('点击圆点读详情'));
+assert(element('#graph-canvas').innerHTML.includes('data-label-visible="false"'));
+assert(element('.graph-canvas-hint').textContent.includes('缩放'));
 element('#graph-search').value = '完整对象名称_7';
 sandbox.renderGraph();
 assert(element('#graph-canvas').innerHTML.includes('search-match'));
@@ -908,11 +911,112 @@ response={...payload,nodes:[...papers,...shared,...privateNodes],edges:links};
 const raw=JSON.stringify(response);await sandbox.loadGraph('__all__');
 for(let i=0;i<papers.length;i++)for(let j=i+1;j<papers.length;j++){
   const a=state.graph.positions.get(papers[i].id),b=state.graph.positions.get(papers[j].id);
-  const desired=480+90*Math.sqrt(13);
-  assert(Math.hypot(a.x-b.x,a.y-b.y)>=desired*.98,'Shared neighbours must not collapse paper centres');
+  const gap=Math.hypot(a.x-b.x,a.y-b.y);
+  assert(gap>=a.w+24 && gap<=420,'Paper centres should be distinct and fit together at reading scale');
 }
 assert.strictEqual(JSON.stringify(response),raw,'Spacing must never duplicate shared nodes or edges');
 const snapshot=JSON.stringify([...state.graph.positions]);
 sandbox.graphSelect([papers[0].id]);element('#graph-search').value='共享';sandbox.renderGraph();
 assert.strictEqual(JSON.stringify([...state.graph.positions]),snapshot);
+""")
+
+
+def test_community_bridges_sit_between_exclusive_paper_groups(run_graph_js):
+    run_graph_js(r"""
+const node=(id,type)=>({id,name:id,type});
+const papers=[node('a','PAPER'),node('b','PAPER')];
+const entities=[node('left','METHOD'),node('right','DATASET'),node('bridge','TOPIC')];
+const groups=[{id:'A',paper_ids:['a'],node_ids:['a','left','bridge']},
+  {id:'B',paper_ids:['b'],node_ids:['b','right','bridge']}];
+const links=[['a','left'],['a','bridge'],['b','right'],['b','bridge']].map(([source,target])=>({
+  id:source+target,source,target,semantic:'STUDIES_TOPIC'}));
+const graph=sandbox.graphState();Object.assign(graph,{nodes:[...papers,...entities],edges:links,
+  center:'__all__',mapOptions:{mode:'global'},communities:groups});
+const pos=sandbox.graphPositions(graph.nodes,graph.edges);
+const centre=(ids)=>({x:ids.reduce((s,id)=>s+pos.get(id).x,0)/ids.length,y:ids.reduce((s,id)=>s+pos.get(id).y,0)/ids.length});
+const left=centre(['a','left']),right=centre(['b','right']),bridge=pos.get('bridge');
+const dx=right.x-left.x,dy=right.y-left.y;
+const ratio=((bridge.x-left.x)*dx+(bridge.y-left.y)*dy)/(dx*dx+dy*dy);
+assert(ratio>0.15&&ratio<0.85,'A shared entity must occupy the space between its communities');
+assert.strictEqual(pos.size,5);
+assert(bridge.r>pos.get('left').r,'Two different papers contribute to a shared entity size');
+const paperX=pos.get('a').x;
+pos.get('left').x=9000;
+groups[1].node_ids.push('left','new');
+graph.nodes.push(node('new','METHOD'));
+graph.edges.push({id:'new-owner',source:'b',target:'left',semantic:'REFERENCES_METHOD'});
+const grown=sandbox.graphPositions(graph.nodes,graph.edges);
+assert.strictEqual(grown.get('a').x,paperX);
+assert(grown.get('left').x<8000, 'An entity newly shared between communities should move into the bridge region');
+""")
+
+
+def test_paper_rings_follow_hops_and_type_sectors(run_graph_js):
+    run_graph_js(r"""
+const node=(id,type,hop)=>({id,name:id,type,hop});
+const graph=sandbox.graphState(),center='focus';
+Object.assign(graph,{center,nodes:[node(center,'PAPER',0),node('method','METHOD',1),node('dataset','DATASET',1),
+  node('topic','TOPIC',1),node('ref','PAPER',1),node('outer','METHOD',2)],mapOptions:{mode:'paper',depth:2},edges:[]});
+const p=sandbox.graphPositions(graph.nodes,[]),f=p.get(center),dist=id=>Math.hypot(p.get(id).x-f.x,p.get(id).y-f.y);
+assert.strictEqual(f.x,graph.dimensions.width/2);assert.strictEqual(f.y,graph.dimensions.height/2);
+assert(p.get('method').x>f.x&&p.get('dataset').y>f.y&&p.get('topic').x<f.x&&p.get('ref').y<f.y);
+assert(dist('outer')>dist('method')+60, 'Use API hop depth even if a filtered edge is absent');
+""")
+
+
+def test_compare_aligns_shared_and_unique_entities_in_selection_order(run_graph_js):
+    run_graph_js(r"""
+const node=(id,type)=>({id,name:id,type});
+const graph=sandbox.graphState(),papers=['b','a'];
+Object.assign(graph,{center:'__all__',nodes:[...papers.map(id=>node(id,'PAPER')),
+  ...['left','both','right'].map(id=>node(id,'METHOD'))],edges:[],mapOptions:{mode:'compare',papers},
+  comparison:{shared:[{id:'both',name:'资料中的共享方法名称',paper_ids:['b','a']}],
+    unique:{b:[{id:'left',paper_ids:['b']}],a:[{id:'right',paper_ids:['a']}]}}});
+const xs=()=>{const p=sandbox.graphPositions(graph.nodes,[]);return ids=>ids.map(id=>p.get(id).x);};
+const increasing=values=>values.every((x,i)=>!i||values[i-1]<x);
+assert(increasing(xs()(['left','b','both','a','right'])));
+assert(!graph.topology.includes('资料中的共享方法名称'),'Only object identities and ownership go in persisted layout keys');
+graph.mapOptions.papers=['a','b'];
+assert(increasing(xs()(['right','a','both','b','left'])), 'Swapping selected papers must swap their columns');
+""")
+
+
+def test_incremental_map_preserves_positions_and_limits_cache_to_year_scope(run_graph_js):
+    run_graph_js(r"""
+const saved=new Map();sandbox.localStorage={getItem:key=>saved.get(key)||null,setItem:(key,v)=>saved.set(key,v)};
+state.libraryId='library';const g=sandbox.graphState();
+Object.assign(g,{nodes:[...nodes],edges:[...edges],center:'__all__',mapOptions:{mode:'global',yearMin:2019}});
+const original=sandbox.graphPositions(g.nodes,g.edges);
+original.get(nodes[1].id).x+=53;g.pinned.add(nodes[1].id);sandbox.graphSave();
+const before=new Map([...original].map(([id,p])=>[id,[p.x,p.y]]));
+g.nodes.push({id:'added',type:'PAPER',name:'新论文'});
+g.edges.push({id:'new-link',source:'added',target:nodes[1].id,semantic:'REFERENCES_METHOD'});
+g.positions=null;g.topology=null; // Simulate opening the expanded library in a fresh tab.
+const grown=sandbox.graphPositions(g.nodes,g.edges);
+for(const [id,coords] of before)assert.deepStrictEqual([grown.get(id).x,grown.get(id).y],coords);
+assert(g.pinned.has(nodes[1].id));
+g.mapOptions.yearMin=2023;
+const filtered=sandbox.graphPositions(g.nodes,g.edges);
+assert(!g.pinned.size);assert.notStrictEqual(filtered.get(nodes[1].id).x,before.get(nodes[1].id)[0]);
+g.mapOptions.yearMin=2019;
+assert.strictEqual(sandbox.graphPositions(g.nodes,g.edges).get(nodes[1].id).x,before.get(nodes[1].id)[0]);
+assert(g.pinned.has(nodes[1].id));
+""")
+
+
+def test_two_communities_use_available_canvas_orientation(run_graph_js):
+    run_graph_js(r"""
+const graph=sandbox.graphState(),groups=['A','B'].map(prefix=>Array.from({length:25},(_,i)=>({
+  id:prefix+i,name:prefix+i,type:i<3?'PAPER':'METHOD'})));
+Object.assign(graph,{center:'__all__',mapOptions:{mode:'global'},nodes:groups.flat(),
+  communities:groups.map(group=>({id:group[0].id,node_ids:group.map(n=>n.id),paper_ids:group.slice(0,3).map(n=>n.id)})),
+  edges:groups.flatMap(group=>group.slice(3).map((n,i)=>({id:n.id,source:group[i%3].id,target:n.id,semantic:'REFERENCES_METHOD'})))});
+const delta=(width,height)=>{
+  Object.assign(element('#graph-canvas'),{clientWidth:width,clientHeight:height});
+  const points=sandbox.graphPositions(graph.nodes,graph.edges);
+  const mean=(group,axis)=>group.reduce((s,n)=>s+points.get(n.id)[axis],0)/group.length;
+  return ['x','y'].map(axis=>Math.abs(mean(groups[0],axis)-mean(groups[1],axis)));
+};
+let [dx,dy]=delta(785,619);assert(dx>dy*2,'Wide reading area should place these communities side by side');
+[dx,dy]=delta(350,590);assert(dy>dx*2,'Tall screen should stack communities');
 """)
