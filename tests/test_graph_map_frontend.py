@@ -11,7 +11,9 @@ const group={id:'community:A',name:'共享方法',paper_ids:[nodes[0].id,peer.id
 response={...payload,nodes:[...nodes,peer],communities:[group],paper_catalog:[nodes[0],peer],all_nodes:900,scope_nodes:900};
 await sandbox.loadGraph();
 const regions=element('#graph-community-regions').innerHTML;
-assert(regions.includes('<polygon')&&regions.includes('class="graph-region-caption"'));
+assert(regions.includes('class="graph-region-haze"')&&regions.includes('class="graph-region-island"'));
+assert(!regions.includes('<polygon')&&regions.includes('class="graph-region-caption"'));
+assert(/class="graph-region-island" d="M [^"]+ C [^"]+ Z"/.test(regions));
 assert(regions.includes('>共享方法<title>'));
 state.graph.scale=.3;
 const visible=sandbox.graphVisualLabels(state.graph.nodes,state.graph.edges,element('#graph-canvas'));
@@ -180,4 +182,16 @@ assert(element('#graph-detail').innerHTML.includes('parser_version=layout-v1'));
 element('#graph-trust-filter').value='extracted';
 sandbox.refreshGraphFilter();
 assert(!element('#graph-detail').innerHTML.includes('We tested on DemoSet.'));
+""")
+
+
+def test_soft_island_path_is_deterministic_and_closed(run_graph_js):
+    run_graph_js(r"""
+const corners=[[10,10],[170,10],[170,100],[10,100]];
+const path=sandbox.graphCommunityIslandPath(corners);
+assert(path.startsWith('M 10 10 C ') && path.endsWith(' Z'));
+assert.strictEqual(path,sandbox.graphCommunityIslandPath(corners));
+assert.strictEqual((path.match(/C /g)||[]).length,4);
+assert(!/NaN|Infinity|undefined/.test(path));
+assert.strictEqual(sandbox.graphCommunityIslandPath([]),'');
 """)
