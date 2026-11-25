@@ -37,6 +37,7 @@ function item(id){
   return nodes.get(id);
 }
 const sandbox={
+  clearTimeout,setTimeout,Event,
   window:{confirm:()=>true},
   document:{getElementById:item,createElement:tag=>({
      className:'',innerHTML:'',querySelector:()=>({addEventListener(name,fn){this[name]=fn;}}),
@@ -67,5 +68,51 @@ assert(item('research-note-citations').innerHTML.includes('打开原文证据'))
 assert(item('research-note-dialog').visible);
 const emptyHost={appendChild(){throw Error('no evidence answer should not offer save');}};
 note.answerAction({mode:'no_evidence',answer:'No sources'},emptyHost);
+
+(async () => {
+  const page = {id:9,stable_id:"method:b1",type:"method",title:"CLIP"};
+  const missing = {id:null,stable_id:"topic:old",type:"topic",title:"Old topic",available:false};
+  const event = dataset => ({target:{closest:()=>({dataset})}});
+  let writes=[], changes=0, reject=true;
+  sandbox.document.dispatchEvent = ev => {assert.equal(ev.type,"research-notes-changed"); changes++;};
+  sandbox.api = async (url, options) => {
+    if (options) {
+      writes.push(JSON.parse(options.body));
+      if (reject) throw Error("save failed");
+      return {};
+    }
+    if (url.startsWith("/api/wiki/pages?")) {
+      assert.equal(new URL(url,"http://localhost").searchParams.get("type"),"method");
+      return {items:[page],total:1};
+    }
+    if (url === "/api/research-notes/abc") return {id:"abc",origin:"human",title:"Saved",content:"Text",wiki_pages:[page,missing]};
+    return {items:[],total:0};
+  };
+  note.bind();
+  item("note-wiki-type").value="method";
+  await item("note-wiki-type").change();
+  item("note-wiki-results").click(event({linkPage:page.stable_id}));
+  assert.match(item("note-wiki-selected").innerHTML, /target="_blank".*\/#wiki\/method%3Ab1/);
+  item("research-note-content").value="My edited draft [1].";
+  await item("research-note-form").submit({preventDefault(){}});
+  assert.equal(writes[0].citations[0].provenance[0].source_id,hash);
+  assert.equal(item("research-note-content").value,"My edited draft [1].");
+  assert.deepEqual(writes[0].wiki_page_keys,[page.stable_id]);
+  assert.match(item("research-note-error").textContent,/save failed/);
+  assert.equal(changes,0);
+  reject=false;
+  await item("research-note-form").submit({preventDefault(){}});
+  assert.equal(changes,1);
+  await note.openExisting("abc");
+  assert.match(item("note-wiki-selected").innerHTML,/Old topic <small>暂不可用/);
+  assert(!item("note-wiki-selected").innerHTML.includes("/#wiki/topic%3Aold"));
+  item("note-wiki-selected").click(event({unlinkPage:page.stable_id}));
+  item("note-wiki-selected").click(event({unlinkPage:missing.stable_id}));
+  await item("research-note-form").submit({preventDefault(){}});
+  assert.deepEqual(writes[2].wiki_page_keys,[]);
+  await note.openExisting("abc");
+  await item("research-note-form").submit({preventDefault(){}});
+  assert(!Object.hasOwn(writes[3],"wiki_page_keys"));
+})().catch(error => {console.error(error); process.exitCode=1;});
 """
     subprocess.run([node, "-e", harness, str(js)],check=True,timeout=8)

@@ -73,6 +73,18 @@ def _is_placeholder_page(content: str) -> bool:
     )
 
 
+def _stable_page_id(front: dict, kind: str) -> Optional[str]:
+    """Only a typed compiler identity can outlive an index row or a page title."""
+    key = front.get("id")
+    if not isinstance(key, str) or front.get("type") != kind:
+        return None
+    if kind == "paper" and re.fullmatch(r"paper:[0-9a-f]{64}", key):
+        return key if front.get("source_hash") == key[6:] else None
+    if kind in {"method", "dataset", "topic"} and re.fullmatch(kind + ":[0-9a-f]{16}", key):
+        return key if front.get("canonical_id", key) == key else None
+    return None
+
+
 class IngestJobConflict(ValueError):
     """A source already has a different active processing request."""
 
@@ -85,6 +97,7 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.create_function("normalize_name", 1, lambda value: normalize_name(str(value or "")), deterministic=True)
         self.conn.execute("PRAGMA busy_timeout=5000")
+        self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.fts_available = True
         self.source_fts_available = True
@@ -212,6 +225,12 @@ class Database:
           created_at TEXT NOT NULL, updated_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_research_notes_updated ON research_notes(updated_at DESC);
+        CREATE TABLE IF NOT EXISTS research_note_pages (
+          note_id TEXT NOT NULL REFERENCES research_notes(id) ON DELETE CASCADE,
+          stable_id TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL,
+          PRIMARY KEY(note_id, stable_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_pages_by_page ON research_note_pages(stable_id, note_id);
         CREATE INDEX IF NOT EXISTS idx_pages_type ON wiki_pages(type);
         CREATE INDEX IF NOT EXISTS idx_aliases_alias ON aliases(alias);
         CREATE INDEX IF NOT EXISTS idx_sources_sha256 ON sources(sha256);
@@ -237,6 +256,16 @@ class Database:
         page_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(wiki_pages)")}
         if "content_hash" not in page_columns:
             self.conn.execute("ALTER TABLE wiki_pages ADD COLUMN content_hash TEXT")
+        if "stable_id" not in page_columns:
+            self.conn.execute("ALTER TABLE wiki_pages ADD COLUMN stable_id TEXT")
+            # PR #19 databases already have active Wiki rows. Restore their
+            # identities from indexed Markdown without recompiling the library.
+            for row in self.conn.execute("SELECT p.id,p.type,c.content FROM wiki_pages p JOIN chunks c ON c.page_id=p.id"):
+                key = _stable_page_id(parse_frontmatter(row["content"] or ""), row["type"])
+                if key:
+                    self.conn.execute("UPDATE wiki_pages SET stable_id=? WHERE id=?", (key, row["id"]))
+            self._clear_ambiguous_page_ids()
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_wiki_pages_stable_id ON wiki_pages(stable_id)")
         source_chunk_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(source_chunks)")}
         for name in ("source_hash", "parser_version", "page_digest"):
             if name not in source_chunk_columns:
@@ -967,7 +996,7 @@ class Database:
             "page_types": page_types,
         }
 
-    def list_wiki_pages(self, query: str = "", page_type: str = "", limit: int = 100) -> List[Dict[str, Any]]:
+    def list_wiki_pages(self, query: str = "", page_type: str = "", limit: int = 100, stable_id: str = "") -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
         if query.strip():
@@ -980,9 +1009,12 @@ class Database:
         if page_type.strip():
             clauses.append("type = ?")
             params.append(page_type.strip())
+        if stable_id:
+            clauses.append("stable_id = ?")
+            params.append(stable_id)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self.conn.execute(
-            "SELECT id,title,type,path,created_at,updated_at FROM wiki_pages" + where + " ORDER BY type,title LIMIT ?",
+            "SELECT id,stable_id,title,type,path,created_at,updated_at FROM wiki_pages" + where + " ORDER BY type,title LIMIT ?",
             [*params, limit],
         ).fetchall()
         return [dict(row) for row in rows]
@@ -1005,7 +1037,7 @@ class Database:
 
     def get_wiki_page(self, page_id: int) -> Optional[Dict[str, Any]]:
         row = self.conn.execute(
-            """SELECT wp.id,wp.title,wp.type,wp.path,wp.created_at,wp.updated_at,c.content
+            """SELECT wp.id,wp.stable_id,wp.title,wp.type,wp.path,wp.created_at,wp.updated_at,c.content
                FROM wiki_pages wp LEFT JOIN chunks c ON c.page_id=wp.id WHERE wp.id=? LIMIT 1""",
             (page_id,),
         ).fetchone()
@@ -1308,6 +1340,11 @@ class Database:
             value["authors"] = []
         return value
 
+    def _clear_ambiguous_page_ids(self) -> None:
+        self.conn.execute("""UPDATE wiki_pages SET stable_id=NULL WHERE stable_id IN (
+            SELECT stable_id FROM wiki_pages WHERE stable_id IS NOT NULL GROUP BY stable_id HAVING count(*) > 1
+        )""")
+
     def rebuild(self, wiki: WikiManager, excluded_paths: Optional[Sequence[Path]] = None) -> Dict[str, int]:
         pages = list(wiki.all_pages())
         extra_excluded = {Path(value).resolve() for value in (excluded_paths or [])}
@@ -1349,13 +1386,16 @@ class Database:
             content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
             front = parse_frontmatter(content)
             page_type = str(front.get("type") or path.parent.name.rstrip("s"))
+            stable_id = _stable_page_id(front, page_type)
             title = str(front.get("title") or front.get("name") or path.stem.replace("-", " "))
             old = existing.get(str(path))
             if old:
                 page_id = int(old["id"])
-                self.conn.execute("UPDATE wiki_pages SET title=?, type=?, updated_at=datetime('now') WHERE id=?", (title, page_type, page_id))
+                self.conn.execute("UPDATE wiki_pages SET title=?,type=?,stable_id=?,updated_at=datetime('now') WHERE id=?",
+                                  (title, page_type, stable_id, page_id))
             else:
-                cursor = self.conn.execute("INSERT INTO wiki_pages(title,type,path,created_at,updated_at) VALUES(?,?,?,datetime('now'),datetime('now'))", (title, page_type, str(path)))
+                cursor = self.conn.execute("INSERT INTO wiki_pages(title,type,path,stable_id,created_at,updated_at) "
+                                           "VALUES(?,?,?,?,datetime('now'),datetime('now'))", (title, page_type, str(path), stable_id))
                 page_id = int(cursor.lastrowid)
             page_ids[str(path)] = page_id
             title_key = normalize_name(title)
@@ -1432,6 +1472,7 @@ class Database:
             self.conn.execute("DELETE FROM wiki_pages WHERE id=?", (page_id,))
             if self.fts_available:
                 self.conn.execute("DELETE FROM wiki_fts WHERE page_id=?", (page_id,))
+        self._clear_ambiguous_page_ids()
         self.conn.execute("DELETE FROM links")
         link_count = 0
         for path, source_id in page_ids.items():

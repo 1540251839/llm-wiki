@@ -2,6 +2,8 @@
 // A saved AI answer is always a personal draft, never an approved Wiki fact.
 window.ResearchNotes = (() => {
   let items = [], editing = null, draft = null, busy = false, request = 0, bound = false;
+  let linkedPages = new Map(), candidates = [], candidateRequest = 0, searchTimer, editorRequest = 0;
+  const pageTypes = {paper:"论文", method:"方法", dataset:"数据集", topic:"主题"};
   const el = id => document.getElementById(id);
   const escaped = value => escapeHTML(value);
   const noteURL = id => "/api/research-notes/" + encodeURIComponent(id);
@@ -52,8 +54,60 @@ window.ResearchNotes = (() => {
     }).join("") : '<p class="muted">无可回查原文。笔记仅用于个人思考，不作为论文证据。</p>';
   }
 
+  function renderWikiLinks() {
+    el("note-wiki-selected").innerHTML = [...linkedPages.values()].map(page => {
+      const name = escaped(page.display_title || page.title);
+      const link = page.available === false
+        ? '<span>' + name + ' <small>暂不可用</small></span>'
+        : '<a target="_blank" rel="noopener noreferrer" href="/#wiki/' + escaped(encodeURIComponent(page.stable_id)) +
+          '" title="在新标签页打开">' + name + ' ↗</a>';
+      return '<li><small>' + escaped(pageTypes[page.type]) + '</small>' + link +
+        '<button type="button" data-unlink-page="' + escaped(page.stable_id) +
+        '" aria-label="移除关联 ' + name + '">移除</button></li>';
+    }).join("") || '<li class="muted">尚未关联知识页</li>';
+    el("note-wiki-results").innerHTML = candidates.map(page => {
+      const selected = linkedPages.has(page.stable_id);
+      return '<li><button type="button" data-link-page="' + escaped(page.stable_id) + '"' +
+        (selected ? ' disabled' : '') + '><small>' + escaped(pageTypes[page.type]) + '</small><span>' +
+        escaped(page.display_title || page.title) + '</span><span>' + (selected ? '已添加' : '添加') + '</span></button></li>';
+    }).join("");
+  }
+
+  function searchWiki(debounce = false) {
+    const ticket = ++candidateRequest;
+    clearTimeout(searchTimer);
+    candidates = [];
+    renderWikiLinks();
+    const status = el("note-wiki-status");
+    status.textContent = "正在查找知识页…";
+    const lookup = async () => {
+      try {
+        const q = encodeURIComponent(el("note-wiki-query").value.trim());
+        const type = encodeURIComponent(el("note-wiki-type").value);
+        const result = await api("/api/wiki/pages?limit=25&q=" + q + "&type=" + type);
+        if (ticket !== candidateRequest) return;
+        candidates = result.items.filter(page => page.stable_id && Object.hasOwn(pageTypes, page.type));
+        status.textContent = !candidates.length ? "没有匹配的知识页。" :
+          result.total > result.items.length ? "显示前 25 页，可输入关键词缩小范围。" : "";
+        renderWikiLinks();
+      } catch (error) {
+        if (ticket === candidateRequest) status.textContent = "查找失败，重新搜索可重试。" + error.message;
+      }
+    };
+    if (debounce) searchTimer = setTimeout(lookup, 200);
+    else return lookup();
+  }
+
   function openEditor(value) {
     if (!el("research-note-dialog")) return;
+    ++editorRequest;
+    ++candidateRequest;
+    linkedPages = new Map((value.wiki_pages || []).map(page => [page.stable_id, page]));
+    candidates = [];
+    el("note-wiki-picker").open = false;
+    el("note-wiki-query").value = el("note-wiki-type").value = "";
+    el("note-wiki-status").textContent = el("research-note-error").textContent = "";
+    renderWikiLinks();
     editing = value.id || null;
     draft = value;
     el("research-note-heading").textContent = editing ? "编辑研究笔记" : "保存研究笔记";
@@ -74,6 +128,9 @@ window.ResearchNotes = (() => {
   }
 
   function closeEditor() {
+    ++editorRequest;
+    ++candidateRequest;
+    clearTimeout(searchTimer);
     const dialog = el("research-note-dialog");
     if (typeof dialog.close === "function") dialog.close();
     else dialog.removeAttribute("open");
@@ -82,8 +139,11 @@ window.ResearchNotes = (() => {
   }
 
   async function openExisting(id) {
-    try { openEditor(await api(noteURL(id))); }
-    catch (error) { toast("读取笔记失败：" + error.message); }
+    const current = ++editorRequest;
+    try {
+      const note = await api(noteURL(id));
+      if (current === editorRequest) openEditor(note);
+    } catch (error) { if (current === editorRequest) toast("读取笔记失败：" + error.message); }
   }
 
   function renderList() {
@@ -126,34 +186,41 @@ window.ResearchNotes = (() => {
     if (busy || !draft) return;
     const title = el("research-note-title").value.trim();
     const content = el("research-note-content").value.trim();
-    if (!title || !content) { toast("研究笔记标题和内容不能为空"); return; }
-    busy = true; el("research-note-submit").disabled = true;
+    const feedback = el("research-note-error");
+    if (!title || !content) { feedback.textContent = "请输入研究笔记标题和内容。"; return; }
+    feedback.textContent = "";
+    const keys = [...linkedPages.keys()];
+    const oldKeys = new Set((draft.wiki_pages || []).map(page => page.stable_id));
+    const linksChanged = keys.length !== oldKeys.size || keys.some(key => !oldKeys.has(key));
+    busy = true; el("research-note-form").inert = true; el("research-note-submit").disabled = true;
     try {
       if (editing) {
         await api(noteURL(editing), {method:"PATCH",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({title,content})});
+          body:JSON.stringify({title,content,...(linksChanged ? {wiki_page_keys:keys} : {})})});
       } else {
         await api("/api/research-notes", {method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({title,content,origin:draft.origin || "human",
-            question:draft.question || "",citations:draft.citations || []})});
+            question:draft.question || "",citations:draft.citations || [],wiki_page_keys:keys})});
       }
       closeEditor();
+      document.dispatchEvent(new Event("research-notes-changed"));
       toast("研究笔记已保存到本地");
-      await refresh();
-    } catch (error) { toast("保存失败：" + error.message); }
-    finally { busy = false; el("research-note-submit").disabled = false; }
+      void refresh();
+    } catch (error) { feedback.textContent = "保存失败。" + error.message; }
+    finally { busy = false; el("research-note-form").inert = false; el("research-note-submit").disabled = false; }
   }
 
   async function remove() {
     if (!editing || busy || !window.confirm("确定删除这条研究笔记吗？此操作不会删除原论文。")) return;
-    busy = true;
+    busy = true; el("research-note-form").inert = true;
     try {
       await api(noteURL(editing),{method:"DELETE"});
       closeEditor();
+      document.dispatchEvent(new Event("research-notes-changed"));
       toast("研究笔记已删除");
-      await refresh();
-    } catch (error) { toast("删除失败：" + error.message); }
-    finally { busy = false; }
+      void refresh();
+    } catch (error) { el("research-note-error").textContent = "删除失败。" + error.message; }
+    finally { busy = false; el("research-note-form").inert = false; }
   }
 
   function answerAction(value, host) {
@@ -183,8 +250,33 @@ window.ResearchNotes = (() => {
     });
     el("research-note-close").addEventListener("click", closeEditor);
     el("research-note-cancel").addEventListener("click", closeEditor);
+    el("research-note-dialog").addEventListener("cancel", event => {
+      event.preventDefault();
+      if (!busy) closeEditor();
+    });
     el("research-note-delete").addEventListener("click", remove);
+    el("note-wiki-picker").addEventListener("toggle", () => {
+      if (draft && el("note-wiki-picker").open) searchWiki();
+    });
+    el("note-wiki-type").addEventListener("change", () => searchWiki());
+    el("note-wiki-query").addEventListener("input", () => searchWiki(true));
+    el("note-wiki-query").addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); searchWiki(); }
+    });
+    el("note-wiki-selected").addEventListener("click", event => {
+      const button = event.target.closest("[data-unlink-page]");
+      if (!button || busy) return;
+      linkedPages.delete(button.dataset.unlinkPage);
+      renderWikiLinks();
+    });
+    el("note-wiki-results").addEventListener("click", event => {
+      const button = event.target.closest("[data-link-page]");
+      const page = candidates.find(item => item.stable_id === button?.dataset.linkPage);
+      if (!page || busy) return;
+      linkedPages.set(page.stable_id, page);
+      renderWikiLinks();
+    });
   }
 
-  return {bind,refresh,reset,answerAction};
+  return {bind,refresh,reset,answerAction,openExisting};
 })();

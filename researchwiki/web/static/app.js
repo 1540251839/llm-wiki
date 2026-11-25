@@ -80,10 +80,19 @@ function statusClass(status) {
 }
 
 function showView(name, target) {
+  if (name.startsWith("wiki/")) {
+    let key;
+    try { key = decodeURIComponent(name.slice(5)); } catch { key = ""; }
+    target = {stableId: key};
+    name = "wiki";
+    $("#wiki-search").value = "";
+    syncWikiType("");
+  }
   if (!document.getElementById(`view-${name}`)) name = "documents";
   if(state.activeView==="graph" && name!=="graph")graphStopMotion();
   state.activeView = name;
-  history.replaceState(null, "", `#${name}`);
+  history.replaceState(null, "", name === "wiki" && target?.stableId
+    ? "#wiki/" + encodeURIComponent(target.stableId) : `#${name}`);
   $$(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === (name === "entities" ? "wiki" : name)));
   $$(".view").forEach((node) => node.classList.toggle("active", node.id === `view-${name}`));
   const labels = {
@@ -394,12 +403,13 @@ async function loadWiki(target = {}) {
     state.wiki.searchTimer = null;
   }
   const request = ++state.wiki.listRequest;
-  ++state.wiki.detailRequest;
+  const initialDetail = ++state.wiki.detailRequest;
   const q = $("#wiki-search").value.trim();
   const root = $("#wiki-list");
   const detail = $("#wiki-detail");
   root.innerHTML = '<div class="empty-state">正在读取目录…</div>';
   try {
+    const exactLink = target.stableId !== undefined;
     const value = await api(`/api/wiki/pages?q=${encodeURIComponent(q)}&type=${encodeURIComponent($("#wiki-type-filter").value)}&limit=500`);
     if (request !== state.wiki.listRequest) return;
     $("#wiki-count").textContent = value.items.length < value.total ? `${value.items.length} / ${value.total} 页` : `${value.total} 页`;
@@ -408,7 +418,20 @@ async function loadWiki(target = {}) {
     const buttons = $$('[data-page-id]', root);
     buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button)));
     let selected;
-    if (target.id) {
+    if (exactLink) {
+      let match = value.items.find(item => item.stable_id && item.stable_id === target.stableId);
+      if (!match && target.stableId && value.total > value.items.length) {
+        const found = await api("/api/wiki/pages?limit=1&stable_id=" + encodeURIComponent(target.stableId));
+        if (request !== state.wiki.listRequest || initialDetail !== state.wiki.detailRequest) return;
+        match = found.items.find(item => item.stable_id === target.stableId);
+      }
+      if (!match) {
+        state.wiki.selectedId = "";
+        detail.textContent = "关联的知识页已不可用。";
+        return;
+      }
+      selected = buttons.find(b => b.dataset.pageId === String(match.id)) || {dataset: {pageId: String(match.id)}};
+    } else if (target.id) {
       selected = buttons.find(b => b.dataset.pageId === String(target.id)) || {dataset:{pageId:String(target.id)}};
     } else if (target.title) {
       const exactMatches = buttons.filter(b => b.dataset.pageTitle === target.title);
@@ -416,11 +439,11 @@ async function loadWiki(target = {}) {
     } else {
       selected = buttons.find(b => b.dataset.pageId === state.wiki.selectedId) || buttons[0];
     }
-    if (selected) return openWikiPage(selected);
+    if (selected) return openWikiPage(selected, target.stableId);
     state.wiki.selectedId = "";
     detail.innerHTML = `<div class="empty-state">${target.title && buttons.length ? "请选择要阅读的同名或相关页面。" : empty}</div>`;
   } catch (error) {
-    if (request !== state.wiki.listRequest) return;
+    if (request !== state.wiki.listRequest || initialDetail !== state.wiki.detailRequest) return;
     $("#wiki-count").textContent = "—";
     root.innerHTML = detail.innerHTML = `<div class="empty-state">Wiki 加载失败：${escapeHTML(error.message)}</div>`;
   }
@@ -818,7 +841,45 @@ function bindWikiLinks(root) {
   $$('[data-wiki-title]', root).forEach((button) => button.addEventListener("click", () => goToWikiTitle(button.dataset.wikiTitle)));
 }
 
-async function openWikiPage(button) {
+function bindRelatedNotes(panel, page) {
+  const list = panel.querySelector("div");
+  const summary = panel.querySelector("summary");
+  const limit = 12;
+  let request = 0;
+  async function show(offset = 0) {
+    const current = ++request;
+    list.textContent = "正在读取相关笔记…";
+    try {
+      const response = await api(`/api/wiki/pages/${page.id}/research-notes?offset=${offset}&limit=${limit}`);
+      if (request !== current || !panel.isConnected) return;
+      if (response.stable_id !== page.stable_id) throw new Error("知识页已变更，请刷新后重试。");
+      summary.textContent = "相关研究笔记 · " + response.total;
+      if (!response.total) {
+        list.textContent = "暂无关联笔记。可在研究笔记编辑器中关联此页。";
+        return;
+      }
+      if (offset >= response.total) return show(0);
+      list.innerHTML = response.items.map(note =>
+        `<button class="research-note-entry" type="button" data-open-note="${escapeHTML(note.id)}"><strong>${escapeHTML(note.title)}</strong><small>${note.origin === "ai" ? "AI 草稿" : "人工笔记"} · ${escapeHTML(formatDate(note.updated_at))}</small></button>`
+      ).join("") + (offset > 0 ? `<button class="secondary" type="button" data-offset="${offset-limit}">上一页</button>` : "") +
+        (offset + limit < response.total ? `<button class="secondary" type="button" data-offset="${offset+limit}">下一页</button>` : "");
+    } catch (error) {
+      if (request === current && panel.isConnected) {
+        summary.textContent = "相关研究笔记";
+        list.innerHTML = `<p>${escapeHTML(error.message)}</p><button class="secondary" type="button" data-offset="0">重新读取</button>`;
+      }
+    }
+  }
+  list.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (button?.dataset.openNote) window.ResearchNotes.openExisting(button.dataset.openNote);
+    else if (button?.dataset.offset !== undefined) show(Number(button.dataset.offset));
+  });
+  panel.addEventListener("toggle", () => { if (panel.open) show(); });
+  panel.addEventListener("refresh-notes", () => { if (panel.open) show(); });
+}
+
+async function openWikiPage(button, expectedKey) {
   const request = ++state.wiki.detailRequest;
   state.wiki.selectedId = String(button.dataset.pageId);
   $$(".wiki-item").forEach((node) => node.classList.toggle("active", node === button));
@@ -827,6 +888,13 @@ async function openWikiPage(button) {
   try {
     const page = await api(`/api/wiki/pages/${button.dataset.pageId}`);
     if (request !== state.wiki.detailRequest) return;
+    if (expectedKey && expectedKey !== page.stable_id) {
+      root.textContent = "关联的知识页已变更，请刷新后重试。";
+      return;
+    }
+    if (!expectedKey && typeof location !== "undefined" && location.hash.startsWith("#wiki/")) {
+      history.replaceState(null, "", "#wiki");
+    }
     const sourceCards = (page.sources || []).map((source, index) => { const citationIndex = Number(source.citation_index || index + 1); return `<article class="citation-card wiki-source-card" id="wiki-source-${citationIndex}" tabindex="-1"><span class="citation-number">${citationIndex}</span>${evidenceMarkup(source)}</article>`; }).join("");
     const relatedCards = (page.related || []).map((item) => `<button class="source-card" type="button" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}"><strong>${escapeHTML(item.title)}</strong><br>${escapeHTML(item.type)} · score ${Number(item.score || 0).toFixed(1)}</button>`).join("");
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
@@ -848,6 +916,7 @@ async function openWikiPage(button) {
       </header>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
       <div id="wiki-experiments"></div>
+      ${page.stable_id ? '<details class="wiki-supplement" id="wiki-related-notes"><summary>相关研究笔记</summary><div aria-live="polite"></div></details>' : ""}
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
@@ -863,6 +932,8 @@ async function openWikiPage(button) {
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
     if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
+    const notesPanel = $("#wiki-related-notes", root);
+    if (notesPanel) bindRelatedNotes(notesPanel, page);
     bindWikiLinks(root);
     $("#wiki-to-ask", root)?.addEventListener("click", () => {
       if (state.askController) return toast("请先等待当前问答完成");
@@ -3430,6 +3501,9 @@ function bindEvents() {
   $("#compilation-refresh").addEventListener("click", loadCompilation);
   askScopeControls();
   window.ResearchNotes?.bind();
+  document.addEventListener("research-notes-changed", () => {
+    $("#wiki-related-notes")?.dispatchEvent(new Event("refresh-notes"));
+  });
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => state.askController?.abort());

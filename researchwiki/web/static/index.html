@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261125-research" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261125-note-links" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261125-graph-evolution" />
   </head>
   <body>
@@ -173,24 +173,6 @@
             </article>
             <aside class="panel ask-evidence"><div class="section-head"><div><p class="eyebrow">SOURCE LOCATOR</p><h3>证据与引用</h3></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
           </div>
-          <dialog id="research-note-dialog" class="research-note-dialog" aria-labelledby="research-note-heading">
-            <form id="research-note-form" class="dialog-card">
-              <div class="section-head"><div><p class="eyebrow">RESEARCH NOTES</p><h3 id="research-note-heading">研究笔记</h3></div>
-                <button type="button" class="icon-button" id="research-note-close" aria-label="关闭研究笔记">×</button></div>
-              <p id="research-note-status" class="research-note-status"></p>
-              <label class="research-note-field">标题<input id="research-note-title" maxlength="200" required placeholder="研究问题或笔记标题" /></label>
-              <label class="research-note-field">内容（Markdown）<textarea id="research-note-content" rows="11" maxlength="40000" required placeholder="记录你的研究分析和待验证问题…"></textarea></label>
-              <details class="research-note-evidence"><summary>原文证据快照 <span id="research-note-citation-count">0</span></summary>
-                <div id="research-note-citations"></div>
-              </details>
-              <p class="research-note-warning">保存的是研究笔记，不是经审核的事实。AI 生成的内容以及编辑后的文字不会自动进入事实 Wiki、检索证据或知识图谱。</p>
-              <div class="research-note-actions">
-                <button type="button" class="secondary hidden" id="research-note-delete">删除笔记</button>
-                <div class="top-actions"><button type="button" class="secondary" id="research-note-cancel">取消</button>
-                <button type="submit" class="primary" id="research-note-submit">保存笔记</button></div>
-              </div>
-            </form>
-          </dialog>
         </section>
 
         <section class="view" id="view-graph">
@@ -384,6 +366,42 @@
       </main>
     </div>
 
+    <dialog id="research-note-dialog" class="research-note-dialog" aria-labelledby="research-note-heading">
+      <form id="research-note-form" class="dialog-card">
+        <div class="section-head"><div><p class="eyebrow">RESEARCH NOTES</p><h3 id="research-note-heading">研究笔记</h3></div>
+          <button type="button" class="icon-button" id="research-note-close" aria-label="关闭研究笔记">×</button></div>
+        <p id="research-note-status" class="research-note-status"></p>
+        <label class="research-note-field">标题<input id="research-note-title" maxlength="200" required placeholder="研究问题或笔记标题" /></label>
+        <label class="research-note-field">内容（Markdown）<textarea id="research-note-content" rows="11" maxlength="40000" required placeholder="记录你的研究分析和待验证问题…"></textarea></label>
+        <section class="note-wiki-links" aria-labelledby="note-wiki-label">
+          <h4 id="note-wiki-label">关联知识页</h4>
+          <ul id="note-wiki-selected" aria-label="已关联知识页"></ul>
+          <details id="note-wiki-picker">
+            <summary>添加关联</summary>
+            <div class="note-wiki-search">
+              <select id="note-wiki-type" aria-label="知识页类型">
+                <option value="">全部类型</option><option value="paper">论文</option><option value="method">方法</option>
+                <option value="dataset">数据集</option><option value="topic">主题</option>
+              </select>
+              <input id="note-wiki-query" type="search" maxlength="200" aria-label="查找要关联的知识页" placeholder="搜索知识页标题或别名" />
+            </div>
+            <p id="note-wiki-status" class="muted" role="status"></p>
+            <ul id="note-wiki-results" aria-label="可关联知识页"></ul>
+          </details>
+        </section>
+        <details class="research-note-evidence"><summary>原文证据快照 <span id="research-note-citation-count">0</span></summary>
+          <div id="research-note-citations"></div>
+        </details>
+        <p class="research-note-warning">保存的是研究笔记，不是经审核的事实。AI 生成的内容以及编辑后的文字不会自动进入事实 Wiki、检索证据或知识图谱。</p>
+        <p id="research-note-error" class="form-message" role="alert"></p>
+        <div class="research-note-actions">
+          <button type="button" class="secondary hidden" id="research-note-delete">删除笔记</button>
+          <div class="top-actions"><button type="button" class="secondary" id="research-note-cancel">取消</button>
+          <button type="submit" class="primary" id="research-note-submit">保存笔记</button></div>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="upload-dialog">
       <form method="dialog" class="dialog-card" id="upload-form">
         <div class="section-head"><div><p class="eyebrow">NEW SOURCE</p><h3>导入研究资料</h3></div><button class="icon-button" id="upload-close" type="button" aria-label="关闭">×</button></div>
@@ -417,7 +435,7 @@
   <script src="/assets/experiments.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261125-notes" defer></script>
-  <script src="/assets/app.js?v=20261125-notes" defer></script>
+  <script src="/assets/research-notes.js?v=20261125-note-links" defer></script>
+  <script src="/assets/app.js?v=20261125-note-links" defer></script>
   </body>
 </html>
