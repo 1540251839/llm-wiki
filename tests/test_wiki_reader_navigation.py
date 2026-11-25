@@ -92,6 +92,31 @@ const rows = items => ({items, total:items.length});
   pages = () => rows([one,{...one, id:3, type:"topic"}]);
   await sandbox.goToWikiTitle("BERT");
   assert.match(detail.innerHTML, /请选择/);
+
+  const linked = {...two, stable_id:"method:1772f8f160814b12"};
+  pages = params => params.has("stable_id") ? rows([linked]) : {items:[one], total:2};
+  fetchDetail = () => linked;
+  await sandbox.loadWiki({stableId:linked.stable_id});
+  assert.match(detail.innerHTML, /<h2>Bi-GCN<\/h2>/);
+  assert.equal(buttons[0].dataset.pageTitle, "BERT"); // Preserve the directory around a deep link.
+  fetchDetail = () => ({...one, id:linked.id, stable_id:"method:0000000000000000"});
+  await sandbox.loadWiki({stableId:linked.stable_id});
+  assert.match(detail.textContent, /知识页已变更/);
+  pages = () => rows([one]);
+  await sandbox.loadWiki({stableId:linked.stable_id});
+  assert.match(detail.textContent, /知识页已不可用/);
+
+  let finishLookup, lookupStarted;
+  const lookup = new Promise(resolve => {lookupStarted=resolve;});
+  pages = params => params.has("stable_id") ? new Promise(resolve => {
+    finishLookup = resolve; lookupStarted();
+  }) : {items:[one], total:2};
+  fetchDetail = id => id === one.id ? one : linked;
+  const slowLink = sandbox.loadWiki({stableId:linked.stable_id});
+  await lookup;
+  await buttons[0].listeners.click();
+  finishLookup(rows([linked])); await slowLink;
+  assert.equal(state.wiki.selectedId, String(one.id));
 })().catch(error=>{console.error(error); process.exitCode=1});
 """
     asset = Path(__file__).parents[1] / "researchwiki/web/static/app.js"

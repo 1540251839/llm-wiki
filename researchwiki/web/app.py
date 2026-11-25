@@ -969,6 +969,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         q: str = Query(default="", max_length=200),
         type: str = Query(default="", max_length=32),
         limit: int = Query(default=100, ge=1, le=500),
+        stable_id: str = Query(default="", max_length=100),
     ) -> Dict[str, Any]:
         # Stable entity identity is canonical; declared aliases remain searchable.
         manifest = CompilationService(config).manifest()
@@ -986,15 +987,15 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         try:
             if q.strip() and re.search(r"[\u3400-\u9fff]", q):
                 # Retain display-title matches and declared Chinese synonyms.
-                alias_matches = {row["id"] for row in db.list_wiki_pages(query=q, page_type=type, limit=100000)}
-                all_pages = [localized(row) for row in db.list_wiki_pages(page_type=type, limit=100000)]
+                alias_matches = {row["id"] for row in db.list_wiki_pages(query=q, page_type=type, limit=100000, stable_id=stable_id)}
+                all_pages = [localized(row) for row in db.list_wiki_pages(page_type=type, limit=100000, stable_id=stable_id)]
                 found = [item for item in all_pages if item["id"] in alias_matches or q.casefold() in
                          (item["title"] + " " + item["display_title"]).casefold()]
                 total = len(found)
                 pages = found[:limit]
             else:
-                pages = [localized(row) for row in db.list_wiki_pages(query=q, page_type=type, limit=limit)]
-                total = db.count_wiki_pages(query=q, page_type=type)
+                pages = [localized(row) for row in db.list_wiki_pages(query=q, page_type=type, limit=limit, stable_id=stable_id)]
+                total = len(pages) if stable_id else db.count_wiki_pages(query=q, page_type=type)
         finally:
             db.close()
         return {"items": pages, "total": total}

@@ -1419,6 +1419,24 @@ button.graph-entity-pill { cursor:pointer; }
 .research-note-actions .top-actions { margin-left: auto; }
 .research-note-save { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 13px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .research-note-save small { flex: 1 1 190px; color: var(--muted); font-size: 10px; }
+.note-wiki-links { margin: 16px 0; }
+.note-wiki-links h4 { margin: 0; font-size: 13px; }
+.note-wiki-links ul { display: grid; gap: 3px; list-style: none; padding: 0; margin: 6px 0; }
+.note-wiki-links li, .note-wiki-links summary, #note-wiki-status { font-size: 12px; }
+.note-wiki-links summary { cursor: pointer; width: fit-content; color: var(--blue); padding: 4px 0; }
+.note-wiki-links li small { color: var(--muted); white-space: nowrap; }
+#note-wiki-selected li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; padding: 3px 0; }
+#note-wiki-selected a { color: var(--blue); }
+.note-wiki-links button { cursor: pointer; border: 0; background: transparent; color: var(--text); font: inherit; }
+#note-wiki-selected button { color: var(--muted); margin-left: auto; white-space: nowrap; }
+.note-wiki-search { display: flex; gap: 8px; margin: 9px 0; }
+.note-wiki-search :is(input, select) { min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); padding: 7px 9px; }
+.note-wiki-search input { flex: 1; }
+#note-wiki-results { max-height: 13rem; overflow: auto; }
+#note-wiki-results button { display: grid; grid-template-columns: auto 1fr auto; gap: 9px; width: 100%; padding: 7px; border-radius: 5px; align-items: baseline; text-align: left; overflow-wrap: anywhere; }
+#note-wiki-results button:hover, #note-wiki-results button:focus-visible { background: var(--surface); }
+#note-wiki-results button:disabled { cursor: default; color: var(--muted); }
+#research-note-error:empty, #note-wiki-status:empty { display: none; }
 @media (min-width: 801px) and (max-width: 1300px) {
   #research-note-list { display: flex; gap: 8px; overflow-x: auto; }
   .research-note-entry { flex: 0 0 190px; }

@@ -29,11 +29,14 @@ def _note(row):
     return value
 
 
-def list_notes(db, limit: int = 100):
-    rows = db.conn.execute(
-        "SELECT id,title,origin,question,created_at,updated_at,evidence_refs FROM research_notes "
-        "ORDER BY updated_at DESC,id DESC LIMIT ?", (min(max(1, limit), 200),)
-    ).fetchall()
+def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
+    query = "SELECT id,title,origin,question,created_at,updated_at,evidence_refs FROM research_notes "
+    params = []
+    if stable_id is not None:
+        query += "WHERE id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?) "
+        params.append(stable_id)
+    params.extend((min(max(1, limit), 200), offset))
+    rows = db.conn.execute(query + "ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", params)
     items = []
     for row in rows:
         record = _note({**dict(row), "content": "", "original_answer": ""})
@@ -46,7 +49,34 @@ def list_notes(db, limit: int = 100):
 
 def get_note(db, note_id: str):
     row = db.conn.execute("SELECT * FROM research_notes WHERE id=?", (note_id,)).fetchone()
-    return _note(row)
+    if row is None:
+        return None
+    note = _note(row)
+    pages = db.conn.execute(
+        """SELECT link.stable_id,wp.id,coalesce(wp.title,link.title) AS title,link.type
+           FROM research_note_pages link LEFT JOIN wiki_pages wp ON wp.stable_id=link.stable_id
+           WHERE link.note_id=? ORDER BY link.type,title,link.stable_id""", (note_id,))
+    note["wiki_pages"] = [{**dict(page), "available": page["id"] is not None} for page in pages]
+    return note
+
+
+def _set_wiki_pages(db, note_id, keys):
+    """Resolve explicit selections inside the note's write transaction.
+
+    Keep a title/type snapshot so a withdrawn page remains identifiable.
+    A snapshot can survive an edit, but cannot create a new association.
+    """
+    existing = {row[0] for row in db.conn.execute(
+        "SELECT stable_id FROM research_note_pages WHERE note_id=?", (note_id,))}
+    requested = set(keys)
+    for key in requested - existing:
+        rows = db.conn.execute("SELECT type,title FROM wiki_pages WHERE stable_id=?", (key,)).fetchall()
+        if len(rows) != 1:
+            raise ValueError("所选 Wiki 页面已失效，请刷新后重新选择")
+        db.conn.execute("INSERT INTO research_note_pages(note_id,stable_id,type,title) VALUES(?,?,?,?)",
+                        (note_id, key, rows[0]["type"], rows[0]["title"]))
+    db.conn.executemany("DELETE FROM research_note_pages WHERE note_id=? AND stable_id=?",
+                        ((note_id, key) for key in existing - requested))
 
 
 def _verified_evidence(db, config, citations):
@@ -107,7 +137,7 @@ def _verified_evidence(db, config, citations):
 
 
 def create_note(db, config, *, title: str, content: str, origin: str,
-                question: str = "", citations=None):
+                question: str = "", citations=None, wiki_page_keys=()):
     if origin not in ("human", "ai"):
         raise ValueError("笔记来源类型无效")
     if not title.strip() or not content.strip():
@@ -116,31 +146,31 @@ def create_note(db, config, *, title: str, content: str, origin: str,
         raise ValueError("人工笔记暂不支持直接附加未经核验的引用")
     evidence = _verified_evidence(db, config, citations or []) if origin == "ai" else []
     now, note_id = _now(), uuid.uuid4().hex
-    db.conn.execute(
-        "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at) "
-        "VALUES(?,?,?,?,?,?,?,?,?)",
-        (note_id, title.strip(), content, origin, question if origin == "ai" else "",
-         content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now)
-    )
-    db.conn.commit()
-    return get_note(db, note_id)
+    with db.conn:
+        db.conn.execute(
+            "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (note_id, title.strip(), content, origin, question if origin == "ai" else "",
+             content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now)
+        )
+        _set_wiki_pages(db, note_id, wiki_page_keys)
+        return get_note(db, note_id)
 
 
-def update_note(db, note_id: str, *, title=None, content=None):
-    existing = get_note(db, note_id)
-    if existing is None:
-        return None
-    if title is None and content is None:
-        raise ValueError("没有要更新的笔记内容")
-    if (title is not None and not title.strip()) or (content is not None and not content.strip()):
-        raise ValueError("研究笔记的标题和内容不能为空")
-    db.conn.execute(
-        "UPDATE research_notes SET title=?,content=?,updated_at=? WHERE id=?",
-        (title.strip() if title is not None else existing["title"],
-         content if content is not None else existing["content"], _now(), note_id)
-    )
-    db.conn.commit()
-    return get_note(db, note_id)
+def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=None):
+    with db.conn:
+        updated = db.conn.execute(
+            "UPDATE research_notes SET title=coalesce(?,title),content=coalesce(?,content),updated_at=? WHERE id=?",
+            (title.strip() if title is not None else None, content, _now(), note_id))
+        if not updated.rowcount:
+            return None
+        if title is None and content is None and wiki_page_keys is None:
+            raise ValueError("没有要更新的笔记内容")
+        if (title is not None and not title.strip()) or (content is not None and not content.strip()):
+            raise ValueError("研究笔记的标题和内容不能为空")
+        if wiki_page_keys is not None:
+            _set_wiki_pages(db, note_id, wiki_page_keys)
+        return get_note(db, note_id)
 
 
 def delete_note(db, note_id: str):
