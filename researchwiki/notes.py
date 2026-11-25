@@ -110,6 +110,8 @@ def create_note(db, config, *, title: str, content: str, origin: str,
                 question: str = "", citations=None):
     if origin not in ("human", "ai"):
         raise ValueError("笔记来源类型无效")
+    if not title.strip() or not content.strip():
+        raise ValueError("研究笔记的标题和内容不能为空")
     if origin == "human" and citations:
         raise ValueError("人工笔记暂不支持直接附加未经核验的引用")
     evidence = _verified_evidence(db, config, citations or []) if origin == "ai" else []
@@ -130,6 +132,8 @@ def update_note(db, note_id: str, *, title=None, content=None):
         return None
     if title is None and content is None:
         raise ValueError("没有要更新的笔记内容")
+    if (title is not None and not title.strip()) or (content is not None and not content.strip()):
+        raise ValueError("研究笔记的标题和内容不能为空")
     db.conn.execute(
         "UPDATE research_notes SET title=?,content=?,updated_at=? WHERE id=?",
         (title.strip() if title is not None else existing["title"],

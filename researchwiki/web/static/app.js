@@ -1256,7 +1256,7 @@ function syncLibraryIdentity(identity) {
   state.askRequestId += 1;
   state.askController = null;
   state.currentAnswer = null;
-  window.ResearchNotes?.reset();
+  if (typeof window !== "undefined") window.ResearchNotes?.reset();
   state.askHistory = [];
   state.askConversation = ""; state.askAnchor = ""; state.askSources = new Set(); state.askPapers = [];
   state.libraryId = identity;
