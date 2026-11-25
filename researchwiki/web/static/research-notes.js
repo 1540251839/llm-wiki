@@ -10,6 +10,7 @@ window.ResearchNotes = (() => {
     const used = new Set([...String(answer.answer || "").matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])));
     return (answer.sources || []).filter(s => used.has(Number(s.citation_index))).map(source => ({
       citation_index: Number(source.citation_index),
+      title: source.title || "",
       provenance: (source.provenance || []).map(ref => ({
         source_id: ref.source_id, page_number: ref.page_number, char_start: ref.char_start,
         char_end: ref.char_end, parser_id: ref.parser_id, parser_version: ref.parser_version,
