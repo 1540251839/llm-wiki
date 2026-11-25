@@ -9,7 +9,7 @@ from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Annotated, Any, Dict, Iterator, List, Optional, Union
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, Request
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
@@ -22,6 +22,7 @@ from ..compilation import CompilationService, compilation_status
 from ..config import Config, load_config
 from ..graph import extract_graph
 from ..graph.research import project_research_graph
+from ..graph.lineage import community_cache
 from ..graph.navigation import GraphScopeError, UnknownGraphObject
 from ..index.database import Database, IngestJobConflict
 from ..index.source_text import chunk_settings
@@ -46,10 +47,24 @@ _UPLOAD_LOCK = threading.Lock()
 _SETTINGS_LOCK = threading.Lock()
 
 
+class AskTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki)$")
+    source_ids: Optional[List[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]] = Field(default=None, max_length=20)
+    conversation_id: Optional[str] = Field(default=None, max_length=100)
+    history: List[AskTurn] = Field(default_factory=list, max_length=6)
+    semantic_verification: bool = False
+
+    def options(self):
+        return {"top_k": self.top_k, "evidence_scope": self.evidence_scope,
+                "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
+                "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
+                "semantic_verification": self.semantic_verification}
 
 
 class ClaimReviewRequest(BaseModel):
@@ -320,6 +335,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app = FastAPI(title="ResearchWiki", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.ingest_executor = ingest_executor
+    from .experiments import register_experiment_routes
+    register_experiment_routes(app, config, _INGEST_LOCK)
     entity_governance = EntityGovernanceService(config)
     app.state.entity_governance = entity_governance
     identity_db = Database(config.db_path)
@@ -828,6 +845,39 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    def knowledge_entity_for_page(page_id: int) -> str:
+        db = Database(config.db_path)
+        try:
+            page = db.get_wiki_page(page_id)
+        finally:
+            db.close()
+        if not page or page["type"] not in {"method", "dataset", "topic"}:
+            raise HTTPException(status_code=404, detail="未找到可综合的方法、数据集或主题页。")
+        return str(parse_frontmatter(page["content"]).get("id") or "")
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/preview")
+    def preview_knowledge(page_id: int) -> Dict[str, Any]:
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return CompilationService(config).knowledge_preview(entity_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    @app.post("/api/wiki/pages/{page_id}/knowledge/confirm")
+    def confirm_knowledge(page_id: int, payload: EntityCommitRequest) -> Dict[str, Any]:
+        if not payload.confirm:
+            raise HTTPException(status_code=400, detail="请核对预览后确认知识更新。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail="请在当前导入、编译和审核任务完成后重试。")
+        try:
+            entity_id = knowledge_entity_for_page(page_id)
+            report = CompilationService(config).run(fusion=(entity_id, payload.preview_token))
+            if report["status"] != "succeeded":
+                raise HTTPException(status_code=409, detail=report.get("error") or "知识更新失败。")
+            return {"ok": True, "entity_id": entity_id, "index": rebuild(config)}
+        finally:
+            _INGEST_LOCK.release()
+
     @app.post("/api/wiki/topics/{page_id}/synthesize")
     def synthesize_wiki_topic(page_id: int) -> Dict[str, Any]:
         """Optional LLM-only synthesis; never runs during the normal compiler."""
@@ -968,6 +1018,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         page["path"] = _relative_name(config.root, str(page.get("path") or ""))
         metadata = parse_frontmatter(str(page.get("content") or ""))
         page["display_title"] = str(metadata.get("display_title") or page["title"])
+        if page["type"] == "paper":
+            page["experiment_source_id"] = metadata.get("source_hash")
         declared_sources = metadata.get("sources") or []
         if not isinstance(declared_sources, list):
             declared_sources = []
@@ -1006,16 +1058,18 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         year_max: Optional[int] = Query(default=None, ge=1000, le=9999),
         compare: bool = False,
         include_derived: bool = False,
+        timeline_offset: Optional[int] = Query(default=None, ge=0),
     ) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
             center = entity_governance.redirect_graph_center(center, db)
             paper_ids = tuple(p.strip() for p in papers.split(",") if p.strip())
-            return project_research_graph(db, config.root, center=center or None,
-                                          depth=depth, limit=limit, wiki_root=config.wiki_root,
-                                          community=community, topic=topic, paper_ids=paper_ids,
-                                          year_min=year_min, year_max=year_max, compare=compare,
-                                          include_derived=include_derived)
+            with community_cache(config.root, db.library_id) as history:
+                return project_research_graph(
+                    db, config.root, center=center or None, depth=depth, limit=limit, wiki_root=config.wiki_root,
+                    community=community, topic=topic, paper_ids=paper_ids, year_min=year_min, year_max=year_max,
+                    compare=compare, include_derived=include_derived, timeline_offset=timeline_offset,
+                    community_match_threshold=config.community_match_threshold, lineage_conn=history)
         except UnknownGraphObject as exc:
             raise HTTPException(404, str(exc)) from exc
         except GraphScopeError as exc:
@@ -1123,7 +1177,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
 
     @app.post("/api/ask")
     def ask(request: AskRequest) -> Dict[str, Any]:
-        result = do_ask_with_metadata(config, request.question, top_k=request.top_k, evidence_scope=request.evidence_scope)
+        result = do_ask_with_metadata(config, request.question, **request.options())
         return _public_answer(config, result, request.question)
 
     @app.post("/api/ask/stream")
@@ -1134,7 +1188,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         def generate() -> Iterator[str]:
             yield event("status", {"stage": "retrieval", "message": "正在检索 Wiki 与原文证据" if request.evidence_scope == "hybrid" else "正在检索 Wiki 证据"})
             try:
-                for item in do_answer_events(config, request.question, top_k=request.top_k, evidence_scope=request.evidence_scope):
+                for item in do_answer_events(config, request.question, **request.options()):
                     payload = item["data"]
                     if item["event"] in {"sources", "result"}:
                         payload = _public_answer(config, payload, request.question)

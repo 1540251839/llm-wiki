@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 
 from ..index.database import Database
 from .navigation import reading_view
+from .lineage import read_state, stable_partition
 from ..wiki.manager import parse_frontmatter
 from ..wiki.entities import load_entity_registry
 from ..qa.retrieval import _validated_span
@@ -275,11 +276,13 @@ def project_research_graph(
     depth: int = 1, limit: int = 120, wiki_root: Optional[Path] = None,
     *, community: str = "", topic: str = "", paper_ids: tuple[str, ...] = (),
     year_min: Optional[int] = None, year_max: Optional[int] = None,
-    compare: bool = False, include_derived: bool = False,
+    compare: bool = False, include_derived: bool = False, timeline_offset: Optional[int] = None,
+    community_match_threshold: float = 0.6, lineage_conn=None,
 ) -> Dict[str, Any]:
     wiki_root = Path(wiki_root) if wiki_root is not None else workspace / "wiki"
     entity_registry = load_entity_registry(workspace, wiki_root=wiki_root)
-    pages = database.list_wiki_pages(limit=10000)
+    lineage_token = read_state(lineage_conn) if lineage_conn is not None else None
+    pages = database.list_wiki_pages(limit=-1)
     page_by_pk = {int(page["id"]): page for page in pages}
     node_ids = {}
     for page in pages:
@@ -395,6 +398,10 @@ def project_research_graph(
     result = reading_view(nodes, edges, _topic_groups(nodes, edges), center=center, depth=depth,
                           limit=limit, community=community, topic=topic, paper_ids=paper_ids,
                           year_min=year_min, year_max=year_max, compare=compare,
-                          include_derived=include_derived)
+                          include_derived=include_derived, timeline_offset=timeline_offset,
+                          papers_by_source={s: node_ids[pk] for s, pk in paper_by_source.items()},
+                          resolve_groups=(lambda groups: stable_partition(
+                              lineage_conn, lineage_token, groups, community_match_threshold))
+                          if lineage_conn is not None else None)
     result.update(relation_labels={**LABELS, "SHARES_KNOWLEDGE": "共享研究知识"}, mode="research")
     return result

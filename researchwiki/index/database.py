@@ -1127,27 +1127,27 @@ class Database:
         row = self.conn.execute("SELECT * FROM embeddings WHERE page_id=?", (page_id,)).fetchone()
         return dict(row) if row else None
 
-    def list_embeddings(self, model: str = "") -> List[Dict[str, Any]]:
+    def list_embeddings(self, model: str = "", source_id: str = "") -> List[Dict[str, Any]]:
+        sql = ("SELECT e.*,wp.title,wp.type,wp.path,c.content FROM embeddings e "
+               "JOIN wiki_pages wp ON wp.id=e.page_id LEFT JOIN chunks c ON c.page_id=e.page_id")
+        filters, params = [], []
         if model:
-            rows = self.conn.execute(
-                """SELECT e.*,wp.title,wp.type,wp.path,c.content
-                   FROM embeddings e JOIN wiki_pages wp ON wp.id=e.page_id
-                   LEFT JOIN chunks c ON c.page_id=e.page_id WHERE e.model=?""",
-                (model,),
-            ).fetchall()
-        else:
-            rows = self.conn.execute(
-                """SELECT e.*,wp.title,wp.type,wp.path,c.content
-                   FROM embeddings e JOIN wiki_pages wp ON wp.id=e.page_id
-                   LEFT JOIN chunks c ON c.page_id=e.page_id"""
-            ).fetchall()
-        return [dict(row) for row in rows]
+            filters.append("e.model=?")
+            params.append(model)
+        if source_id:
+            filters.append("e.page_id IN (SELECT page_id FROM page_sources WHERE source_id=?)")
+            params.append(source_id)
+        if filters:
+            sql += " WHERE " + " AND ".join(filters)
+        return [dict(row) for row in self.conn.execute(sql, params)]
 
-    def related_pages(self, page_id: int, limit: int = 12) -> List[Dict[str, Any]]:
+    def related_pages(self, page_id: int, limit: int = 12, source_id: str = "") -> List[Dict[str, Any]]:
         page = self.conn.execute("SELECT id,title,type,path FROM wiki_pages WHERE id=?", (page_id,)).fetchone()
         if not page:
             return []
-        pages = {int(row["id"]): dict(row) for row in self.conn.execute("SELECT id,title,type,path FROM wiki_pages")}
+        scope_sql = " WHERE id IN (SELECT page_id FROM page_sources WHERE source_id=?)" if source_id else ""
+        pages = {int(row["id"]): dict(row) for row in self.conn.execute(
+            "SELECT id,title,type,path FROM wiki_pages" + scope_sql, (source_id,) if source_id else ())}
         adjacency: Dict[int, set] = {value: set() for value in pages}
         for row in self.conn.execute("SELECT source_id,target_id FROM links"):
             source_id, target_id = int(row["source_id"]), int(row["target_id"])
@@ -1452,11 +1452,13 @@ class Database:
                 "unchanged": len(pages) - changed_count, "refreshed": changed_count,
                 "reused": len(pages) - changed_count}
 
-    def search(self, query: str, top_k: int = 8) -> List[Dict[str, Any]]:
+    def search(self, query: str, top_k: int = 8, source_id: str = "") -> List[Dict[str, Any]]:
         fetch_limit = max(top_k * 4, 16)
+        scope = " AND page_id IN (SELECT page_id FROM page_sources WHERE source_id=?)" if source_id else ""
+        args = [source_id] if source_id else []
         if self.fts_available:
             try:
-                rows = self.conn.execute("SELECT title,type,path,content,page_id,bm25(wiki_fts) AS score FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY score LIMIT ?", (query, fetch_limit)).fetchall()
+                rows = self.conn.execute("SELECT title,type,path,content,page_id,bm25(wiki_fts) AS score FROM wiki_fts WHERE wiki_fts MATCH ?" + scope + " ORDER BY score LIMIT ?", (query, *args, fetch_limit)).fetchall()
             except sqlite3.OperationalError:
                 rows = []
             if not rows:
@@ -1467,8 +1469,8 @@ class Database:
                 tokens = [term for term in _fallback_search_terms(query) if term not in stopwords]
                 match = " OR ".join(_fts_quote(token) for token in tokens)
                 if match:
-                    rows = self.conn.execute("SELECT title,type,path,content,page_id,bm25(wiki_fts) AS score FROM wiki_fts WHERE wiki_fts MATCH ? ORDER BY score LIMIT ?", (match, fetch_limit)).fetchall()
+                    rows = self.conn.execute("SELECT title,type,path,content,page_id,bm25(wiki_fts) AS score FROM wiki_fts WHERE wiki_fts MATCH ?" + scope + " ORDER BY score LIMIT ?", (match, *args, fetch_limit)).fetchall()
         else:
             like = "%" + query + "%"
-            rows = self.conn.execute("SELECT wp.title,wp.type,wp.path,c.content,wp.id AS page_id,0 AS score FROM wiki_pages wp JOIN chunks c ON c.page_id=wp.id WHERE c.content LIKE ? OR wp.title LIKE ? LIMIT ?", (like, like, fetch_limit)).fetchall()
+            rows = self.conn.execute("SELECT wp.title,wp.type,wp.path,c.content,wp.id AS page_id,0 AS score FROM wiki_pages wp JOIN chunks c ON c.page_id=wp.id WHERE (c.content LIKE ? OR wp.title LIKE ?)" + scope + " LIMIT ?", (like, like, *args, fetch_limit)).fetchall()
         return [dict(row) for row in rows if not _is_placeholder_page(str(row["content"]))][:top_k]

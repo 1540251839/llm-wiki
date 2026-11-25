@@ -22,7 +22,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "max_output_tokens": 8192,
         "json_max_retries": 1,
     },
-    "wiki": {"root": "./wiki", "language": "zh-CN", "extraction_granularity": "standard"},
+    "wiki": {"root": "./wiki", "language": "zh-CN", "extraction_granularity": "standard",
+            "community_match_threshold": 0.6},
     "database": {"path": "./data/researchwiki.db"},
     "retrieval": {
         "top_k": 8,
@@ -87,6 +88,13 @@ class Config:
         value = str(self.wiki.get("extraction_granularity") or "standard").strip().lower()
         if value not in {"focused", "standard", "exhaustive"}:
             raise ValueError("wiki.extraction_granularity must be focused, standard or exhaustive")
+        return value
+
+    @property
+    def community_match_threshold(self) -> float:
+        value = float(self.wiki.get("community_match_threshold", 0.6))
+        if not 0 < value <= 1:
+            raise ValueError("wiki.community_match_threshold must be in (0, 1]")
         return value
 
     @property

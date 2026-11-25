@@ -12,6 +12,25 @@ import networkx as nx
 
 TYPE_WEIGHTS = {"TOPIC": 0.5, "METHOD": 0.3, "DATASET": 0.2}
 SEED = 42
+CORE_ROLES = {"PROPOSES_METHOD", "USES_METHOD", "TESTED_ON", "TRAINED_ON", "VALIDATED_ON"}
+
+
+def relation_weight(edge):
+    """Navigation weights, independent of a claim's review status or probability."""
+    role = edge.get("semantic")
+    if edge.get("trust_level") == "derived" or edge.get("verification_status") == "contradicted":
+        return 0.0
+    supported = (edge.get("trust_level") == "verified"
+                 and edge.get("verification_status") == "supported"
+                 and any(span.get("source_hash_verified") and span.get("evidence_text")
+                         for span in edge.get("evidence_items", ())))
+    if supported:
+        return 1.0 if role in CORE_ROLES else 0.7
+    if edge.get("relation_origin") == "wiki_link" and role in {
+        "REFERENCES_METHOD", "MENTIONS_DATASET", "STUDIES_TOPIC"
+    }:
+        return 0.4
+    return 0.2
 
 
 @lru_cache(maxsize=4)
@@ -26,8 +45,8 @@ def _partition(paper_ids, incidence):
         # specific one. Even a two-paper library can have a positive weight.
         idf = math.log1p((len(paper_ids) - frequency + 0.5) / (frequency + 0.5))
         weight = TYPE_WEIGHTS[entity_type] * idf
-        for pair in combinations(owners, 2):
-            pairs[pair] += weight
+        for (left, strength_l), (right, strength_r) in combinations(owners, 2):
+            pairs[left, right] += weight * strength_l * strength_r
     if not pairs:
         return (), pairs
     # Integer nodes give NetworkX a stable hash order across Python processes.
@@ -46,15 +65,16 @@ class PaperKnowledge:
     def __init__(self, nodes, edges):
         self.nodes = {node["id"]: node for node in nodes}
         self.entities = {node["id"]: set() for node in nodes if node["type"] == "PAPER"}
-        owners = defaultdict(set)
+        owners = defaultdict(dict)
         for edge in edges:
             left, right = edge["source"], edge["target"]
             if right in self.entities:
                 left, right = right, left
-            if left in self.entities and self.nodes[right]["type"] in TYPE_WEIGHTS:
+            strength = relation_weight(edge)
+            if strength and left in self.entities and self.nodes[right]["type"] in TYPE_WEIGHTS:
                 self.entities[left].add(right)
-                owners[right].add(left)
-        incidence = tuple(sorted((self.nodes[entity]["type"], entity, tuple(sorted(papers)))
+                owners[right][left] = max(owners[right].get(left, 0.0), strength)
+        incidence = tuple(sorted((self.nodes[entity]["type"], entity, tuple(sorted(papers.items())))
                                  for entity, papers in owners.items()))
         self.groups, self.scores = _partition(tuple(sorted(self.entities)), incidence)
 

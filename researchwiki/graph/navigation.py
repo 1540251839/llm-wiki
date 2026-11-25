@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 
 from .community import PaperKnowledge
 from .comparison import compare_papers
+from .timeline import timeline
 
 
 class GraphScopeError(ValueError):
@@ -61,7 +62,8 @@ def _overview_order(knowledge, groups, scope, frequency):
 
 
 def reading_view(nodes, edges, topic_groups, *, center, depth, limit, community, topic,
-                 paper_ids, year_min, year_max, compare, include_derived):
+                 paper_ids, year_min, year_max, compare, include_derived, resolve_groups=None,
+                 timeline_offset=None, papers_by_source=None):
     knowledge = PaperKnowledge(nodes, edges)
     by_id = knowledge.nodes
     paper_counts = Counter(entity for entities in knowledge.entities.values() for entity in entities)
@@ -72,6 +74,9 @@ def reading_view(nodes, edges, topic_groups, *, center, depth, limit, community,
     for left, right in paper_pairs:
         paper_counts.update((left, right))
     groups = knowledge.communities()
+    history = []
+    if resolve_groups and knowledge.entities:
+        groups, history = resolve_groups(groups)
     ungrouped = set(knowledge.entities).difference(p for group in groups for p in group["paper_ids"])
     scope = set(by_id)
     paper_ids = tuple(dict.fromkeys(paper_ids))
@@ -154,10 +159,13 @@ def reading_view(nodes, edges, topic_groups, *, center, depth, limit, community,
         "node_types": dict(Counter(n["type"] for n in visible_nodes)),
         "trust_counts": dict(Counter(e["trust_level"] for e in visible_edges)), "all_trust_counts": dict(counts),
         "topic_groups": topic_groups, "topic_grouping": "overlapping_navigation_not_taxonomy",
-        "communities": groups, "ungrouped_paper_ids": sorted(ungrouped), "paper_catalog": paper_catalog,
+        "communities": groups, "community_history": history,
+        "ungrouped_paper_ids": sorted(ungrouped), "paper_catalog": paper_catalog,
         "related_papers": knowledge.related(center) if center in knowledge.entities else [],
         "graph_revision": hashlib.sha256(topology.encode()).hexdigest()[:20],
     }
+    if timeline_offset is not None:
+        result["timeline"] = timeline(by_id, edges, scope, papers_by_source or {}, timeline_offset, 24)
     if compare:
         result["comparison"] = compare_papers(knowledge, paper_ids)
     return result

@@ -125,6 +125,41 @@ def _context_batches(context: List[Dict[str, Any]], budget: int) -> List[List[Di
     return batches
 
 
+def _comparison_windows(batch_points, budget):
+    """Mix complete provisional statements from different map batches in bounded windows."""
+    if len(batch_points) < 2:
+        return []
+    # Round-robin keeps a long first batch from monopolising the comparisons.
+    notes = []
+    seen = set()
+    for i in range(max((len(batch) for batch in batch_points), default=0)):
+        for batch_no, batch in enumerate(batch_points):
+            if i < len(batch):
+                point = batch[i]
+                key = (point["text"], tuple(sorted(point["source_ids"])))
+                if key not in seen:
+                    notes.append((batch_no, point))
+                    seen.add(key)
+
+    def fits(window):
+        return len(json.dumps([p for _, p in window], ensure_ascii=False)) <= budget
+
+    windows = []
+    window = []
+    for note in notes:
+        if not fits([note]):
+            continue  # Its full text is still present in the map result.
+        if window and not fits(window + [note]):
+            windows.append(window)
+            tail = window[-1:]
+            window = tail if fits(tail + [note]) else []
+        window.append(note)
+    if window:
+        windows.append(window)
+    return [w for w in windows if len({i for i, _ in w}) > 1
+            and len({sid for _, p in w for sid in p["source_ids"]}) > 1]
+
+
 def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None,
                      force_refresh: bool = False) -> Dict[str, Any]:
     client = llm or LLMClient(config.llm)
@@ -150,8 +185,6 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
     papers.sort(key=lambda item: item[0])
     if len(papers) < 2:
         raise ValueError("当前主题少于两篇论文，无法进行跨论文综合")
-    if len(papers) > 12:
-        raise ValueError("该主题包含超过 12 篇论文，请先细分主题再进行可靠比较")
     if sum(p.extraction_mode != "basic" for _, p in papers) < 2:
         raise ValueError("请先对至少两篇相关论文进行深度抽取，再生成跨论文综合")
 
@@ -181,36 +214,71 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
     claims, questions = [], []
     checkpoints = ChunkCheckpoints(config.root / "data" / "synthesis_checkpoints" / topic_key(title))
     cached = 0
-    for index, batch in enumerate(batches):
-        system = SYNTHESIS_SYSTEM + answer_language_rules(config.wiki_language) + (
-            "\nThis is a bounded batch. structured_fragment is an explicit character range of a complete structured record; missing neighboring ranges are not evidence. Only compare sources in this batch.")
+    def sample(batch, phase, instruction):
+        nonlocal cached
+        system = SYNTHESIS_SYSTEM + answer_language_rules(config.wiki_language) + "\n" + instruction
         user = "Research topic: " + title + "\n\n" + json.dumps(batch, ensure_ascii=False)
-        identity = {"stage": "extraction", "operation": "synthesis", "version": "complete-batches-1",
-                    "topic": normalize_name(title), "source_digest": digest, "batch": index,
-                    "batch_digest": checkpoint_digest(batch), "language": config.wiki_language,
-                    "system_digest": checkpoint_digest(system), "user_digest": checkpoint_digest(user),
+        identity = {"stage": "extraction", "operation": "synthesis", "version": "source-batches-2",
+                    "phase": phase, "topic": normalize_name(title),
+                    "language": config.wiki_language, "system_digest": checkpoint_digest(system),
+                    "user_digest": checkpoint_digest(user),
                     "client_type": type(client).__module__ + "." + type(client).__qualname__,
                     "client": {name: getattr(client, name, None) for name in (
                         "provider", "model", "max_output_tokens", "json_max_retries", "max_retries", "timeout_seconds")},
                     "base_url_digest": checkpoint_digest(str(getattr(client, "base_url", "")))}
-        def valid_entry(entry: Dict[str, Any]) -> bool:
+
+        def valid_entry(entry):
             payload = entry.get("payload")
-            return bool(entry.get("type") == "result" and isinstance(payload, dict)
-                        and isinstance(payload.get("claims", []), list)
-                        and isinstance(payload.get("open_questions", []), list))
-        entry, _state = checkpoints.read("extraction", identity, valid_entry) if not force_refresh else (None, "miss")
+            return (entry.get("type") == "result" and isinstance(payload, dict)
+                    and isinstance(payload.get("claims", []), list) and isinstance(payload.get("open_questions", []), list))
+
+        entry, _ = checkpoints.read("extraction", identity, valid_entry) if not force_refresh else (None, "miss")
         if entry is not None:
-            response = entry["payload"]
             cached += 1
-        else:
-            response = client.structured(system, user)
-            if not valid_entry({"type": "result", "payload": response}):
-                raise ValueError("跨论文总结响应必须包含 JSON 数组")
-            checkpoints.write("extraction", identity, {"type": "result", "payload": response,
-                "response_meta": safe_response_meta(getattr(client, "last_response_meta", {}))})
-        batch_ids = {item["source_id"] for item in batch}
-        claims.extend(_clean_points(response.get("claims"), batch_ids))
-        questions.extend(_clean_points(response.get("open_questions"), batch_ids))
+            return entry["payload"]
+        response = client.structured(system, user)
+        if not valid_entry({"type": "result", "payload": response}):
+            raise ValueError("跨论文总结响应必须包含 JSON 数组")
+        checkpoints.write("extraction", identity, {"type": "result", "payload": response,
+            "response_meta": safe_response_meta(getattr(client, "last_response_meta", {}))})
+        return response
+
+    batch_points = []
+    for batch in batches:
+        response = sample(batch, "map", "Read all structured fields in this bounded batch, "
+                          "including explicit structured_fragment ranges. Only cite papers in this batch.")
+        ids = {item["source_id"] for item in batch}
+        facts = _clean_points(response.get("claims"), ids)
+        claims.extend(facts)
+        questions.extend(_clean_points(response.get("open_questions"), ids))
+        batch_points.append(facts)
+
+    cross_batches = _comparison_windows(batch_points, budget)
+    cross_count = 0
+    cross_sources = set()
+    for window in cross_batches:
+        response = sample([point for _, point in window], "compare", "Compare the attributed provisional observations across papers. "
+                          "The source_ids on each observation must travel together. Only return comparisons "
+                          "supported by at least two different papers. State any differences in conditions.")
+        ids = {source for _, point in window for source in point["source_ids"]}
+        for field, accepted in (("claims", claims), ("open_questions", questions)):
+            for point in _clean_points(response.get(field), ids):
+                # A comparison can only draw from complete input attributions.
+                # A response that drops a co-authoring source from a passed-in
+                # observation must not count that observation as its support.
+                used = set(point["source_ids"])
+                from_batches = {}
+                for batch_index, input_point in window:
+                    mentioned = set(input_point["source_ids"])
+                    if mentioned <= used:
+                        from_batches.setdefault(batch_index, set()).update(mentioned)
+                # Statements confined to one map-batch must retain that scope.
+                if (len(from_batches) >= 2 and used == set().union(*from_batches.values())
+                        and all(sources < used for sources in from_batches.values())):
+                    accepted.append(point)
+                    cross_sources.update(used)
+                    cross_count += 1
+
     def unique(points: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         return list({json.dumps(point, ensure_ascii=False, sort_keys=True): point for point in points}.values())
     claims, questions = unique(claims), unique(questions)
@@ -222,9 +290,10 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
         "source_digest": digest, "claims": claims, "open_questions": questions,
         "review_status": "needs_review",
         "language": config.wiki_language,
-        "batch_count": len(batches), "input_source_ids": sorted(valid),
+        "batch_count": len(batches) + len(cross_batches), "map_batch_count": len(batches),
+        "cross_batch_count": len(cross_batches), "cross_source_ids": sorted(cross_sources), "input_source_ids": sorted(valid),
         "cached_batch_count": cached,
-        "comparison_scope": "within_batches" if len(batches) > 1 else "all_sources",
+        "comparison_scope": "cross_batch" if cross_count else ("within_batches" if len(batches) > 1 else "all_sources"),
     }
     folder = config.root / "data" / "syntheses"
     folder.mkdir(parents=True, exist_ok=True)

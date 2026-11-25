@@ -104,8 +104,10 @@ def weighted_rank(question: str, pages: Sequence[Dict[str, Any]], top_k: int = 8
     return ranked[:top_k]
 
 
-def retrieve_evidence(database: Any, question: str, top_k: int = 8, profile: str = "optimized") -> List[Dict[str, Any]]:
-    rows = database.conn.execute("SELECT wp.id AS page_id,wp.title,wp.type,wp.path,c.content FROM wiki_pages wp JOIN chunks c ON c.page_id=wp.id ORDER BY wp.path").fetchall()
+def retrieve_evidence(database: Any, question: str, top_k: int = 8, profile: str = "optimized",
+                      source_id: str = "") -> List[Dict[str, Any]]:
+    scope = " WHERE wp.id IN (SELECT page_id FROM page_sources WHERE source_id=?)" if source_id else ""
+    rows = database.conn.execute("SELECT wp.id AS page_id,wp.title,wp.type,wp.path,c.content FROM wiki_pages wp JOIN chunks c ON c.page_id=wp.id" + scope + " ORDER BY wp.path", (source_id,) if source_id else ()).fetchall()
     pages = []
     for row in rows:
         page = dict(row)
@@ -164,9 +166,21 @@ def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents:
             "locator": f"page:{page_number}#chars={start}-{end}", "source_hash_verified": True}
 
 
+def _manifest_claims(config):
+    try:
+        manifest = json.loads((config.wiki_root / "manifest.json").read_text(encoding="utf-8"))
+        return {str((config.root / page["path"]).resolve()): page.get("claims", [])
+                          for page in manifest.get("pages", []) if isinstance(page, dict)}
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+
+
 def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     evidence_scope: str = "hybrid",
-                    on_stage: Optional[Callable[[Dict[str, Any]], None]] = None) -> List[Dict[str, Any]]:
+                    on_stage: Optional[Callable[[Dict[str, Any]], None]] = None,
+                    source_id: str = "", validated_documents: Optional[dict] = None,
+                    query_vectors: Optional[dict] = None, local_rank_only: bool = False,
+                    claims_by_path: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Recall supported Wiki claims and exact original-text spans in one pass.
 
     A retrieval identity names an evidence object, never a shared SQLite integer
@@ -184,22 +198,24 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             on_stage({"stage": stage, "status": status, **detail})
     top_k = min(int(top_k), 100)
     recall_k = min(100, max(top_k * 4, 24))
-    source_scope, residual_question = named_paper_scope(database, question)
+    named_ids, residual_question = named_paper_scope(database, question)
+    source_scope = {source_id} if source_id else named_ids
     emit("query_understanding", terms=len(query_terms(question)), scoped_sources=len(source_scope or []))
     emit("parallel_retrieval", "running")
     vector_context: Dict[str, Any] = {}
     fusion = fusion_settings(config.retrieval.get("fusion"))
+    scope_args = {"source_id": source_id} if source_id else {}
+    if query_vectors is not None and question in query_vectors:
+        vector_context.update(query_vectors[question])
     wiki_pages = search(database, question, top_k=recall_k,
                         vector_config=config.retrieval.get("vector", {}),
                         graph_expansion=bool(config.retrieval.get("graph_expansion", True)),
-                        fusion_config=fusion, embedding_context=vector_context)
-    try:
-        manifest = json.loads((config.wiki_root / "manifest.json").read_text(encoding="utf-8"))
-        claims_by_path = {str((config.root / page["path"]).resolve()): page.get("claims", [])
-                          for page in manifest.get("pages", []) if isinstance(page, dict)}
-    except (OSError, ValueError, TypeError, KeyError):
-        claims_by_path = {}
-    documents: Dict[Any, Any] = {}
+                        fusion_config=fusion, embedding_context=vector_context, **scope_args)
+    if query_vectors is not None:
+        query_vectors[question] = dict(vector_context)
+    if claims_by_path is None:
+        claims_by_path = _manifest_claims(config)
+    documents = validated_documents if validated_documents is not None else {}
     supported, seen = [], set()
     for page in wiki_pages:
         path = Path(str(page.get("path") or ""))
@@ -268,7 +284,8 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
     candidates = supported[:recall_k] + original[:recall_k]
     candidates.sort(key=lambda item: -float(item.get("normalized_retrieval_score") or 0))
     emit("rerank", "running", candidates=len(candidates))
-    ranked, ranking_stats = rank_evidence(question, candidates, recall_k, config.retrieval)
+    rank_options = {**config.retrieval, "rerank": {"enabled": False}} if local_rank_only else config.retrieval
+    ranked, ranking_stats = rank_evidence(question, candidates, recall_k, rank_options)
     emit("rerank", **ranking_stats)
     expanded, expanded_keys = [], set()
     for item in ranked:
@@ -353,3 +370,54 @@ def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
                               "char_start": child["char_start"], "char_end": child["char_end"],
                               "section": item.get("section", "")},
             "expansion": {"kind": kind, "original_chars": len(item["content"]), "expanded_chars": len(quote)}}
+
+
+def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_stage=None):
+    """Fuse each paper's query variants before allocating seats in one final context."""
+    from ..retrieval.ranking import rank_evidence
+    from ..retrieval.search import fusion_settings
+    queries = plan["queries"]
+    named, _ = named_paper_scope(database, plan["standalone_question"])
+    if named:
+        # A selected library subset is a hard upper bound. Explicitly named
+        # papers (including resolved follow-ups) may narrow it further.
+        source_ids = sorted(named) if source_ids is None else [sid for sid in source_ids if sid in named]
+    scopes = source_ids if source_ids is not None else [""]
+    documents, vectors, pools = {}, {}, {}
+    multiple = len(scopes) * len(queries) > 1
+    constant = fusion_settings(config.retrieval.get("fusion"))["rank_constant"]
+    claims_by_path = _manifest_claims(config)
+    for sid in scopes:
+        if sid:
+            source = database.get_source(sid)
+            if not source or source.get("deleted_at"):
+                pools[sid] = []
+                continue
+        scores, items = {}, {}
+        for query in queries:
+            rows = retrieve_hybrid(config, database, query, max(top_k, 8) if multiple else top_k,
+                                   evidence_scope, on_stage, source_id=sid, validated_documents=documents,
+                                   query_vectors=vectors, local_rank_only=multiple, claims_by_path=claims_by_path)
+            for rank, row in enumerate(rows,1):
+                key = row["retrieval_key"]
+                section = " ".join(str(s.get("section") or "") for s in row.get("sources") or []).casefold()
+                relevant_section = any(name in section for name in plan["target_sections"])
+                scores[key] = scores.get(key, 0) + (1.15 if relevant_section else 1) / (constant + rank)
+                items.setdefault(key,row)
+        pools[sid] = [items[k] for k in sorted(items, key=lambda k: -scores[k])]
+    if not multiple:
+        selected = next(iter(pools.values()), [])[:top_k]
+    else:
+        # Interleave candidates before the bounded reranker so a prolific paper cannot starve others.
+        from itertools import zip_longest
+        candidates = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None]
+        ranked, _ = rank_evidence(plan["standalone_question"], candidates, max(top_k, len(scopes)), config.retrieval)
+        if source_ids is None:
+            selected = ranked[:top_k]
+        else:
+            ranked_keys = {row["retrieval_key"]: i for i,row in enumerate(ranked)}
+            for pool in pools.values():
+                pool.sort(key=lambda r: ranked_keys.get(r["retrieval_key"], len(ranked)))
+            selected = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None][:top_k]
+    plan["coverage"] = [{"source_id": sid, "has_candidate": bool(pool)} for sid,pool in pools.items() if sid]
+    return selected

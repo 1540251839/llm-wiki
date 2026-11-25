@@ -163,3 +163,23 @@ class StructuredPaper:
             quality=dict(data.get("quality") or {}) if isinstance(data.get("quality"), dict) else {},
         )
 
+
+@dataclass
+class ExperimentRecord:
+    experiment_id: str
+    source_id: str
+    method_name: str
+    metric: str
+    value: float
+    task: Optional[str]
+    method_variant: Optional[str]
+    dataset: Optional[str]
+    dataset_version: Optional[str]
+    split: Optional[str]
+    unit: Optional[str]
+    std: Optional[float]
+    seed_count: Optional[int]
+    experiment_type: str
+    evaluation_protocol: dict
+    evidence_refs: list
+    verification_status: str

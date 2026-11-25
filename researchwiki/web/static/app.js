@@ -8,8 +8,10 @@ const state = {
   documentPage: 1,
   documentPageSize: 12,
   documentRequest: 0,
+  wiki: {listRequest: 0, detailRequest: 0, selectedId: "", linkedSearch: false, searchTimer: null},
   askController: null,
   askHistory: [],
+  askSources: new Set(), askPapers: [], askScopeLoad: 0, askConversation: "", askAnchor: "",
   libraryId: null,
   currentAnswer: null,
   compilationBusy: false,
@@ -77,7 +79,7 @@ function statusClass(status) {
   return "processing";
 }
 
-function showView(name, graphCenter = "__all__") {
+function showView(name, target) {
   if (!document.getElementById(`view-${name}`)) name = "documents";
   if(state.activeView==="graph" && name!=="graph")graphStopMotion();
   state.activeView = name;
@@ -100,11 +102,11 @@ function showView(name, graphCenter = "__all__") {
   $("#view-title").textContent = label[1];
   if (name === "documents") loadDocuments();
   if (name === "compilation") loadCompilation();
-  if (name === "wiki") loadWiki();
-  if (name === "graph") loadGraph(graphCenter);
+  if (name === "wiki") return loadWiki(target);
+  if (name === "graph") loadGraph(target || "__all__");
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
-  if (name === "ask") renderAskHistory();
+  if (name === "ask") { renderAskHistory(); loadAskPapers(); }
   if (name === "entities") loadEntityGovernance();
 }
 
@@ -279,6 +281,7 @@ async function openDocument(id) {
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
       ${renderBibliographicDetails(item)}
+      <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
       ${item.error_message || job.error_message || job.last_error ? `<div class="detail-section"><h3>失败日志</h3><pre class="failure-log">${escapeHTML(item.error_message || job.error_message || job.last_error)}</pre></div>` : ""}
@@ -298,6 +301,7 @@ async function openDocument(id) {
         <button class="danger" id="delete-document">移到回收区</button>
         ${item.retryable ? `<button class="secondary" id="retry-document-high">高质量重试</button><button class="primary" id="retry-document">标准重试</button>` : ""}
       </div>`;
+    if (item.file_type === "pdf") window.ResearchExperiments?.documentPanel($("#document-experiments"), item.id);
     $$('[data-related-page]', root).forEach((button) => button.addEventListener("click", () => goToWikiPage(button.dataset.relatedPage, button.dataset.relatedTitle)));
     $("#enrich-document")?.addEventListener("click", async () => {
       if (!window.confirm("将调用模型更新自动生成的知识内容；原始英文和人工笔记会保留。继续吗？")) return;
@@ -366,44 +370,75 @@ async function openDocument(id) {
 
 const wikiTypeLabels = {paper: "论文", topic: "主题", method: "方法", dataset: "数据集"};
 
-function setWikiType(type) {
+function syncWikiType(type) {
   $("#wiki-type-filter").value = type;
   $$(".wiki-type-tab").forEach((button) => {
     const selected = button.dataset.wikiType === type;
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
   });
-  loadWiki();
 }
 
-async function loadWiki() {
+function setWikiType(type) {
+  if (state.wiki.linkedSearch) {
+    $("#wiki-search").value = "";
+    state.wiki.linkedSearch = false;
+  }
+  syncWikiType(type);
+  return loadWiki();
+}
+
+async function loadWiki(target = {}) {
+  if (state.wiki.searchTimer) {
+    window.clearTimeout(state.wiki.searchTimer);
+    state.wiki.searchTimer = null;
+  }
+  const request = ++state.wiki.listRequest;
+  ++state.wiki.detailRequest;
   const q = $("#wiki-search").value.trim();
+  const root = $("#wiki-list");
+  const detail = $("#wiki-detail");
+  root.innerHTML = '<div class="empty-state">正在读取目录…</div>';
   try {
     const value = await api(`/api/wiki/pages?q=${encodeURIComponent(q)}&type=${encodeURIComponent($("#wiki-type-filter").value)}&limit=500`);
+    if (request !== state.wiki.listRequest) return;
     $("#wiki-count").textContent = value.items.length < value.total ? `${value.items.length} / ${value.total} 页` : `${value.total} 页`;
-    const root = $("#wiki-list");
-    root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}">${escapeHTML(item.display_title || item.title)}<small>${escapeHTML(wikiTypeLabels[item.type] || item.type)} · ${escapeHTML(item.path)}</small></button>`).join("") || `<div class="empty-state">没有页面。</div>`;
-    $$('[data-page-id]', root).forEach((button) => button.addEventListener("click", () => openWikiPage(button)));
-  } catch (error) { toast(`Wiki 加载失败：${error.message}`); }
+    const empty = q ? "当前筛选没有匹配的 Wiki 页面。" : "当前类型尚无 Wiki 页面。";
+    root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}">${escapeHTML(item.display_title || item.title)}<small>${escapeHTML(wikiTypeLabels[item.type] || item.type)} · ${escapeHTML(item.path)}</small></button>`).join("") || `<div class="empty-state">${empty}</div>`;
+    const buttons = $$('[data-page-id]', root);
+    buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button)));
+    let selected;
+    if (target.id) {
+      selected = buttons.find(b => b.dataset.pageId === String(target.id)) || {dataset:{pageId:String(target.id)}};
+    } else if (target.title) {
+      const exactMatches = buttons.filter(b => b.dataset.pageTitle === target.title);
+      if (exactMatches.length === 1) selected = exactMatches[0];
+    } else {
+      selected = buttons.find(b => b.dataset.pageId === state.wiki.selectedId) || buttons[0];
+    }
+    if (selected) return openWikiPage(selected);
+    state.wiki.selectedId = "";
+    detail.innerHTML = `<div class="empty-state">${target.title && buttons.length ? "请选择要阅读的同名或相关页面。" : empty}</div>`;
+  } catch (error) {
+    if (request !== state.wiki.listRequest) return;
+    $("#wiki-count").textContent = "—";
+    root.innerHTML = detail.innerHTML = `<div class="empty-state">Wiki 加载失败：${escapeHTML(error.message)}</div>`;
+  }
 }
 
 async function goToWikiPage(id, title = "") {
   $("#document-dialog")?.close();
-  $("#wiki-search").value = title;
-  setWikiType("");
-  showView("wiki");
-  await loadWiki();
-  const button = $(`[data-page-id="${CSS.escape(String(id))}"]`, $("#wiki-list"));
-  await openWikiPage(button || {dataset:{pageId:id}});
+  $("#wiki-search").value = title.slice(0, 200);
+  state.wiki.linkedSearch = Boolean(title);
+  syncWikiType("");
+  return showView("wiki", {id});
 }
 
 async function goToWikiTitle(title) {
-  $("#wiki-search").value = title;
-  $("#wiki-type-filter").value = "";
-  showView("wiki");
-  await loadWiki();
-  const button = $$('[data-page-title]', $("#wiki-list")).find((item) => item.dataset.pageTitle === title);
-  if (button) await openWikiPage(button);
+  $("#wiki-search").value = title.slice(0, 200);
+  state.wiki.linkedSearch = true;
+  syncWikiType("");
+  return showView("wiki", {title});
 }
 
 const entityTypeLabels = {method: "方法", topic: "主题", dataset: "数据集", paper: "论文"};
@@ -784,11 +819,14 @@ function bindWikiLinks(root) {
 }
 
 async function openWikiPage(button) {
+  const request = ++state.wiki.detailRequest;
+  state.wiki.selectedId = String(button.dataset.pageId);
   $$(".wiki-item").forEach((node) => node.classList.toggle("active", node === button));
   const root = $("#wiki-detail");
   root.innerHTML = `<div class="empty-state">正在读取…</div>`;
   try {
     const page = await api(`/api/wiki/pages/${button.dataset.pageId}`);
+    if (request !== state.wiki.detailRequest) return;
     const sourceCards = (page.sources || []).map((source, index) => { const citationIndex = Number(source.citation_index || index + 1); return `<article class="citation-card wiki-source-card" id="wiki-source-${citationIndex}" tabindex="-1"><span class="citation-number">${citationIndex}</span>${evidenceMarkup(source)}</article>`; }).join("");
     const relatedCards = (page.related || []).map((item) => `<button class="source-card" type="button" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}"><strong>${escapeHTML(item.title)}</strong><br>${escapeHTML(item.type)} · score ${Number(item.score || 0).toFixed(1)}</button>`).join("");
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
@@ -804,8 +842,12 @@ async function openWikiPage(button) {
         ${nativeTitle}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
+        ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
         ${synthesisControl}
+        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
+      <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <div id="wiki-experiments"></div>
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
@@ -820,8 +862,57 @@ async function openWikiPage(button) {
         <p class="wiki-location">${escapeHTML(page.path)}</p>
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
+    if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
     bindWikiLinks(root);
+    $("#wiki-to-ask", root)?.addEventListener("click", () => {
+      if (state.askController) return toast("请先等待当前问答完成");
+      state.askSources = new Set(page.sources.map(s => s.source_id).filter(Boolean));
+      state.askConversation = ""; state.askAnchor = "";
+      showView("ask"); $("#ask-input").focus();
+    });
     $("#wiki-to-graph", root)?.addEventListener("click", () => showView("graph", "page:" + page.id));
+    $("#wiki-knowledge-preview", root)?.addEventListener("click", async (event) => {
+      const control = event.currentTarget, panel = $("#wiki-knowledge-review", root);
+      control.disabled = true;
+      try {
+        const path = "/api/wiki/pages/" + encodeURIComponent(page.id) + "/knowledge";
+        const plan = await api(path + "/preview");
+        const labels = {ADD:"新增",EXTEND:"补充或调整",MERGE:"合并来源",CONFLICT:"待辨析差异",UNCHANGED:"已确认"};
+        const entries = plan.operations.filter(entry => entry.operation !== "UNCHANGED");
+        const names = new Map(plan.operations.map(entry => [entry.point.knowledge_id, entry.point.statement]));
+        const rows = entries.map(({operation,point,related_ids}) => {
+          const evidence = point.evidence_refs.map(ref => {
+            const url = "/api/documents/" + encodeURIComponent(ref.source_id) + "/file?inline=true#page=" + Number(ref.page_number);
+            const span = new URLSearchParams({page: ref.page_number, start: ref.char_start, end: ref.char_end,
+              parser_id: ref.parser_id, parser_version: ref.parser_version});
+            const fragment = "/api/documents/" + encodeURIComponent(ref.source_id) + "/evidence?" + span.toString();
+            return '<li><a href="' + url + '" target="_blank" rel="noopener">' + escapeHTML(ref.source_title) + " · 第 " +
+              Number(ref.page_number) + ' 页</a> · <a href="'+escapeHTML(fragment)+'" target="_blank" rel="noopener">核对片段</a><br>' +
+              escapeHTML(ref.quote) + "</li>";
+          }).join("");
+          const related = related_ids.map(id => names.get(id)).filter(Boolean).map(t => '<p>' + escapeHTML(t) + '</p>').join("");
+          const conditions = Object.entries(point.conditions || {}).map(([k,v]) => escapeHTML(k+" · "+v.join("、"))).join(" / ");
+          return '<details class="wiki-supplement"><summary>' + escapeHTML(labels[operation]+" · "+point.category) + '</summary><p>' +
+            escapeHTML(point.statement) + '</p>' + (conditions ? '<p>'+conditions+'</p>' : "") + related + '<ul>'+evidence+'</ul></details>';
+        }).join("");
+        const changes = [["added","新增来源"],["removed","移除来源"]].filter(([key]) => plan.source_changes[key].length)
+          .map(([key,label]) => '<p>'+label+' · '+plan.source_changes[key].map(id=>escapeHTML(plan.source_titles[id]||id)).join("、")+'</p>').join("");
+        panel.hidden = false;
+        panel.innerHTML = '<h3>知识更新预览</h3><p>' + entries.length + ' 项新增或变化，' + plan.withdrawn_ids.length +
+          ' 项失去依据。新增 ' + plan.source_changes.added.length + ' 篇来源，移除 ' + plan.source_changes.removed.length +
+          ' 篇来源。</p>' + changes + rows + (plan.changed ? '<button class="primary" type="button">确认本次更新</button>' : '<p>此页已经是最新版本。</p>');
+        $("button", panel)?.addEventListener("click", async (event) => {
+          const apply = event.currentTarget; apply.disabled = true;
+          try {
+            await api(path + "/confirm", {method:"POST", headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({preview_token:plan.preview_token,confirm:true})});
+            toast("知识点、来源和索引已更新");
+            if (panel.isConnected) await openWikiPage(button);
+          } catch (err) { toast(err.message); apply.disabled = false; }
+        });
+      } catch (err) { toast(err.message); }
+      finally { control.disabled = false; }
+    });
     $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
       const control = event.currentTarget;
       control.disabled = true;
@@ -829,11 +920,22 @@ async function openWikiPage(button) {
       try {
         await api(`/api/wiki/topics/${encodeURIComponent(page.id)}/synthesize`, { method: "POST" });
         toast("跨论文综合已缓存为待核验解读，请核对原始证据");
-        await openWikiPage(button);
+        if (request === state.wiki.detailRequest) await openWikiPage(button);
       } catch (error) { toast(`跨论文综合失败：${error.message}`); control.disabled = false; control.textContent = "用模型生成跨论文综合（需复核）"; }
     });
-    $$('[data-wiki-citation]', root).forEach((citation) => citation.addEventListener("click", () => { const card = $(`#wiki-source-${citation.dataset.wikiCitation}`, root); if (!card) return toast("该编号没有对应的来源证据"); $$(".wiki-source-card", root).forEach((item) => item.classList.remove("highlight")); card.classList.add("highlight"); card.scrollIntoView({ behavior: "smooth", block: "center" }); card.focus({ preventScroll: true }); }));
-  } catch (error) { root.innerHTML = `<div class="empty-state">读取失败：${escapeHTML(error.message)}</div>`; }
+    $$('[data-wiki-citation]', root).forEach((citation) => citation.addEventListener("click", () => {
+      const card = $(`#wiki-source-${citation.dataset.wikiCitation}`, root);
+      if (!card) return toast("该编号没有对应的来源证据");
+      const panel = card.closest("details");
+      if (panel) panel.open = true;
+      $$(".wiki-source-card", root).forEach((item) => item.classList.remove("highlight"));
+      card.classList.add("highlight");
+      card.scrollIntoView({behavior:"smooth", block:"center"});
+      card.focus({preventScroll:true});
+    }));
+  } catch (error) {
+    if (request === state.wiki.detailRequest) root.innerHTML = `<div class="empty-state">读取失败：${escapeHTML(error.message)}</div>`;
+  }
 }
 
 function openUpload() {
@@ -1024,6 +1126,7 @@ function renderAnswer(value, result, mode) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p></details>`);
   }
+  result.insertAdjacentHTML("beforeend", verificationMarkup(value));
   renderEvidence(value.sources || []);
   bindCitations(result);
   bindWikiLinks(result);
@@ -1051,13 +1154,96 @@ function bindCitations(root) {
   }));
 }
 
+function drawPaperScope() {
+  const box = $("#ask-source-list"), filter = $("#ask-source-filter").value.trim().toLowerCase();
+  $("#ask-source-caption").textContent = state.askSources.size ? "已选 " + state.askSources.size + " 篇论文" : "全库论文";
+  const docs = state.askPapers.filter(p => !filter || p.title.toLowerCase().includes(filter));
+  box.innerHTML = docs.map(p => '<label><input type="checkbox" value="' + escapeHTML(p.id) + '"' +
+    (state.askSources.has(p.id) ? ' checked' : '') + '> <span>' + escapeHTML(p.title) + '</span></label>').join("") ||
+    '<p class="muted">没有匹配的论文。</p>';
+}
+
+async function loadAskPapers() {
+  const load = ++state.askScopeLoad;
+  try {
+    const papers = [];
+    for (let page = 1; ; page++) {
+      const data = await api("/api/documents?status=INDEXED&page_size=100&page=" + page);
+      if (load !== state.askScopeLoad) return;
+      papers.push(...data.items);
+      if (!data.items.length || papers.length >= data.total) break;
+    }
+    state.askPapers = papers;
+    drawPaperScope();
+  } catch (error) {
+    if (load === state.askScopeLoad) $("#ask-source-list").textContent = "无法读取论文列表：" + error.message;
+  }
+}
+
+function askScopeControls() {
+  $("#ask-source-filter").addEventListener("input", drawPaperScope);
+  $("#ask-source-clear").addEventListener("click", () => { state.askSources.clear(); drawPaperScope(); });
+  $("#ask-source-list").addEventListener("change", event => {
+    const input = event.target.closest('input[type="checkbox"]');
+    if (!input) return;
+    if (input.checked) {
+      if (state.askSources.size >= 20) { input.checked = false; toast("每轮最多选择 20 篇论文"); return; }
+      state.askSources.add(input.value);
+    } else state.askSources.delete(input.value);
+    drawPaperScope();
+  });
+}
+
+function askPayload(question) {
+  if (!state.askConversation) state.askConversation = crypto.randomUUID();
+  const turns = state.askHistory.filter(item => item.conversation_id === state.askConversation &&
+    (!state.askAnchor || item.created_at <= state.askAnchor)).slice(0, 6).reverse();
+  const stored = turns.map(item => ({question: item.question}));
+  const prior = state.askHistory.find(item => item.conversation_id === state.askConversation && (!state.askAnchor || item.created_at <= state.askAnchor));
+  const history = prior?.turn_history ? [...prior.turn_history, {question: prior.question}].slice(-6) : stored;
+  if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
+    state.askConversation = crypto.randomUUID();
+  return {question, evidence_scope: $("#ask-evidence-scope").value,
+    source_ids: state.askSources.size ? [...state.askSources] : null,
+    conversation_id: state.askConversation, history,
+    semantic_verification: $("#ask-semantic").checked};
+}
+
+function verificationMarkup(value) {
+  const labels = {supported: "有原文支持", partial: "部分支持", insufficient: "证据不足", conflict: "存在冲突"};
+  const checks = (value.checks || []).map(row => '<li><strong>' + escapeHTML(labels[row.status] || row.status) +
+    '</strong> ' + escapeHTML(row.statement) + ' ' + row.citation_indices.map(i =>
+      '<button type="button" class="text-button" data-citation="' + Number(i) + '">[' + Number(i) + ']</button>').join(' ') + '</li>').join("");
+  const missing = (value.source_coverage || []).filter(r => !r.included).map(r => {
+    const title = state.askPapers.find(p => p.id === r.source_id)?.title || r.source_id.slice(0,12);
+    return '<li>' + escapeHTML(title) + (r.has_candidate ? ' · 本轮答案未引用' : ' · 未找到相关证据') + '</li>';
+  }).join("");
+  return (missing ? '<div class="notice"><strong>选定论文的证据覆盖</strong><ul>' + missing + '</ul></div>' : '') +
+    (checks ? '<details class="ranking-detail"><summary>逐条核对结论与原文</summary><ol class="qa-verdicts">' + checks + '</ol></details>' : '');
+}
+
 function renderAskHistory() {
-  $("#ask-history-list").innerHTML = state.askHistory.map((item, index) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.mode === "no_evidence" ? "无证据" : `${item.result.sources?.length || 0} 条证据`}</small></button>`).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
+  const conversations = new Map();
+  state.askHistory.forEach((item, index) => {
+    const id = item.conversation_id || "legacy-" + index;
+    if (!conversations.has(id)) conversations.set(id, []);
+    conversations.get(id).push({item, index});
+  });
+  $("#ask-history-list").innerHTML = [...conversations].map(([id, turns]) => {
+    const questions = turns.map(({item,index}) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.sources?.length || 0} 条证据</small></button>`).join("");
+    if (turns.length === 1) return questions;
+    return `<details class="ask-thread" ${id === state.askConversation ? "open" : ""}><summary>${escapeHTML(turns[turns.length - 1].item.question)} · ${turns.length} 轮</summary>${questions}</details>`;
+  }).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
   $$('[data-history-index]').forEach((button) => button.addEventListener("click", () => {
     if (state.askController) return toast("请先等待当前回答完成，或点击停止");
     const item = state.askHistory[Number(button.dataset.historyIndex)];
+    state.askConversation = item.conversation_id || crypto.randomUUID();
+    if (!item.conversation_id) item.conversation_id = state.askConversation;
+    state.askAnchor = item.created_at;
+    state.askSources = new Set(item.source_ids || []);
+    drawPaperScope();
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
-    $("#ask-input").value = item.question;
+    $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
     $("#ask-phases").innerHTML = '<span class="badge ok">历史回答</span>';
     renderAnswer(item.result, $("#ask-result"), $("#ask-mode"));
   }));
@@ -1070,6 +1256,7 @@ function syncLibraryIdentity(identity) {
   state.askController = null;
   state.currentAnswer = null;
   state.askHistory = [];
+  state.askConversation = ""; state.askAnchor = ""; state.askSources = new Set(); state.askPapers = [];
   state.libraryId = identity;
   try {
     const previousIdentity = localStorage.getItem("researchwiki.libraryId");
@@ -1095,8 +1282,9 @@ function syncLibraryIdentity(identity) {
   renderAskHistory();
 }
 
-function saveAnswer(question, result) {
-  state.askHistory.unshift({ question, result, created_at: new Date().toISOString() });
+function saveAnswer(question, result, request) {
+  state.askAnchor = "";
+  state.askHistory.unshift({ question, result, conversation_id: request.conversation_id, source_ids: request.source_ids, turn_history: request.history, created_at: new Date().toISOString() });
   state.askHistory = state.askHistory.slice(0, 25);
   try { if (state.libraryId) localStorage.setItem("researchwiki.askHistory", JSON.stringify({library_id: state.libraryId, items: state.askHistory})); } catch (_) { toast("浏览器存储空间不足，本次历史仅保留在当前会话"); }
   renderAskHistory();
@@ -1110,6 +1298,8 @@ async function submitQuestion(event) {
   const submit = $("#ask-submit");
   const question = input.value.trim();
   if (!question) return;
+  if (state.askSources.size > 20) return toast("请在论文范围内选取至多 20 篇，再提交问题");
+  const request = askPayload(question);
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
   state.askController = controller;
@@ -1123,7 +1313,7 @@ async function submitQuestion(event) {
   result.className = "answer empty-state";
   result.textContent = "正在读取已支持 Wiki 与原文片段并组织答案…";
   try {
-    const response = await fetch("/api/ask/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, evidence_scope: $("#ask-evidence-scope").value }), signal: controller.signal });
+    const response = await fetch("/api/ask/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
     if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(typeof payload.detail === "string" ? payload.detail : `HTTP ${response.status}`); }
     if (!response.body) throw new Error("当前浏览器不支持响应流");
     const reader = response.body.getReader();
@@ -1145,7 +1335,7 @@ async function submitQuestion(event) {
       if (eventName === "reset") { streamedText = ""; result.textContent = "正在切换回答方式…"; }
       if (eventName === "delta") { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
-      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload); $("#ask-phases").innerHTML = `<span class="badge ${payload.mode === "no_evidence" ? "warning" : "ok"}">${payload.mode === "no_evidence" ? "没有足够证据" : "回答已完成"}</span>`; }
+      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; $("#ask-phases").innerHTML = `<span class="badge ${payload.mode === "no_evidence" ? "warning" : "ok"}">${payload.mode === "no_evidence" ? "没有足够证据" : "回答已完成"}</span>`; }
     };
     while (true) {
       const { value, done } = await reader.read();
@@ -1650,6 +1840,7 @@ function graphToolbar() {
 }
 
 function graphKeyboard(event) {
+  if(state.graph.mapOptions?.mode==="timeline")return;
   const target=event.target;if(target?.matches?.('input,textarea,select,[contenteditable="true"]'))return;
   const root=$("#view-graph");if(root?.contains&&!root.contains(target))return;
   const g=graphState(),key=event.key.toLowerCase(),mod=event.ctrlKey||event.metaKey;
@@ -1819,10 +2010,11 @@ function graphLayoutSlots() {
 
 function graphCommunityPositions(points,neighbors,communities,viewport) {
   const owners=new Map(), groups=[], bridges=[], assigned=new Set();
-  for(const c of communities){
+  const stableOrder=communities.slice().sort((a,b)=>(a.layout_slot??0)-(b.layout_slot??0));
+  for(const c of stableOrder){
     const ids=(c.node_ids||[]).filter(id=>points.has(id));
     if(!ids.length)continue;
-    const group={points:[],center:null};
+    const group={id:c.id,points:[],center:null};
     for(const id of ids){
       if(!owners.has(id))owners.set(id,[]);
       owners.get(id).push(group);
@@ -1832,6 +2024,7 @@ function graphCommunityPositions(points,neighbors,communities,viewport) {
   for(const [id,members] of owners){
     const p=points.get(id);
     p.communityCount=members.length;
+    p.communityKey=members.map(group=>group.id).sort().join("|");
     if(members.length===1)members[0].points.push(p);
     else bridges.push(p);
     assigned.add(id);
@@ -2040,7 +2233,13 @@ function graphPositions(visible, edges) {
       [...previous.positions.keys()].every(id=>points.has(id));
     const growing=previous?.positions.size>0 && previous.positions.size<points.size &&
       [...previous.positions].every(([id,p])=>points.get(id)?.type===p.type);
-    g.pinned=new Set(exact||growing?[...previous.pinned].filter(id=>points.has(id)):[]);
+    // At the overview cap, a newly imported paper can replace a visible object.
+    // Keep the surviving community landmarks even when the page size is unchanged.
+    const sharedPositions=previous ? [...previous.positions].filter(([id,p])=>points.get(id)?.type===p.type) : [];
+    const preserve=growing || (mode==="global" && sharedPositions.length>0 &&
+      (sharedPositions.length!==points.size || sharedPositions.length!==previous.positions.size) &&
+      sharedPositions.length>=Math.min(points.size,previous.positions.size)*.5);
+    g.pinned=new Set(exact||preserve?[...previous.pinned].filter(id=>points.has(id)):[]);
     if(exact && !g.relayout){
       g.positions=previous.positions;g.dimensions={...previous.dimensions};
     }else{
@@ -2058,12 +2257,13 @@ function graphPositions(visible, edges) {
         p.y+=d.height/2-(centered?0:(b.top+b.bottom)/2);
       }
       // Append new knowledge around the existing reading map, including manually moved nodes.
-      if(growing || (g.relayout&&g.pinned.size)){
+      if(preserve || (g.relayout&&g.pinned.size)){
         const retained=new Set(g.pinned);
-        if(growing&&!g.relayout)for(const [id,old] of previous.positions){
+        if(preserve&&!g.relayout)for(const [id,old] of sharedPositions){
           const p=points.get(id);
           // A former single-community member can become a bridge when a new paper arrives.
-          if(p.communityCount===old.communityCount && p.comparisonOwners===old.comparisonOwners &&
+          if((!old.communityKey || p.communityKey===old.communityKey) &&
+            p.communityCount===old.communityCount && p.comparisonOwners===old.comparisonOwners &&
             p.hop===old.hop)retained.add(id);
         }
         const slots=graphLayoutSlots(),offsets=new Map();
@@ -2497,6 +2697,7 @@ function graphOverviewReading(graph,nodes,edges) {
 }
 
 function renderGraph() {
+  if(state.graph.mapOptions?.mode==="timeline")return;
   const graph=graphState(), {nodes,edges}=visibleResearchGraph();
   graph.geometryView={nodes,edges};
   const visibleIds=new Set(nodes.map(n=>n.id));
@@ -2831,6 +3032,11 @@ function graphMapRequest(center, options) {
   const overview=center==="__all__" && options.mode==="global" && !options.community && !options.topic;
   const params={center,depth:options.depth===2?2:1,limit:overview?120:400,include_derived:true,
     community:options.community,topic:options.topic,year_min:options.yearMin,year_max:options.yearMax};
+  if(options.mode==="timeline"){
+    params.timeline_offset=options.timelineOffset||0;
+    params.limit=1;
+    params.include_derived=false;
+  }
   if(options.mode==="compare"&&options.papers?.length>=2){
     params.papers=options.papers.join(",");
     params.compare=true;
@@ -2844,7 +3050,8 @@ function graphCommunityIndex() {
   const palette=["#238992","#c47941","#8873b5","#54875c","#ad586c","#547db0","#927332","#5e8eaf"];
   const members=new Map(),byId=new Map();
   for(const [i,group] of (groups||[]).entries()){
-    const color=palette[i]||`hsl(${Math.round(i*137.508)%360} 48% 47%)`;
+    const slot=Number.isSafeInteger(group.layout_slot)?group.layout_slot:i;
+    const color=palette[slot]||`hsl(${Math.round(slot*137.508)%360} 48% 47%)`;
     const item={id:group.id,name:group.name,color};
     byId.set(group.id,item);
     for(const id of new Set(group.node_ids)){
@@ -2936,7 +3143,7 @@ function renderGraphMapControls() {
   const g=graphState(), opts=g.mapOptions, papers=g.paperCatalog, catalog=new Map(papers.map(p=>[p.id,p]));
   const mode=opts.mode, groups=g.communities;
   $$('[data-map-mode]').forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.mapMode===mode)));
-  $("#graph-community-panel").classList.toggle("hidden",mode!=="global");
+  $("#graph-community-panel").classList.toggle("hidden",mode!=="global" && mode!=="timeline");
   $("#graph-paper-panel").classList.toggle("hidden",mode!=="paper");
   $("#graph-compare-panel").classList.toggle("hidden",mode!=="compare");
   const pending=mode==="compare"&&opts.papers.length<2;
@@ -2965,7 +3172,7 @@ function renderGraphMapControls() {
     groups.map(c=>card(c.id,c.name,c.paper_count+' 篇论文 · '+c.node_count+' 个对象',c.representative_entities||[])).join('')+
     (g.ungrouped.length?card("__unclassified__","未形成社区",g.ungrouped.length+' 篇论文未归入自动社区'):'')+
     (!groups.length?'<p class="graph-map-note">论文之间出现共享主题、方法或数据集后，这里会显示自动社区。</p>':'');
-  $$('[data-map-community]',$("#graph-community-list")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,mode:"global",topic:"",community:button.dataset.mapCommunity})));
+  $$('[data-map-community]',$("#graph-community-list")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,mode:mode==="timeline"?mode:"global",timelineOffset:0,topic:"",community:button.dataset.mapCommunity})));
   const picker=$("#graph-center-paper");
   picker.innerHTML=graphPaperOptions(paperChoices,"选择库内论文");
   picker.value=catalog.has(g.center)?g.center:"";
@@ -2980,6 +3187,7 @@ function renderGraphMapControls() {
   $("#graph-compare-add").disabled=!available.length||opts.papers.length>=12;
   $("#graph-compare-selected").innerHTML=opts.papers.map(id=>'<button class="graph-entity-pill" type="button" data-remove-paper="'+escapeHTML(id)+'" aria-label="移除 '+escapeHTML(catalog.get(id)?.name||id)+'">'+escapeHTML(catalog.get(id)?.name||id)+' ×</button>').join('');
   $$('[data-remove-paper]',$("#graph-compare-selected")).forEach(button=>button.addEventListener("click",()=>loadGraph("__all__",{...opts,papers:opts.papers.filter(id=>id!==button.dataset.removePaper)})));
+  window.ResearchExperiments?.comparisonPanel($("#experiment-comparison"), mode==="compare" && g.comparison ? g.comparison.paper_ids.map(id=>catalog.get(id)?.page_id).filter(Boolean) : []);
   const result=$("#graph-comparison");
   result.innerHTML=mode==="compare"?graphComparisonMarkup(g.comparison,catalog):'';
   $$('[data-map-wiki]',result).forEach(button=>button.addEventListener("click",()=>goToWikiPage(Number(button.dataset.mapWiki))));
@@ -3004,7 +3212,7 @@ function bindGraphMapControls() {
     if(navigation&&narrowMap?.matches)navigation.open=mode!=="global";
     const picked=g.paperCatalog?.find(p=>p.id===g.selectedId)||g.paperCatalog?.find(p=>p.id===g.center)||
       g.paperCatalog?.find(p=>(!opts.yearMin||p.year&&p.year>=opts.yearMin)&&(!opts.yearMax||p.year&&p.year<=opts.yearMax));
-    loadGraph(mode==="paper"?(picked?.id||""):"__all__",{mode,yearMin:opts.yearMin,yearMax:opts.yearMax,papers:opts.papers});
+    loadGraph(mode==="paper"?(picked?.id||""):"__all__",{mode,yearMin:opts.yearMin,yearMax:opts.yearMax,papers:opts.papers,community:mode==="timeline"?opts.community:""});
   }));
   $("#graph-center-paper").addEventListener("change",event=>{if(event.target.value)loadGraph(event.target.value,{...graphState().mapOptions,mode:"paper"});});
   $$('[data-map-depth]').forEach(button=>button.addEventListener("click",()=>loadGraph(graphState().center,{...graphState().mapOptions,depth:Number(button.dataset.mapDepth)})));
@@ -3019,7 +3227,7 @@ function bindGraphMapControls() {
     const inRange=g.paperCatalog.filter(p=>(!yearMin||p.year&&p.year>=yearMin)&&(!yearMax||p.year&&p.year<=yearMax));
     const ids=new Set(inRange.map(p=>p.id)),papers=(opts.papers||[]).filter(p=>ids.has(p));
     const center=opts.mode==="paper"&&g.paperCatalog.some(p=>p.id===g.center)&&!ids.has(g.center)?(inRange[0]?.id||""):g.center;
-    loadGraph(center,{...opts,papers,yearMin,yearMax});
+    loadGraph(center,{...opts,papers,yearMin,yearMax,timelineOffset:0});
   });
 }
 
@@ -3028,6 +3236,11 @@ async function loadGraph(center = "__all__", options = {}) {
   graphSave();
   const graph=graphState(),svg=$("#graph-canvas"),request=graph.requestId=(graph.requestId||0)+1;
   const opts={...options,mode:options.mode||(center==="__all__"?"global":"paper"),depth:options.depth===2?2:1,papers:options.papers||[]};
+  $("#graph-workbench").classList.toggle("timeline-active",opts.mode==="timeline");
+  if(opts.mode==="timeline"){
+    graphStopMotion();
+    $("#graph-timeline").textContent="正在读取论文时间线…";
+  }
   if(graph.emptyDetailHTML===undefined)graph.emptyDetailHTML=$("#graph-detail").innerHTML;
   graphMessage("正在读取图谱","加载真实知识对象与科研关系…");
   try{
@@ -3039,6 +3252,7 @@ async function loadGraph(center = "__all__", options = {}) {
     if(graph.pointer)graphStopMotion();
     graph.libraryStats=summary;graph.hidden.clear();graph.selection.clear();graph.selectedId="";graph.selectedEdgeId="";graph.topicId="";
     graph.nodes=value.nodes||[];graph.edges=value.edges||[];graph.center=center==="__all__"?"__all__":value.center||"";
+    window.ResearchGraphTimeline?.lineage($("#graph-lineage"),value.community_history||[]);
     graph.mapOptions=opts;graph.communities=value.communities||[];graph.ungrouped=value.ungrouped_paper_ids||[];
     graph.paperCatalog=value.paper_catalog||graph.nodes.filter(n=>n.type==="PAPER");graph.relatedPapers=value.related_papers||[];
     graph.comparison=value.comparison||null;
@@ -3060,17 +3274,26 @@ async function loadGraph(center = "__all__", options = {}) {
     const global=center==="__all__";
     $("#graph-global").classList.toggle("active",global);$("#graph-global").textContent="返回全图";
     $("#graph-global").title="返回社区地图并清除筛选";
-    renderGraphMapControls();renderGraph();
+    renderGraphMapControls();
+    if(opts.mode==="timeline"){
+      $("#graph-status").textContent="按来源论文的发表年份排列";
+      window.ResearchGraphTimeline.render($("#graph-timeline"),value.timeline,opts);
+      return;
+    }
+    renderGraph();
     if(!global&&graph.center)await selectGraphNode(graph.center);
     else if(graph.selectedId)await selectGraphNode(graph.selectedId);
   }catch(error){
     if(request!==graph.requestId)return;
+    if(opts.mode==="timeline")$("#graph-timeline").textContent=error.message||"暂时无法读取论文时间线";
     graphStopMotion();graph.geometryView=null;
     graph.nodes=[];graph.edges=[];graph.selectedId="";graph.selectedEdgeId="";graph.topicId="";graph.topicGroups=[];
+    window.ResearchGraphTimeline?.lineage($("#graph-lineage"),[]);
     graph.communities=[];graph.ungrouped=[];graph.relatedPapers=[];graph.comparison=null;graph.paperCatalog=graph.paperCatalog||[];
     graph.mapOptions=opts;renderGraphMapControls();$("#graph-community-summary").hidden=true;$("#graph-community-regions").innerHTML="";$("#graph-detail").innerHTML=graph.emptyDetailHTML;
     for(const id of ["graph-stats","graph-topic-groups","graph-paper-list","graph-minimap","graph-library-note"])$("#"+id).innerHTML="";
     $("#graph-view-badge").textContent="读取失败";
+    window.ResearchExperiments?.comparisonPanel($("#experiment-comparison"), []);
     $("#graph-comparison").textContent=opts.mode==="compare"?(error.message||"暂时无法读取比较结果"):"";
     if(graph.g6){try{graph.g6.destroy();}catch(_){}graph.g6=null;}
     svg.innerHTML="";$("#graph-g6").classList.add("hidden");svg.classList.remove("hidden");
@@ -3193,8 +3416,9 @@ function bindEvents() {
     documentSearchTimer = window.setTimeout(loadDocuments, 250);
   });
   $("#wiki-search").addEventListener("input", () => {
-    window.clearTimeout(documentSearchTimer);
-    documentSearchTimer = window.setTimeout(loadWiki, 250);
+    state.wiki.linkedSearch = false;
+    window.clearTimeout(state.wiki.searchTimer);
+    state.wiki.searchTimer = window.setTimeout(loadWiki, 250);
   });
   $$(".wiki-type-tab").forEach((button) => button.addEventListener("click", () => setWikiType(button.dataset.wikiType)));
   $("#wiki-type-filter").addEventListener("change", () => setWikiType($("#wiki-type-filter").value));
@@ -3202,10 +3426,11 @@ function bindEvents() {
   $("#entity-type-filter").addEventListener("change", () => loadEntityGovernance());
   $("#compile-build").addEventListener("click", buildKnowledge);
   $("#compilation-refresh").addEventListener("click", loadCompilation);
+  askScopeControls();
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => state.askController?.abort());
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
   $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);

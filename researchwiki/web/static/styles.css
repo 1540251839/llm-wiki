@@ -1381,3 +1381,11 @@ button.graph-entity-pill { cursor:pointer; }
 @media (prefers-reduced-motion: reduce) {
   #graph-workbench :is(.graph-force-node,.graph-edge,.graph-edge-label,.graph-node-caption,.graph-node-core) { transition: none; }
 }
+
+.ask-scope { margin-bottom: .6rem; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+.ask-scope summary { cursor: pointer; font-size: .85rem; }
+.ask-scope .toolbar { margin-block: .5rem; }
+#ask-source-list { max-height: 12rem; overflow: auto; }
+#ask-source-list label, #ask-form .ask-verifier { display: flex; align-items: baseline; gap: .45rem; font-size: .8rem; }
+#ask-source-list input, #ask-semantic { width: auto; flex: none; }
+.qa-verdicts li { margin-bottom: .45rem; overflow-wrap: anywhere; }

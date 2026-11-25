@@ -29,6 +29,7 @@ from .models import ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.routing import catalog_headings, select_wiki_entities
+from .wiki import synthesis as knowledge
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
     wiki_links,
@@ -610,7 +611,9 @@ class CompilationService:
                     titles = {source.source_id: source.paper.title for source, _, _ in contributors}
                     lines.extend(["## 深度跨论文综合（待人工复核）", "",
                                   "模型综合尚未经过逐句原文支持核验，不作为已支持事实。", ""])
-                    if int(summary.get("batch_count") or 1) > 1:
+                    if summary.get("comparison_scope") == "cross_batch":
+                        lines.extend([f"已交叉比较 {len(summary.get('cross_source_ids', []))} 篇论文的分批观察；比较结果待核验。", ""])
+                    elif int(summary.get("batch_count") or 1) > 1:
                         lines.extend(["该主题分批处理，仅保证各批内部比较，不能视为完整全局综述。", ""])
                     for key, heading in (("claims", "综合观点"), ("open_questions", "开放问题")):
                         points = summary.get(key) or []
@@ -621,9 +624,16 @@ class CompilationService:
                                 lines.append("- " + literal(point.get("text", "")) +
                                              (" · 来源：" + cited if cited else ""))
                             lines.append("")
-            lines.extend(["<!-- pending-reading:end -->", "## 已核验事实", ""])
+            lines.extend(["<!-- pending-reading:end -->", ""])
+            sections, covered = knowledge.render(spec, spec["knowledge_record"], literal)
+            lines.extend(sections)
+            lines.extend(["## 已核验事实", ""])
             if claims:
+                if covered == {claim["claim_id"] for _, claim in claims}:
+                    lines.extend(["全部已核验事实已列入上方知识点。", ""])
                 for index, (source, claim) in enumerate(claims, 1):
+                    if claim["claim_id"] in covered:
+                        continue
                     lines.extend(["- [[" + source.paper.title + "]]：" +
                                   literal(claim["statement"]) + f" [{index}]", ""])
             else:
@@ -699,7 +709,16 @@ class CompilationService:
             content = content.replace(NOTE_END, addition + NOTE_END, 1)
         return content
 
-    def _prepare(self) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
+    def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
+        sources, _, diagnostics = self._sources()
+        if any(item["severity"] == "error" for item in diagnostics):
+            raise ValueError("原始资料完整性检查失败，请先处理编译诊断。")
+        spec = next((s for s in self._specs(sources) if s["id"] == entity_id and s["type"] in ENTITY_TYPES), None)
+        if spec is None:
+            raise ValueError("此知识页已失效，请刷新 Wiki。")
+        return knowledge.preview(spec, knowledge.read_record(self.config.root, entity_id))
+
+    def _prepare(self, fusion: Optional[Tuple[str, str]] = None) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
         # A service may be reused after inputs change. Seen identities only belong
         # to this preparation, not earlier previews.
         self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
@@ -717,8 +736,26 @@ class CompilationService:
             if len(ids) > 1:
                 diagnostics.append({"severity": "warning", "code": "ambiguous_title", "message": "不同知识对象同名，标题内链可能存在歧义：" + title, "ids": ids})
         changes: Dict[str, List[str]] = {key: [] for key in ("created", "updated", "unchanged", "preserved", "stale")}
-        planned, pages = {}, []
+        planned, pages, reviewed = {}, [], {}
+        if fusion and not any(s["id"] == fusion[0] and s["type"] in ENTITY_TYPES for s in specs):
+            raise ValueError("此知识页已失效，请刷新 Wiki。")
         for spec in specs:
+            if spec["type"] in ENTITY_TYPES:
+                key = spec["id"]
+                try:
+                    record = knowledge.read_record(self.config.root, key)
+                except (OSError, ValueError) as exc:
+                    diagnostics.append({"severity": "error", "code": "knowledge_integrity", "id": key,
+                                        "message": "请检查知识综合缓存：" + str(exc)})
+                    record = {"entity_id": key, "revision": 0, "points": [], "sources": [], "history": []}
+                if fusion and key == fusion[0]:
+                    plan = knowledge.preview(spec, record)
+                    record = knowledge.confirm(plan, record, fusion[1], _utc())
+                    if record["revision"]:
+                        planned[knowledge.record_path(self.config.root, key)] = _json(record)
+                spec["knowledge_record"] = record
+                if record["revision"]:
+                    reviewed[key] = _digest(record)
             path = spec["path"]
             relative = self._relative(path)
             generated, evidence = self._render(spec, title_by_id)
@@ -776,6 +813,7 @@ class CompilationService:
         input_digest = _digest({"compiler": COMPILER, "sources": stable_sources,
                                 "wiki_granularity": self.config.wiki_granularity,
                                 "routing_policy": "source-owned-v1",
+                                **({"reviewed_knowledge": reviewed} if reviewed else {}),
                                 "entities": self.entities.records(),
                                 "entity_policy": self.entities.policy_fingerprint})
         content_digest = _digest([{key: page[key] for key in ("id", "path", "generated_sha256")} for page in pages])
@@ -823,7 +861,7 @@ class CompilationService:
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"
 
-    def run(self, source_id: Optional[str] = None) -> Dict[str, Any]:
+    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
         """Compile the corpus once for both ingestion and explicit rebuilds.
 
         ``source_id`` selects the returned paper path, not a partial aggregation:
@@ -834,7 +872,7 @@ class CompilationService:
         report_path = self.state_dir / "runs" / (run_id + ".json")
         report: Dict[str, Any] = {"id": run_id, "started_at": started, "status": "failed", "raw_unchanged": False}
         try:
-            inventory, planned, manifest, sources = self._prepare()
+            inventory, planned, manifest, sources = self._prepare(fusion)
             report.update(inventory, id=run_id, started_at=started)
             if inventory["status"] != "ready":
                 raise ValueError("没有可编译的资料，或检测到完整性/文件归属冲突；请查看诊断。")

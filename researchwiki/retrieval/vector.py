@@ -197,7 +197,7 @@ def query_embedding(query: str, config: Dict[str, Any]) -> List[float]:
 
 
 def vector_search(database: Database, query: str, config: Dict[str, Any], top_k: int,
-                  query_vector: Optional[List[float]] = None) -> List[Dict[str, Any]]:
+                  query_vector: Optional[List[float]] = None, source_id: str = "") -> List[Dict[str, Any]]:
     client = EmbeddingClient(config)
     if not client.available:
         return []
@@ -205,7 +205,8 @@ def vector_search(database: Database, query: str, config: Dict[str, Any], top_k:
     if not vector:
         return []
     scored = []
-    for row in database.list_embeddings(client.index_identity):
+    options = {"source_id": source_id} if source_id else {}
+    for row in database.list_embeddings(client.index_identity, **options):
         if row.get("content_hash") != _content_hash(_wiki_text(row)):
             continue
         try:
@@ -230,12 +231,16 @@ def source_vector_search(database: Database, query: str, config: Dict[str, Any],
     if not client.available or config.get("include_sources", True) is not True:
         return []
     try:
+        ids = sorted(source_scope or ())
+        if source_scope is not None and not ids:
+            return []
+        restriction = " AND c.source_id IN (" + ",".join("?" for _ in ids) + ")" if ids else ""
         rows = database.conn.execute("""SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256,
             e.content_hash AS embedding_hash,e.vector FROM source_embeddings e
             JOIN source_chunks c ON c.source_id=e.source_id AND c.page_number=e.page_number AND c.chunk_index=e.chunk_index
             JOIN sources s ON s.id=c.source_id LEFT JOIN papers p ON p.id=c.source_id
-            WHERE e.model=? AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED'
-            ORDER BY c.source_id,c.page_number,c.chunk_index""", (client.index_identity,))
+            WHERE e.model=? AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED'""" + restriction +
+            " ORDER BY c.source_id,c.page_number,c.chunk_index", (client.index_identity, *ids))
     except sqlite3.OperationalError:
         return []  # Not built yet; a query never builds/charges the corpus.
     vector = query_embedding(query, config) if query_vector is None else query_vector

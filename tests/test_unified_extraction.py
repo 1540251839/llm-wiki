@@ -237,7 +237,7 @@ def test_synthesis_failure_resumes_only_completed_batches(tmp_path, monkeypatch)
             if len(self.users) == self.fail_on:
                 raise RuntimeError("Interrupted synthesis")
             batch = json.loads(user.split("\n\n", 1)[1])
-            ids = list(dict.fromkeys(item["source_id"] for item in batch))
+            ids = list(dict.fromkeys(sid for item in batch for sid in (item.get("source_ids") or [item["source_id"]])))
             return {"claims": [{"text": "A source-bounded unverified comparison.", "source_ids": ids}], "open_questions": []}
 
     monkeypatch.setattr(synthesis, "Database", Database)
@@ -249,7 +249,8 @@ def test_synthesis_failure_resumes_only_completed_batches(tmp_path, monkeypatch)
     assert result["cached_batch_count"] == 1
     assert len(resumed.users) == result["batch_count"] - 1
     assert result["source_ids"] == sources and result["review_status"] == "needs_review"
-    assert result["comparison_scope"] == "within_batches"
+    assert result["comparison_scope"] == "cross_batch"
+    assert result["cross_source_ids"] == sources
     cached = SynthesisModel()
     synthesis.synthesize_topic(config, "Complete Topic", cached)
     assert cached.users == []
