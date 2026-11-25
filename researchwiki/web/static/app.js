@@ -106,7 +106,7 @@ function showView(name, target) {
   if (name === "graph") loadGraph(target || "__all__");
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
-  if (name === "ask") { renderAskHistory(); loadAskPapers(); }
+  if (name === "ask") { renderAskHistory(); loadAskPapers(); window.ResearchNotes?.refresh(); }
   if (name === "entities") loadEntityGovernance();
 }
 
@@ -1131,6 +1131,7 @@ function renderAnswer(value, result, mode) {
   bindCitations(result);
   bindWikiLinks(result);
   state.currentAnswer = value;
+  window.ResearchNotes?.answerAction(value, result);
 }
 
 function renderEvidence(sources) {
@@ -1255,6 +1256,7 @@ function syncLibraryIdentity(identity) {
   state.askRequestId += 1;
   state.askController = null;
   state.currentAnswer = null;
+  if (typeof window !== "undefined") window.ResearchNotes?.reset();
   state.askHistory = [];
   state.askConversation = ""; state.askAnchor = ""; state.askSources = new Set(); state.askPapers = [];
   state.libraryId = identity;
@@ -3427,6 +3429,7 @@ function bindEvents() {
   $("#compile-build").addEventListener("click", buildKnowledge);
   $("#compilation-refresh").addEventListener("click", loadCompilation);
   askScopeControls();
+  window.ResearchNotes?.bind();
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => state.askController?.abort());

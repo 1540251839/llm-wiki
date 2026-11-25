@@ -1,0 +1,149 @@
+"""Research notes are user-owned artifacts, separate from verified scientific facts.
+
+The source snapshot is verified against immutable originals on creation. Editing
+a note never changes the original answer, its original evidence, Wiki or indexes.
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+
+from .qa.retrieval import _validated_span
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _note(row):
+    if row is None:
+        return None
+    value = dict(row)
+    value["evidence_refs"] = json.loads(value.pop("evidence_refs"))
+    value["source_ids"] = sorted({ref["source_id"] for ref in value["evidence_refs"]})
+    value["edited"] = bool(value["origin"] == "ai" and value["content"] != value["original_answer"])
+    # These are explicitly unreviewed research notes, not verified Wiki claims.
+    value["review_status"] = "personal_note_unreviewed"
+    return value
+
+
+def list_notes(db, limit: int = 100):
+    rows = db.conn.execute(
+        "SELECT id,title,origin,question,created_at,updated_at,evidence_refs FROM research_notes "
+        "ORDER BY updated_at DESC,id DESC LIMIT ?", (min(max(1, limit), 200),)
+    ).fetchall()
+    items = []
+    for row in rows:
+        record = _note({**dict(row), "content": "", "original_answer": ""})
+        items.append({key: record[key] for key in (
+            "id", "title", "origin", "question", "created_at", "updated_at", "source_ids",
+            "review_status"
+        )} | {"evidence_count": len(record["evidence_refs"])})
+    return items
+
+
+def get_note(db, note_id: str):
+    row = db.conn.execute("SELECT * FROM research_notes WHERE id=?", (note_id,)).fetchone()
+    return _note(row)
+
+
+def _verified_evidence(db, config, citations):
+    """Accept only original page slices that can be read back from this library.
+
+    Client-supplied citation labels and 'verified' flags are never trusted.
+    No URL, filesystem path, or generated prose is accepted as provenance.
+    """
+    if len(citations) > 30:
+        raise ValueError("引用来源不能超过 30 组")
+    cache, saved, identities = {}, [], set()
+    for citation in citations:
+        if not isinstance(citation, dict):
+            raise ValueError("引用数据格式不正确")
+        index = citation.get("citation_index")
+        if type(index) is not int or index < 1 or index > 100:
+            raise ValueError("引用编号无效")
+        refs = citation.get("provenance") or []
+        if not isinstance(refs, list) or len(refs) > 8:
+            raise ValueError("引用片段数量无效")
+        for ref in refs:
+            if not isinstance(ref, dict):
+                raise ValueError("引用原文格式不正确")
+            source_id = ref.get("source_id")
+            quote = ref.get("evidence_text")
+            if not isinstance(source_id, str) or not re.fullmatch(r"[0-9a-f]{64}", source_id):
+                raise ValueError("论文来源身份无效")
+            if not isinstance(quote, str) or not quote or len(quote) > 12000:
+                raise ValueError("原文片段缺失或长度超限")
+            span = _validated_span(config, db, {
+                "source_id": source_id,
+                "parser_id": ref.get("parser_id") or "",
+                "parser_version": ref.get("parser_version") or "",
+                "page_number": ref.get("page_number"),
+                "char_start": ref.get("char_start"),
+                "char_end": ref.get("char_end"),
+                "evidence_text": quote,
+            }, cache)
+            if not span:
+                raise ValueError("来源论文已删除、原文发生变化或引用位置无效，请重新检索")
+            key = (index, source_id, span["page_number"], span["char_start"], span["char_end"])
+            if key in identities:
+                continue
+            identities.add(key)
+            paper = db.get_paper(source_id) or {}
+            saved.append({
+                "citation_index": index, "source_id": source_id,
+                "source_title": str(paper.get("title") or span["original_name"]),
+                "page_number": span["page_number"],
+                "char_start": span["char_start"], "char_end": span["char_end"],
+                "evidence_text": span["evidence_text"],
+                "parser_id": span.get("parser_id") or "",
+                "parser_version": span.get("parser_version") or "",
+            })
+            if len(saved) > 50:
+                raise ValueError("单篇研究笔记最多保留 50 条原文位置")
+    return sorted(saved, key=lambda item: (item["citation_index"], item["source_id"], item["page_number"], item["char_start"]))
+
+
+def create_note(db, config, *, title: str, content: str, origin: str,
+                question: str = "", citations=None):
+    if origin not in ("human", "ai"):
+        raise ValueError("笔记来源类型无效")
+    if not title.strip() or not content.strip():
+        raise ValueError("研究笔记的标题和内容不能为空")
+    if origin == "human" and citations:
+        raise ValueError("人工笔记暂不支持直接附加未经核验的引用")
+    evidence = _verified_evidence(db, config, citations or []) if origin == "ai" else []
+    now, note_id = _now(), uuid.uuid4().hex
+    db.conn.execute(
+        "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (note_id, title.strip(), content, origin, question if origin == "ai" else "",
+         content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now)
+    )
+    db.conn.commit()
+    return get_note(db, note_id)
+
+
+def update_note(db, note_id: str, *, title=None, content=None):
+    existing = get_note(db, note_id)
+    if existing is None:
+        return None
+    if title is None and content is None:
+        raise ValueError("没有要更新的笔记内容")
+    if (title is not None and not title.strip()) or (content is not None and not content.strip()):
+        raise ValueError("研究笔记的标题和内容不能为空")
+    db.conn.execute(
+        "UPDATE research_notes SET title=?,content=?,updated_at=? WHERE id=?",
+        (title.strip() if title is not None else existing["title"],
+         content if content is not None else existing["content"], _now(), note_id)
+    )
+    db.conn.commit()
+    return get_note(db, note_id)
+
+
+def delete_note(db, note_id: str):
+    result = db.conn.execute("DELETE FROM research_notes WHERE id=?", (note_id,))
+    db.conn.commit()
+    return bool(result.rowcount)

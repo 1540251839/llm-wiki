@@ -202,6 +202,16 @@ class Database:
           generated_at TEXT NOT NULL, node_count INTEGER NOT NULL,
           edge_count INTEGER NOT NULL, digest TEXT NOT NULL
         );
+        -- Research notes are private, editable reading artifacts. They never
+        -- enter Wiki FTS, verified Claim tables, or the research graph.
+        CREATE TABLE IF NOT EXISTS research_notes (
+          id TEXT PRIMARY KEY, title TEXT NOT NULL, content TEXT NOT NULL,
+          origin TEXT NOT NULL CHECK(origin IN ('ai','human')),
+          question TEXT NOT NULL DEFAULT '', original_answer TEXT NOT NULL DEFAULT '',
+          evidence_refs TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_research_notes_updated ON research_notes(updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_pages_type ON wiki_pages(type);
         CREATE INDEX IF NOT EXISTS idx_aliases_alias ON aliases(alias);
         CREATE INDEX IF NOT EXISTS idx_sources_sha256 ON sources(sha256);

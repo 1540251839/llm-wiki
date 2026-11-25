@@ -148,7 +148,13 @@
 
         <section class="view" id="view-ask">
           <div class="ask-layout">
-            <aside class="panel ask-history"><div class="section-head"><div><p class="eyebrow">RESEARCH THREADS</p><h3>对话记录</h3></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p></aside>
+            <aside class="panel ask-history"><div class="section-head"><div><p class="eyebrow">RESEARCH THREADS</p><h3>对话记录</h3></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p>
+              <details class="research-notes-panel" id="research-notes-panel" open>
+                <summary>研究笔记 <small id="research-note-count">0</small></summary>
+                <button type="button" class="secondary research-note-create" id="research-note-new">＋ 写研究笔记</button>
+                <div id="research-note-list" aria-live="polite"><p class="muted">正在读取本地笔记…</p></div>
+                <p class="aside-note">笔记只用于个人研究沉淀，不会自动成为已核验的论文事实。</p>
+              </details></aside>
             <article class="panel ask-console">
               <div class="section-head"><div><p class="eyebrow">EVIDENCE FIRST</p><h3>让回答回到论文证据</h3></div><span class="truth-label">仅检索当前知识库</span></div>
               <div id="ask-question" class="question-bubble hidden"></div>
@@ -167,6 +173,24 @@
             </article>
             <aside class="panel ask-evidence"><div class="section-head"><div><p class="eyebrow">SOURCE LOCATOR</p><h3>证据与引用</h3></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
           </div>
+          <dialog id="research-note-dialog" class="research-note-dialog" aria-labelledby="research-note-heading">
+            <form id="research-note-form" class="dialog-card">
+              <div class="section-head"><div><p class="eyebrow">RESEARCH NOTES</p><h3 id="research-note-heading">研究笔记</h3></div>
+                <button type="button" class="icon-button" id="research-note-close" aria-label="关闭研究笔记">×</button></div>
+              <p id="research-note-status" class="research-note-status"></p>
+              <label class="research-note-field">标题<input id="research-note-title" maxlength="200" required placeholder="研究问题或笔记标题" /></label>
+              <label class="research-note-field">内容（Markdown）<textarea id="research-note-content" rows="11" maxlength="40000" required placeholder="记录你的研究分析和待验证问题…"></textarea></label>
+              <details class="research-note-evidence"><summary>原文证据快照 <span id="research-note-citation-count">0</span></summary>
+                <div id="research-note-citations"></div>
+              </details>
+              <p class="research-note-warning">保存的是研究笔记，不是经审核的事实。AI 生成的内容以及编辑后的文字不会自动进入事实 Wiki、检索证据或知识图谱。</p>
+              <div class="research-note-actions">
+                <button type="button" class="secondary hidden" id="research-note-delete">删除笔记</button>
+                <div class="top-actions"><button type="button" class="secondary" id="research-note-cancel">取消</button>
+                <button type="submit" class="primary" id="research-note-submit">保存笔记</button></div>
+              </div>
+            </form>
+          </dialog>
         </section>
 
         <section class="view" id="view-graph">
@@ -393,6 +417,7 @@
   <script src="/assets/experiments.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/app.js?v=20261125-wiki-reading" defer></script>
+  <script src="/assets/research-notes.js?v=20261125-notes" defer></script>
+  <script src="/assets/app.js?v=20261125-notes" defer></script>
   </body>
 </html>
