@@ -51,6 +51,21 @@ def reading_depth(question, intent):
     return "passage"
 
 
+def answer_profile(question, plan):
+    intent = plan.get("research_intent")
+    if plan.get("reading_depth") == "sentence":
+        return "number"
+    if intent == "literature_comparison":
+        return "compare"
+    if re.search(r"局限|不足|limitations?|weakness", question, re.I):
+        return "limitations"
+    if intent == "research_ideation":
+        return "innovation"
+    if intent == "knowledge_inventory" or re.search(r"综述|概览|\b(?:survey|overview)\b", question, re.I):
+        return "overview"
+    return "methods"
+
+
 def _anchors(text, aliases, *, catalog_only=False):
     # Resolve in the order of mention. A paper title takes precedence over its
     # embedded acronym, so "former/latter" refer to distinct named objects.

@@ -1023,6 +1023,12 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
         "evidence_needs": needs.get("items", []), "semantic_verification": semantic_verification,
     }
+    adaptive_stage = next((s for s in trace if s["stage"] == "adaptive_reading"), None)
+    if variant == "B3" and (adaptive_stage or any("time_condition" in r.get("retrieval_signals", []) for r in results)):
+        from .qa.query import answer_profile
+        options["reading_profile"] = answer_profile(question, plan)
+        if adaptive_stage and not source_ids:
+            options["source_ids"] = adaptive_stage["papers"]
     if outline and config.qa["paper_reading"] in {"planned", "complete"}:
         options["reading_plan"] = outline
         options["reading_background"] = not any(paper_only(q, {}) for q in (question, *(turn["question"] for turn in history or ())))

@@ -35,3 +35,14 @@ def test_shortlist_uses_best_hits_and_task_not_chunk_count():
     ]
     order = _paper_order(Papers(), rows, {"keywords_en": ["rumor detection"]})
     assert order == ["one", "two"]
+
+
+@pytest.mark.parametrize(("question", "profile"), [
+    ("谣言检测有哪些方法？", "overview"), ("两篇论文有什么区别？", "compare"),
+    ("还能如何创新？", "innovation"), ("这个模型有哪些不足？", "limitations"),
+    ("怎样设计模型架构？", "methods"), ("12 小时内的准确率是多少？", "number"),
+])
+def test_b3_guidance_follows_the_question(question, profile):
+    from researchwiki.qa.query import answer_profile
+
+    assert answer_profile(question, plan_question(question)) == profile

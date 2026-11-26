@@ -199,7 +199,7 @@ def organize_answer(question, rows, included, sources, stats, config, llm):
         yield {"event": "status", "data": {"stage": "citation_review", "message": "正在逐项核对论文陈述与原文"}}
         try:
             reviewed = review_source_statements(llm, question, included, [row for _, row in pending], stats,
-                                                relink=relink, audit=audit, reading=bool(config.get("reading_plan")), compact=bool(config.get("reading_plan") or config.get("compact_review")))
+                                                relink=relink, audit=audit, reading=bool(config.get("reading_plan")), compact=bool(config.get("reading_plan") or config.get("reading_profile") or config.get("compact_review")))
         except (ValueError, TypeError, RuntimeError, OSError, AttributeError):
             reviewed = {}
         for j, (i, row) in enumerate(pending, 1):

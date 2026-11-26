@@ -124,7 +124,7 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
                 number = existing_numbers[anchor]
                 header = header.replace(f"SOURCE [{next_number}]", f"SOURCE [{number}]", 1)
         body = excerpt
-        if value.get("reading_plan") and kind == "raw_excerpt":
+        if (value.get("reading_plan") or value.get("reading_profile")) and kind == "raw_excerpt":
             from .excerpts import display_excerpt, raw_sentences
             # Use the same complete original sentences available to the verifier.
             # The card always retains the exact canonical PDF slice.

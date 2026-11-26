@@ -274,6 +274,7 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
                 ("损失", "loss"),
                 ("编码", "encoder"),
                 ("传播", "propagation"),
+                ("知识图谱", "kg"),
             )
             if zh in residual
         }
@@ -282,16 +283,20 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
         terms -= generic
         weights = {}
         for heading in headings:
-            body = " ".join(w[-1].casefold() for w in groups[heading])
-            weights[heading] = 5 * len(_terms(heading) & terms) + sum(
-                min(12, body.count(term)) for term in terms
-            )
+            heading_terms = _terms(heading) | set(re.findall(r"[a-z]+", heading.casefold()))
+            # A long chapter should not win simply because it mentions a neighboring module
+            # many times. Rank its strongest window and the words in the actual heading.
+            def density(window):
+                body = window[-1]
+                hits = sum(min(6, len(re.findall(r"(?<![a-z])" + re.escape(term) + r"(?![a-z])", body, re.I)))
+                           for term in terms)
+                return hits * 1000 / max(700, len(body))
+
+            best = max(density(window) for window in groups[heading])
+            weights[heading] = 8 * len(heading_terms & terms) + best
         strongest = max(weights.values())
-        headings = [
-            h
-            for h in sorted(headings, key=weights.get, reverse=True)
-            if not strongest or weights[h] >= strongest * 0.65
-        ][:3]
+        headings = [h for h in sorted(headings, key=weights.get, reverse=True)
+                    if not strongest or weights[h] >= max(1, strongest * 0.20)][:3]
     required = [h for h in headings if roles[h] == order[0]]
     # For broad reading, budget seats for evaluation and motivation as well.
     if intent == "detailed":
