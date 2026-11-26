@@ -27,7 +27,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "database": {"path": "./data/researchwiki.db"},
     "qa": {"answer_policy": "augmented", "fallback_strategy": "model",
            "allow_general_knowledge": True, "strict_paper_facts": True,
-           "citation_repair_attempts": 1, "augmented_variant": "B3", "compact_review": False},
+           "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete", "compact_review": False},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -264,6 +264,8 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.strict_paper_facts must be true")
     if type(qa["citation_repair_attempts"]) is not int or qa["citation_repair_attempts"] not in (0, 1):
         raise ValueError("qa.citation_repair_attempts must be 0 or 1")
+    if qa["paper_reading"] not in {"off", "sections", "planned", "complete"}:
+        raise ValueError("qa.paper_reading must be off, sections, planned or complete")
     if qa["augmented_variant"] not in ("B1", "B2", "B3", "B4", "B5"):
         raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
     return Config(

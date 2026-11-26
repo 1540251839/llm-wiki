@@ -118,20 +118,18 @@ def retrieve_evidence(database: Any, question: str, top_k: int = 8, profile: str
     return ranked
 
 
-def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents: Dict[Any, Any]) -> Dict[str, Any]:
-    """Check the current immutable file and parser slice, never a model locator."""
+def verified_document(config, database, source_id, parser_id, documents, raw_hint=""):
+    """Open a registered original once per request, only after checking its content hash."""
     from ..parsing.pdf import parse_file
-    source_id = str(span.get("source_id") or span.get("sha256") or "")
     if not re.fullmatch(r"[0-9a-f]{64}", source_id):
-        return {}
-    parser_id = str(span.get("parser_id") or "")
+        return None
     cache_key = (source_id, parser_id)
     if cache_key not in documents:
         record = database.get_source(source_id) or {}
         if not record or record.get("deleted_at"):
             documents[cache_key] = None
         else:
-            raw_path = Path(str(record.get("raw_path") or span.get("raw_path") or ""))
+            raw_path = Path(str(record.get("raw_path") or raw_hint or ""))
             if not raw_path.is_absolute():
                 raw_path = config.root / raw_path
             try:
@@ -145,7 +143,13 @@ def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents:
                 documents[cache_key] = (parsed, record, raw_path)
             except (OSError, ValueError, RuntimeError):
                 documents[cache_key] = None
-    cached = documents[cache_key]
+    return documents[cache_key]
+
+
+def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents: Dict[Any, Any]) -> Dict[str, Any]:
+    """Check the current immutable file and parser slice, never a model locator."""
+    source_id = str(span.get("source_id") or span.get("sha256") or "")
+    cached = verified_document(config, database, source_id, str(span.get("parser_id") or ""), documents, span.get("raw_path"))
     if cached is None:
         return {}
     document, record, raw_path = cached

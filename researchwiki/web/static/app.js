@@ -784,7 +784,21 @@ function renderMarkdown(text, citations = false, citationScope = "qa") {
   let list = false;
   let quote = false;
   const output = [];
-  for (const line of body.split(/\r?\n/)) {
+  const lines = body.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!code && /^\s*\|.+\|\s*$/.test(line) && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[i+1] || "")) {
+      if (list) { output.push("</ul>"); list = false; }
+      if (quote) { output.push("</blockquote>"); quote = false; }
+      const cells = row => row.trim().slice(1, -1).split("|");
+      const tableRow = (row, tag) => "<tr>" + cells(row).map(cell =>
+        "<" + tag + ">" + inlineMarkdown(cell.trim(), citations, citationScope) + "</" + tag + ">").join("") + "</tr>";
+      output.push('<div class="reading-table"><table><thead>', tableRow(line, "th"), "</thead><tbody>");
+      i++;
+      while (i+1 < lines.length && /^\s*\|.+\|\s*$/.test(lines[i+1])) output.push(tableRow(lines[++i], "td"));
+      output.push("</tbody></table></div>");
+      continue;
+    }
     if (quote && !/^>\s?/.test(line)) { output.push("</blockquote>"); quote = false; }
     if (line.startsWith("```")) {
       if (list) { output.push("</ul>"); list = false; }
@@ -1187,6 +1201,7 @@ const ragStageLabels = {
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
   evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
+  paper_reading: "按论文结构读取原文", paper_recheck: "回查缺失的核心章节", paper_recheck_result: "核对补查结果",
   wiki_navigation: "定位相关 Wiki 页面", evidence_refinement: "筛选与问题相关的原文",
   citation_review: "核验陈述与引文",
   question_relevance: "核对原文能否回答问题", generation: "根据证据组织回答", evidence: "整理本地证据摘录",

@@ -1459,3 +1459,7 @@ button.graph-entity-pill { cursor:pointer; }
 .evidence-flow { padding-left: 1.7rem; }
 .evidence-flow li { padding: .3rem 0; overflow-wrap: anywhere; }
 .evidence-flow small { display: block; }
+
+.reading-table { max-width: 100%; overflow-x: auto; margin-block: 1rem; }
+.reading-table table { width: 100%; border-collapse: collapse; }
+.reading-table :is(th, td) { padding: .65rem .8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }

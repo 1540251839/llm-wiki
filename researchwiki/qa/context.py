@@ -24,8 +24,12 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
     budget = max(0, maximum - reserve - overhead)
     scope = set(value.get("source_ids") or ())
     unrepresented = {span.get("source_id") for item in results for span in (item.get("sources") or [])} & scope
+    unread_sections = {item["section"] for item in results
+                       if "paper_section" in (item.get("retrieval_signals") or ()) and item.get("section")}
     pieces, included = [], []
     used, evidence_count = 0, 0
+    next_number = value.get("citation_start", 0) + 1
+    existing_numbers = value.get("citation_numbers") or {}
     for item in results:
         kind = str(item.get("evidence_type") or "wiki_excerpt")
         content = str(item.get("content") or "")
@@ -37,6 +41,8 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             continue
         owners = {span.get("source_id") for span in (item.get("sources") or [])}
         slots = max(1, len(unrepresented) + int(bool(unrepresented) and not owners & unrepresented))
+        if item.get("section") in unread_sections:
+            slots = max(slots, len(unread_sections))
         capacity = min(per_object, budget - used - 8)
         if capacity <= 0:
             break
@@ -50,9 +56,11 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
                 content = child_content
                 item = {**item, "content": content, "sources": child["sources"],
                         "expansion": {"kind": "matched_child", "reason": "context_budget"}}
-        number = len(included) + 1
+        number = next_number
         label = "SUPPORTED CLAIM" if kind == "supported_claim" else "RAW EXCERPT — original-text location only, NOT independently supported" if kind == "raw_excerpt" else "WIKI EXCERPT"
         header = "SOURCE [" + str(number) + "]: [[" + str(item.get("title") or "")[:180] + "]]\n"
+        if "paper_section" in (item.get("retrieval_signals") or ()):
+            header += "Original section: " + str(item["section"])[:120] + "\n"
         header += "EVIDENCE TYPE: " + label + "\n"
         source_lines, selected = [], []
         # A fair share can be smaller than the SHA, locator and excerpt of a
@@ -107,9 +115,35 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
                              "locator": f"page:{original.get('page_number')}#chars={start}-{end}"}]
                 if original.get("locator"):
                     header = header.replace(str(original["locator"]), selected[0]["locator"], 1)
-        block = header + excerpt
+        if len(selected) == 1 and existing_numbers:
+            span = selected[0]
+            anchor = (span.get("source_id"), span.get("page_number"), span.get("char_start"), span.get("char_end"))
+            if anchor in existing_numbers:
+                number = existing_numbers[anchor]
+                header = header.replace(f"SOURCE [{next_number}]", f"SOURCE [{number}]", 1)
+        body = excerpt
+        if value.get("reading_plan") and kind == "raw_excerpt":
+            from .excerpts import display_excerpt, raw_sentences
+            # Use the same complete original sentences available to the verifier.
+            # The card always retains the exact canonical PDF slice.
+            lines = []
+            visible_sentences = []
+            capacity = remaining - len(header)
+            for sentence in raw_sentences(excerpt, item.get("section", "")):
+                line = f"S{len(lines)+1} " + display_excerpt(sentence) + "\n"
+                if len(line) <= capacity:
+                    lines.append(line)
+                    visible_sentences.append(display_excerpt(sentence))
+                    capacity -= len(line)
+            if lines:
+                body = "".join(lines)
+                item = {**item, "reading_sentences": visible_sentences}
+        block = header + body
+        if number == next_number:
+            next_number += 1
         pieces.append(block)
         included.append({**item, "citation_index": number, "context_excerpt": excerpt, "context_sources": selected})
+        unread_sections.discard(item.get("section"))
         unrepresented.difference_update(span.get("source_id") for span in selected)
         evidence_count += len(selected)
         used += len(block) + 8

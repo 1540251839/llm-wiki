@@ -49,6 +49,8 @@ def _original_sentences(item):
             continue
         for sentence in raw_sentences(visible, span.get("section") or ""):
             clean = display_excerpt(sentence)
+            if "reading_sentences" in item and clean not in item["reading_sentences"]:
+                continue
             if not CITATION.search(normalize_answer_citations(clean)):
                 yield clean
 
@@ -198,11 +200,23 @@ Never answer with another paper's result just because the requested fact is miss
 _QUOTE_FORMAT = """For supported statements include {"statement_id":1,"source":2,"quote":"one complete exact original sentence","supports_statement":true}. Copy the sentence in its source language."""
 _SENTENCE_ID_FORMAT = """For supported statements include {"statement_id":1,"source":2,"sentence_id":3,"supports_statement":true}.
 Use the numbered complete sentence (S3) within that exact SOURCE (2). If multiple sentences
-from that source are required, quote them exactly as a list in "quote" instead of "sentence_id"."""
+from that source are required, use "sentence_ids":[2,3] (one to three distinct original sentence numbers)."""
 
 
 def _resolve_review_quote(patch, sentences):
-    if not isinstance(patch, dict) or "sentence_id" not in patch:
+    if not isinstance(patch, dict):
+        raise RepairError("invalid_review_entry")
+    if "sentence_ids" in patch:
+        source, ids = patch.get("source"), patch["sentence_ids"]
+        if (type(source) is not int or "sentence_id" in patch or not isinstance(ids, list)
+                or not 1 <= len(ids) <= 3 or not all(type(n) is int and 1 <= n <= len(sentences.get(source, [])) for n in ids)
+                or len(set(ids)) != len(ids)):
+            raise RepairError("unknown_original_sentence")
+        quotes = [sentences[source][n-1] for n in ids]
+        if "quote" in patch and patch["quote"] != quotes:
+            raise RepairError("inconsistent_original_sentence")
+        return {**patch, "quote": quotes}
+    if "sentence_id" not in patch:
         return patch
     source, number = patch.get("source"), patch["sentence_id"]
     if type(source) is not int or type(number) is not int or not 1 <= number <= len(sentences.get(source, [])):
@@ -213,7 +227,7 @@ def _resolve_review_quote(patch, sentences):
     return {**patch, "quote": quote}
 
 
-def review_source_statements(llm, question, included, candidates, stats, *, relink, audit, compact=False):
+def review_source_statements(llm, question, included, candidates, stats, *, relink, audit, compact=False, reading=False):
     """One bounded call; a missing or invalid patch affects only its own statement."""
     audit.update(calls=0, status="no_reviewable_sentences")
     checks = [{"statement": value["text"], "citation_exists": False} for value in candidates]
@@ -222,10 +236,18 @@ def review_source_statements(llm, question, included, candidates, stats, *, reli
         return {}
     _, _, evidence, target_pattern = prepared
     labels = {row["citation_index"]: display_excerpt(str(row.get("title") or ""))[:180] for row in included}
+    if reading:
+        labels = {row["citation_index"]: labels[row["citation_index"]] + " · " + row.get("section", "")[:120] for row in included}
     entries = [{"id": i, "text": row["text"], "cited": row["evidence_ids"]}
                for i, row in enumerate(candidates, 1)]
     prefix = json.dumps({"question": question, "RELINK": relink, "statements": entries}, ensure_ascii=False) + "\nORIGINALS\n"
     system = _REVIEW_SYSTEM.replace("<ATTRIBUTION_FORMAT>", _SENTENCE_ID_FORMAT if compact else _QUOTE_FORMAT)
+    if reading:
+        system += (" For each supported statement also return explained_sources:[source numbers]. Include a cited "
+                   "source only when the statement actually explains a central mechanism, function, experimental "
+                   "finding or substantive limitation of THAT section in response to the question. A heading, "
+                   "peripheral fact, mere name, or observation that something is important does not qualify. "
+                   "Assess coverage independently of entailment; an entailed fact can have explained_sources:[].")
     available = stats["max_context_chars"] - stats["response_reserve_chars"] - len(system) - len(prefix)
     if available <= 0:
         return {}
@@ -300,5 +322,9 @@ def review_source_statements(llm, question, included, candidates, stats, *, reli
             continue
         if not relink and set(refs) != set(candidate["evidence_ids"]):
             continue
+        if reading:
+            explained = patch.get("explained_sources")
+            att["explained_sources"] = [n for n in refs if isinstance(explained, list)
+                                        and any(type(v) is int and n == v for v in explained)]
         accepted[target] = {"text": text, "evidence_ids": refs, "attribution": att}
     return accepted

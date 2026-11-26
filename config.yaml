@@ -20,6 +20,7 @@ qa:
   strict_paper_facts: true
   citation_repair_attempts: 1
   compact_review: false  # experimental shorter overview and numbered-sentence review
+  paper_reading: complete  # off | sections | planned | complete
   augmented_variant: B3  # B4 adds evidence filtering; B5 also uses Wiki navigation
 
 retrieval:

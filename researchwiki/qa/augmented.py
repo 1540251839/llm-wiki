@@ -117,7 +117,7 @@ _DEPENDENT = re.compile(r"^(?:由此|因此|这(?:表明|说明|意味着)|所�
 _KINDS = {"source_fact", "general_knowledge", "analysis"}
 
 
-def read_statements(draft):
+def read_statements(draft, *, numeric_strings=False):
     """Decode NDJSON and its common single-document JSON equivalents. Fail closed on partial JSON."""
     import json
     text = re.sub(r"^\s*```(?:jsonl?|ndjson)?\s*|\s*```\s*$", "", draft.strip(), flags=re.I)
@@ -135,6 +135,10 @@ def read_statements(draft):
             raise ValueError("invalid statement kind")
         text = item.get("text")
         ids = item.get("evidence_ids")
+        if numeric_strings and isinstance(ids, list):
+            # A JSON string containing the canonical decimal SOURCE number denotes the same object.
+            # Do not interpret ranges, sentence IDs or free-form citation text.
+            ids = [int(n) if isinstance(n, str) and re.fullmatch(r"[1-9][0-9]{0,5}", n) else n for n in ids]
         depends = item.get("depends_on", [])
         if (not isinstance(text, str) or not text.strip() or not isinstance(ids, list)
                 or not all(type(n) is int and n > 0 for n in ids)
@@ -167,13 +171,18 @@ def organize_answer(question, rows, included, sources, stats, config, llm):
     """Keep checked source claims separate from ungrounded explanations and research proposals."""
     from .citation_repair import review_source_statements
     from .engine import _empty_result
-    regular_facts_only = not permits_background(question, config)
+    independent_explanation = re.compile(
+        r"^(?:从原理上|一般(?:而言|来说)|通常|作为(?:一种)?(?:假设|建议)|建议|可以考虑|可尝试|一种假设|in general|typically|one could|we suggest)", re.I)
+    paper_reference = re.compile(r"该(?:模型|方法|网络|模块)|本文|在该研究中|作者|the proposed|their (?:model|method)", re.I)
+    reading_background = config.get("reading_background") and config.get("allow_general_knowledge") is not False
+    regular_facts_only = not permits_background(question, config) and not reading_background
     originals = {s["citation_index"]: s for s in sources}
     accepted, pending = {}, []
     for i, row in enumerate(rows, 1):
         text, refs = row["text"], row["evidence_ids"]
         is_fact = (regular_facts_only or refs or row["kind"] == "source_fact"
-                   or requires_source(text))
+                   or requires_source(text)
+                   or (reading_background and (not independent_explanation.search(text) or paper_reference.search(text))))
         if not is_fact:
             accepted[i] = ({**row, "verification": "model_only"}, [])
             continue
@@ -190,7 +199,7 @@ def organize_answer(question, rows, included, sources, stats, config, llm):
         yield {"event": "status", "data": {"stage": "citation_review", "message": "正在逐项核对论文陈述与原文"}}
         try:
             reviewed = review_source_statements(llm, question, included, [row for _, row in pending], stats,
-                                                relink=relink, audit=audit, compact=config.get("compact_review", False))
+                                                relink=relink, audit=audit, reading=bool(config.get("reading_plan")), compact=bool(config.get("reading_plan") or config.get("compact_review")))
         except (ValueError, TypeError, RuntimeError, OSError, AttributeError):
             reviewed = {}
         for j, (i, row) in enumerate(pending, 1):
