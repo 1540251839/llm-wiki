@@ -706,6 +706,71 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
     return result
 
 
+def _supplement_claims(previous, result, patch, focus):
+    from ..verification.claims import legacy_claim_candidates
+
+    allowed = {"method": {"method", "contribution", "method_usage"},
+               "experiment": {"experiment_result", "finding", "dataset_usage"},
+               "overview": {"research_problem", "abstract"}}[focus]
+
+    def identity(row):
+        return row.get("claim_type"), " ".join(str(row.get("statement", "")).split())
+
+    def details(claim):
+        supplied = claim.get("evidence") or {}
+        if isinstance(supplied, list):
+            supplied = supplied[0] if supplied else {}
+        quote = supplied.get("quote", "") if isinstance(supplied, dict) else ""
+        return {"subject": claim.get("subject") or previous.title, "attributes": claim.get("attributes") or {},
+                "entities": claim.get("entities") or [], "quote": quote or claim.get("quote", "")}
+
+    active = {}
+    for row in result.claims:
+        active.setdefault(identity(row), row)
+    changes = {"added": [], "conflicts": [], "withdrawn": []}
+    conflicts = dict(previous.extraction_meta.get("supplement_conflicts") or {})
+
+    def record_conflict(key, prior, row):
+        entry = {"claim_type": key[0], "statement": key[1], "previous": details(prior), "candidate": details(row)}
+        change_id = digest(entry)
+        conflicts[change_id] = entry
+        if change_id not in changes["conflicts"]:
+            changes["conflicts"].append(change_id)
+
+    # The first claim of a given type/wording is the one the compiler reviewed.
+    # Preserve its actual quote and attribution when a regenerated legacy field
+    # retains the wording but changes the evidence, entity or subject.
+    current_legacy = {}
+    for row in legacy_claim_candidates(result):
+        current_legacy.setdefault(identity(row), row)
+    if previous.extraction_mode != "basic":
+        for row in legacy_claim_candidates(previous):
+            key = identity(row)
+            if key in active:
+                continue
+            active[key] = row
+            replacement = current_legacy.get(key)
+            if replacement is None or details(replacement) != details(row):
+                result.claims.append(row)
+                if replacement is not None:
+                    record_conflict(key, row, replacement)
+    for row in patch.claims:
+        if row.get("claim_type") not in allowed:
+            continue
+        key = identity(row)
+        prior = active.get(key)
+        if prior is None:
+            active[key] = row
+            result.claims.append(row)
+            changes["added"].append(row["statement"])
+            continue
+        # One supplement cannot silently overwrite a previously reviewed
+        # assertion with different attributes or a different source passage.
+        if details(prior) != details(row):
+            record_conflict(key, prior, row)
+    return changes, conflicts
+
+
 def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: LLMClient, focus: str,
                      language: str = "zh-CN", checkpoint_dir: Optional[Path] = None,
                      options: Optional[Dict[str, Any]] = None,
@@ -719,18 +784,53 @@ def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: L
     patch = _extract_chunks(document, llm, "", "", language, checkpoint_dir, options, progress_callback,
                             system, previous.title, focus, validate_quality=False)
     result = copy.deepcopy(previous)
+    replaced_scalars = set()
     for name in fields:
         value = getattr(patch, name)
-        if value:
-            setattr(result, name, _entities(value + result.datasets) if name == "datasets" else value)
-    result.field_evidence = [row for row in result.field_evidence
-                             if not str(row.get("field") or "").startswith(fields)] + [
-                                 row for row in patch.field_evidence if str(row.get("field") or "").startswith(fields)]
-    allowed = {"method": {"method", "contribution", "method_usage"},
-               "experiment": {"experiment_result", "finding", "dataset_usage"},
-               "overview": {"research_problem", "abstract"}}[focus]
-    result.claims = [row for row in result.claims if row.get("claim_type") not in allowed] + [
-        row for row in patch.claims if row.get("claim_type") in allowed]
-    result.extraction_meta = {**previous.extraction_meta, "last_supplement": patch.extraction_meta}
+        if not value:
+            continue
+        before = getattr(previous, name)
+        if name in {"datasets", "methods"}:
+            value = _entities(value + before)
+        elif isinstance(before, list):
+            value = _strings(before + value)
+        elif isinstance(before, dict):
+            value = {**before, **value}
+        elif before != value:
+            replaced_scalars.add(name)
+        setattr(result, name, value)
+    result.field_evidence = [row for row in result.field_evidence if row.get("field") not in replaced_scalars]
+    seen = {digest(row) for row in result.field_evidence}
+    for original in patch.field_evidence:
+        row = dict(original)
+        field_name = str(row.get("field") or "")
+        base_name = re.split(r"[.:]", field_name, maxsplit=1)[0]
+        if base_name not in fields:
+            continue
+        indexed = re.fullmatch(r"(metrics|contributions|findings)[.:](\d+)", field_name)
+        if indexed:
+            index = int(indexed.group(2))
+            values = getattr(patch, base_name)
+            if index >= len(values):
+                continue
+            merged = [_key(v) for v in getattr(result, base_name)]
+            key = _key(values[index])
+            if key not in merged:
+                continue
+            row["field"] = f"{base_name}.{merged.index(key)}"
+        if digest(row) not in seen:
+            result.field_evidence.append(row)
+            seen.add(digest(row))
+    changes, conflicts = _supplement_claims(previous, result, patch, focus)
+    result.extraction_meta = {**previous.extraction_meta, "supplement_conflicts": conflicts,
+                              "last_supplement": {**patch.extraction_meta, "claim_changes": changes}}
+    # A later supplement may target a different section. Its progress metadata
+    # replaces last_supplement, but surviving claims still need their original
+    # parser-produced segments to disambiguate repeated evidence.
+    known = {r["chunk_id"] for r in [*previous.extraction_meta.get("chunks", []), *patch.extraction_meta.get("chunks", [])]}
+    needed = {(r.get("extraction") or {}).get("chunk_id") for r in result.claims} - known
+    history = [*previous.extraction_meta.get("supplement_claim_chunks", []),
+               *(previous.extraction_meta.get("last_supplement") or {}).get("chunks", [])]
+    result.extraction_meta["supplement_claim_chunks"] = [r for r in history if r.get("chunk_id") in needed]
     ensure_paper_quality(result)
     return result

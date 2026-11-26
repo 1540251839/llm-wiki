@@ -11,13 +11,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .grounding import QuoteGrounder
+from .text import normalized_offsets as _normalized, quantities, numbers_covered
 from ..config import Config
 from ..models import ParsedDocument, StructuredPaper
 from ..parsing.registry import document_parser_identity, assert_paper_parser, parse_for_paper
 
 
 SCHEMA_VERSION = 1
-VERIFIER_VERSION = "source-claims-v2"
+VERIFIER_VERSION = "source-claims-v3"
 STATUSES = {"supported", "contradicted", "insufficient", "pending_review"}
 
 
@@ -25,42 +27,27 @@ def content_digest(value: Any) -> str:
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _normalized(text: str) -> Tuple[str, List[int]]:
-    """Whitespace/line-wrap normalization with an exact source-offset map."""
-    chars, offsets = [], []
-    for match in re.finditer(r"-\s*\n\s*|\s+|[^\s]", text):
-        token = match.group()
-        if token.startswith("-") and "\n" in token:
-            continue
-        replacement = " " if token.isspace() else token
-        if replacement == " " and (not chars or chars[-1] == " "):
-            continue
-        # casefold can expand a single character (e.g. ß); keep offset mapping.
-        for char in replacement.casefold():
-            chars.append(char)
-            offsets.append(match.start())
-    if chars and chars[-1] == " ":
-        chars.pop(); offsets.pop()
-    return "".join(chars), offsets
+def is_current_support(claim: Dict[str, Any]) -> bool:
+    """Eligibility for publication; callers must independently validate the source span."""
+    verification = claim.get("verification")
+    if not isinstance(verification, dict) or verification.get("status") != "supported":
+        return False
+    if verification.get("method") == "human_review":
+        evidence = claim.get("evidence")
+        if not isinstance(evidence, dict):
+            return False
+        identity = {key: evidence.get(key) for key in ("source_id", "quote", "page_number", "char_start", "char_end")}
+        return (bool(evidence.get("quote")) and verification.get("statement_hash") == content_digest(claim.get("statement"))
+                and verification.get("evidence_hash") == content_digest(identity))
+    return (verification.get("method") == "deterministic_extractive"
+            and verification.get("verifier_version") == VERIFIER_VERSION
+            and verification.get("context_integrity") == "complete"
+            and verification.get("numeric_consistent") is not False)
 
 
 def locate_quote(document: ParsedDocument, quote: str) -> Optional[Dict[str, Any]]:
-    needle = _normalized(str(quote))[0].strip()
-    if not needle or len(needle) > 10000:
-        return None
-    for page in document.pages:
-        normalized, positions = _normalized(page.text)
-        start = normalized.find(needle)
-        if start < 0:
-            continue
-        first, last = positions[start], positions[start + len(needle) - 1] + 1
-        return {**document_parser_identity(document), "quote": page.text[first:last], "evidence_text": page.text[first:last],
-                "page_number": page.number, "page": page.number,
-                "char_start": first, "char_end": last,
-                "paragraph": len(re.findall(r"\n\s*\n", page.text[:first])) + 1,
-                "locator": f"page:{page.number}#chars={first}-{last}",
-                "match": "normalized_exact", "located": True}
-    return None
+    """Public string-only lookup never resolves ambiguous occurrences by order."""
+    return QuoteGrounder(document).locate(quote)[0]
 
 
 def _has_proposition(statement: str, paper_title: str = "") -> bool:
@@ -105,7 +92,7 @@ def _has_proposition(statement: str, paper_title: str = "") -> bool:
     return bool(re.match(r"^[a-z\u4e00-\u9fff][^\n=<>:：]{1,80}\s*(?:=|:|：|≥|≤|>|<)\s*[+-]?\d", text, re.I))
 
 
-def _legacy_claims(paper: StructuredPaper) -> List[Dict[str, Any]]:
+def legacy_claim_candidates(paper: StructuredPaper) -> List[Dict[str, Any]]:
     records = []
     def evidence(field: str) -> Dict[str, Any]:
         row = next((row for row in paper.field_evidence if row.get("field") == field and row.get("quote")), None)
@@ -128,6 +115,9 @@ def _legacy_claims(paper: StructuredPaper) -> List[Dict[str, Any]]:
                                 "field": entity_type + "s:" + entity.name, "evidence": evidence(entity_type + "s:" + entity.name),
                                 "entities": [{"type": entity_type, "name": entity.name}]})
     return records
+
+
+_legacy_claims = legacy_claim_candidates
 
 
 def _associations(paper: StructuredPaper, candidate: Dict[str, Any], quote: str = "") -> List[Dict[str, str]]:
@@ -179,12 +169,23 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
                            and existing.get("extraction_digest") == extraction_digest)
     generation_revision = paper.extraction_meta.get("generation_revision")
     supplement_compatible = bool(existing and paper.extraction_meta.get("last_supplement")
-        and existing.get("source_id") == source_id and existing.get("verifier_version") == VERIFIER_VERSION
+        and existing.get("source_id") == source_id
         and existing.get("generation_revision") == generation_revision)
-    old = {item.get("claim_id"): item for item in (existing or {}).get("claims", [])}
-    # Offline metadata and raw abstracts are discovery objects, not factual
-    # interpretations. Never infer claims/approval during basic import.
-    candidates = [] if paper.extraction_mode == "basic" else list(getattr(paper, "claims", []) or []) + _legacy_claims(paper)
+    if existing and existing.get("source_id") != source_id:
+        existing = None
+    old = {item["claim_id"]: item for item in (existing or {}).get("claims", []) if isinstance(item, dict) and item.get("claim_id")}
+    # Old IDs used less precise normalization. Match a changed ID by the
+    # original wording and type, never by an old ID shared by opposite signs.
+    old_by_wording = {}
+    for record in old.values():
+        raw_hash = ((record.get("correction") or {}).get("original_statement_hash")
+                    or (record.get("verification") or {}).get("statement_hash"))
+        old_by_wording.setdefault((record.get("claim_type"), raw_hash), []).append(record)
+    candidates = [] if paper.extraction_mode == "basic" else list(getattr(paper, "claims", []) or []) + legacy_claim_candidates(paper)
+    grounder = QuoteGrounder(document)
+    chunks = [*metadata.get("chunks", []), *metadata.get("supplement_claim_chunks", []),
+              *(metadata.get("last_supplement") or {}).get("chunks", [])]
+    segments = {c["chunk_id"]: c.get("segments", []) for c in chunks if isinstance(c, dict) and c.get("chunk_id")}
     claims = {}
     for candidate in candidates:
         if not isinstance(candidate, dict):
@@ -193,13 +194,23 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
         if not statement:
             continue
         kind = str(candidate.get("claim_type") or "finding")
-        claim_id = "claim:" + content_digest([source_id, kind, _normalized(statement)[0]])[:24]
+        normalized = _normalized(statement)[0]
+        numbers = quantities(statement)
+        identity = [source_id, kind, normalized]
+        if quantities(normalized) != numbers:
+            # Case folding erases physically distinct SI units, e.g. mM / mm.
+            identity.append([(bound, str(value), unit) for bound, value, unit in numbers])
+        claim_id = "claim:" + content_digest(identity)[:24]
         if claim_id in claims:
             continue
         # A correction is bound to the original extraction version, not merely
         # its display id. Re-extraction cannot inherit a stale human approval.
-        correction = old.get(claim_id, {}).get("correction") or {}
+        raw_hash = content_digest(statement)
+        matching = old_by_wording.get((kind, raw_hash), [])
         previous_record = old.get(claim_id, {})
+        if len(matching) == 1:
+            previous_record = matching[0]
+        correction = previous_record.get("correction") or {}
         same_attributes = content_digest(previous_record.get("attributes") or {}) == content_digest(candidate.get("attributes") or {})
         if (same_extraction or (supplement_compatible and same_attributes)) and correction.get("original_statement_hash") == content_digest(statement):
             statement = str(correction.get("statement") or statement).strip()
@@ -212,29 +223,48 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
         if not isinstance(supplied, dict):
             supplied = {}
         requested_quote = str(supplied.get("quote") or candidate.get("quote") or "")
-        located = locate_quote(document, requested_quote or statement)
+        prior_verification = previous_record.get("verification") or {}
+        prior_evidence = previous_record.get("evidence") or {}
+        anchor = None
+        if (prior_verification.get("method") == "human_review" and prior_evidence.get("source_id") == source_id
+                and all(prior_evidence.get(k) == grounder.parser.get(k) for k in ("parser_id", "parser_version"))):
+            anchor = tuple(prior_evidence.get(k) for k in ("page_number", "char_start", "char_end"))
+        chunk_id = (candidate.get("extraction") or {}).get("chunk_id")
+        located, location_result = grounder.locate(requested_quote or statement, segments.get(chunk_id), anchor)
         # LLM-supplied page/character offsets are deliberately discarded.
         evidence = {"source_id": source_id, **document_parser_identity(document), **(located or {
             "quote": requested_quote, "evidence_text": requested_quote,
             "page_number": None, "page": None, "char_start": None, "char_end": None,
             "locator": "", "paragraph": None, "located": False, "match": "not_found"})}
-        literal_statement = _normalized(statement)[0]
-        literal_quote = _normalized(evidence["quote"])[0]
-        extractive = bool(located and literal_statement in literal_quote)
+        context, window = grounder.assess(statement, evidence) if located else ("unavailable", {})
+        extractive = context == "complete"
         proposition = _has_proposition(statement, paper.title)
-        numbers = re.findall(r"(?<![\w])\d+(?:\.\d+)?\s*%?", statement)
-        numeric_ok = bool(located) and all(re.sub(r"\s+", "", n) in re.sub(r"\s+", "", evidence["quote"]) for n in numbers)
-        status = "supported" if extractive and numeric_ok and proposition else ("pending_review" if located else "insufficient")
-        reason = "原文中的逐字陈述；仅验证原文包含该陈述，不证明论文结论为真。" if status == "supported" else (
-            ("仅关键词、裸词组或标题命中，缺少完整事实陈述；需补充原文支持的主谓陈述并审核。" if not proposition else
-             "已定位引文，但概括与引文的语义支持关系需要人工审核。") if located else "无法在原文定位完整引文；禁止作为已验证事实编译。")
+        numeric_ok = bool(located) and numbers_covered(statement, evidence["quote"]) and context != "numeric_mismatch"
+        status = ("supported" if extractive and numeric_ok and proposition else
+                  "pending_review" if located or location_result == "ambiguous" else "insufficient")
+        if status == "supported":
+            reason = "陈述与原文语境一致，数值约束已复核。"
+        elif location_result == "ambiguous":
+            reason = "原文有多处相同引文，尚不能唯一确定出处。"
+        elif not located:
+            reason = "无法在原文定位完整引文；禁止作为已验证事实编译。"
+        elif not proposition:
+            reason = "仅关键词、裸词组或标题命中，缺少完整事实陈述。"
+        elif numbers and not numeric_ok:
+            reason = "引文中的数值、符号、单位或比较约束与陈述不符。"
+        elif context == "paraphrase":
+            reason = "已定位引文，转述的语义支持需要审核。"
+        else:
+            reason = "该陈述未保留原文完整语境，需复核限定、否定或归属。"
         evidence_hash = content_digest({key: evidence.get(key) for key in ("source_id", "quote", "page_number", "char_start", "char_end")})
         statement_hash = content_digest(statement)
         verification = {"status": status, "method": "deterministic_extractive" if status == "supported" else "requires_review",
                         "reason": reason, "quote_located": bool(located), "numeric_consistent": numeric_ok if numbers else None,
+                        "source_grounding": location_result, "context_integrity": context,
+                        "context_window": window, "semantic_support": "extractive" if status == "supported" else "unreviewed",
                         "proposition": proposition, "proposition_gate": "conservative_syntax_v1",
                         "statement_hash": statement_hash, "evidence_hash": evidence_hash, "verifier_version": VERIFIER_VERSION}
-        previous = old.get(claim_id, {}).get("verification") or {}
+        previous = prior_verification
         old_evidence = previous_record.get("evidence") or {}
         old_parser = (str(old_evidence.get("parser_id") or ""), str(old_evidence.get("parser_version") or ""))
         new_parser = (str(evidence.get("parser_id") or ""), str(evidence.get("parser_version") or ""))
@@ -246,8 +276,8 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
                       (not old_parser[1] or old_parser[1] == new_parser[1]))
         associations = _associations(paper, candidate, evidence["quote"] if located else "")
         stable_claim = bool(supplement_compatible and same_attributes
-                            and content_digest(previous_record.get("entities") or []) == content_digest(associations)
-                            and previous.get("verifier_version") == VERIFIER_VERSION)
+                            and previous_record.get("subject") == str(candidate.get("subject") or paper.title)
+                            and content_digest(previous_record.get("entities") or []) == content_digest(associations))
         if ((same_extraction or stable_claim) and same_parser and previous.get("method") == "human_review" and previous.get("statement_hash") == statement_hash
                 and previous.get("evidence_hash") == evidence_hash and previous.get("status") in STATUSES
                 and (previous.get("status") != "supported" or bool(located))):
@@ -257,6 +287,11 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
                             "entities": associations,
                             "association_verification": "explicit_source_mention", "evidence": evidence, "verification": verification,
                             "origin": str(candidate.get("origin") or "model_extraction")}
+        previous_id = previous_record.get("claim_id")
+        if previous_id and previous_id != claim_id:
+            claims[claim_id]["previous_claim_id"] = previous_id
+        elif previous_record.get("previous_claim_id"):
+            claims[claim_id]["previous_claim_id"] = previous_record["previous_claim_id"]
         if correction:
             claims[claim_id]["correction"] = copy.deepcopy(correction)
     return {"schema_version": SCHEMA_VERSION, "verifier_version": VERIFIER_VERSION,
@@ -346,7 +381,7 @@ class ClaimsService:
         if status == "supported" and not claim["evidence"].get("located"):
             raise ValueError("证据不在原文中，无法确认 supported。")
         verification = claim["verification"]
-        verification.update(status=status, method="human_review", reason=reason.strip(),
+        verification.update(status=status, method="human_review", reason=reason.strip(), semantic_support="human_review",
                             reviewed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                             reviewer="local_user")
         bundle.setdefault("audit", []).append({"claim_id": claim_id, "before": prior, "after": copy.deepcopy(verification),

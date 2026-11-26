@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from researchwiki.verification.claims import VERIFIER_VERSION
 from researchwiki.graph.research import project_research_graph
 from researchwiki.graph.roles import paper_roles
 from researchwiki.index.database import Database
@@ -73,7 +74,8 @@ def test_reviewed_roles_bind_both_endpoints_and_direction(library):
         start = text.index(statement)
         records.append({"claim_id": f"claim:{i}", "source_id": source_id, "statement": statement,
                         "entities": [{"type": names[name], "name": name} for name in entities],
-                        "verification": {"status": "supported"},
+                        "verification": {"status": "supported", "method": "deterministic_extractive",
+                             "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"},
                         "evidence": {"page_number": 1, "char_start": start,
                                      "char_end": start + len(statement), "quote": statement}})
     (wiki / "manifest.json").write_text(json.dumps({"pages": [

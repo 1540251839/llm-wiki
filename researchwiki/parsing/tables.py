@@ -15,6 +15,8 @@ TABLE_PARSER = "pymupdf-table-cells-v2"
 _PDF_TABLE_LOCK = threading.Lock()
 _CAPTION = re.compile(r"^(?:Table\s+(?:[A-Z]?\d+|[IVX]+)\b(?!\s+(?:and Table|shows?|demonstrates?|reports?|summarizes?|lists?|compares?|presents?)\b)|表\s*[一二三四五六七八九十\d]+)", re.I)
 _NOTE = re.compile(r"^(?:Notes?\b|Footnotes?\b|注[：:]|[*†‡])", re.I)
+_TABLE_NUMBER = re.compile(r"(?:\bTable\s+([A-Z]?\d+|[IVX]+)\b|表\s*([一二三四五六七八九十\d]+))", re.I)
+_CONDITION_LEAD = re.compile(r"^(?:For|In)\s+Table\s+\w+\s*[,，:：]|^(?:对于|针对)\s*表\s*[一二三四五六七八九十\d]+\s*[,，:：]", re.I)
 
 
 METRICS = {
@@ -324,12 +326,73 @@ def _unpack_printed_grid(found, table, words):
     table["rows"] = rows
 
 
+def _condition_lines(page, lines):
+    for rect, text in lines:
+        if _CONDITION_LEAD.match(text):
+            numbers = _TABLE_NUMBER.findall(text)
+            if len(numbers) == 1:
+                label = (numbers[0][0] or numbers[0][1]).casefold()
+                yield label, {"kind": "text", "page": page.number + 1, "bbox": _box(rect), "quote": text}
+
+
+def _bind_conditions(tables, references):
+    by_label = {}
+    for table in tables:
+        table["condition_text"] = []
+        label = _TABLE_NUMBER.match(table["caption"])
+        if label:
+            by_label.setdefault((label[1] or label[2]).casefold(), []).append(table)
+    for label, anchor in references:
+        matches = by_label.get(label, [])
+        if len(matches) == 1:
+            matches[0]["condition_text"].append(anchor)
+
+
+def verify_cached_grids(content, tables, source_id):
+    """Recheck cached grid labels and physical cells against the current PDF."""
+    by_page = {}
+    for table in tables:
+        by_page.setdefault(table["page"], []).append(table)
+    refs = []
+    with _PDF_TABLE_LOCK, pdf.open(stream=content, filetype="pdf") as doc:
+        if any(type(p) is not int or not 1 <= p <= len(doc) for p in by_page):
+            raise ValueError("Invalid cached table page")
+        for page in doc:
+            lines = _lines(page)
+            refs.extend(_condition_lines(page, lines))
+            if page.number + 1 not in by_page:
+                continue
+            words = page.get_text("words", sort=False)
+            for table in by_page[page.number + 1]:
+                if table["source_id"] != source_id or table["parser"] != TABLE_PARSER:
+                    raise ValueError("Cached grid source mismatch")
+                if table["status"] != "located":
+                    continue
+                region = pdf.Rect(table["bbox"])
+                if table["table_id"] != _table_id(source_id, table["page"], region):
+                    raise ValueError("Cached table locator mismatch")
+                near = [(rect, text) for rect, text in lines if _same_column(rect, region)]
+                captions = {text for rect, text in near if _CAPTION.match(text) and _label_distance(rect, region) < 48}
+                notes = [text for rect, text in near if _NOTE.match(text) and 0 <= rect.y0 - region.y1 <= 34]
+                subcaptions = {text for rect, text in near if 0 <= region.y0 - rect.y1 < 12}
+                if (table["caption"] and table["caption"] not in captions or notes != table["footnotes"]
+                        or table.get("subcaption") and table["subcaption"] not in subcaptions):
+                    raise ValueError("Cached table annotation mismatch")
+                for row in table["rows"]:
+                    for cell in row:
+                        if cell["matches_pdf"] and cell["text"] != _word_text(words, pdf.Rect(cell["bbox"])):
+                            raise ValueError("Cached cell mismatch")
+    _bind_conditions(tables, refs)
+
+
 def read_tables(content, source_id):
     """Unsupported/unruled grids remain page-region evidence for manual inspection."""
     tables = []
+    references = []
     with _PDF_TABLE_LOCK, pdf.open(stream=content, filetype="pdf") as doc:
         for page in doc:
             lines = _lines(page)
+            references.extend(_condition_lines(page, lines))
             captions = [(rect, text) for rect, text in lines if _CAPTION.match(text)]
             assigned = set()
             try:
@@ -371,6 +434,7 @@ def read_tables(content, source_id):
                                    "source_id": source_id, "parser": TABLE_PARSER, "page": page.number + 1,
                                    "bbox": _box(page.rect), "caption": caption, "rows": [], "footnotes": [],
                                    "status": "pending_review"})
+    _bind_conditions(tables, references)
     return tables
 
 

@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from researchwiki.verification.claims import VERIFIER_VERSION
 from researchwiki.graph.research import project_research_graph
 from researchwiki.index.database import Database
 
@@ -39,7 +40,8 @@ def graph_library(tmp_path):
     for target in ("method", "dataset"):
         database.conn.execute("INSERT INTO links VALUES(?,?,?)", (ids["paper"], ids[target], "LINKS_TO"))
     database.conn.commit()
-    claim = {"claim_id": "claim:fixture", "verification": {"status": "supported"},
+    claim = {"claim_id": "claim:fixture", "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"},
              "entities": [{"type": "dataset", "name": "DemoSet"}],
              "evidence": {"page_number": 1, "char_start": 0, "char_end": len(statement), "quote": statement}}
     manifest = {"pages": [

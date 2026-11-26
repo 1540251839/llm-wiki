@@ -21,6 +21,9 @@ retrieval:
   graph_expansion: true
   diagnostics: true
   evidence_selection: false
+  evidence_strategy: A2  # A3 Claim ranking, A4 Wiki guidance, A5 evidence coverage
+  evidence_candidate_budget: auto  # A0–A2 retain their original depth; A3–A5 use 40.
+  experiment_qa: true
   # Retrieval chunks are independent from the 12,000-character deep-read blocks.
   chunking:
     max_chars: 512

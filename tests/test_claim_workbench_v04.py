@@ -106,3 +106,29 @@ def test_indexed_reextraction_requires_explicit_force_and_stays_in_queue(tmp_pat
                 assert response.json()["job"]["status"] == "PENDING"
                 assert response.json()["job"]["force_refresh"] is True
                 model.return_value.generate.assert_not_called()
+
+
+def test_old_sidecar_and_markdown_wait_for_recompilation(tmp_path):
+    import json
+    from researchwiki.compilation import CompilationService
+
+    config, sid = seed(tmp_path)
+    path = ClaimsService(config).path(sid)
+    cache = json.loads(path.read_text())
+    manifest_path = config.wiki_root / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    for claim in [*cache["claims"], *(c for p in manifest["pages"] for c in p["claims"])]:
+        claim["verification"]["verifier_version"] = "source-claims-v2"
+    cache["verifier_version"] = "source-claims-v2"
+    path.write_text(json.dumps(cache))
+    manifest_path.write_text(json.dumps(manifest))
+    with TestClient(create_app(tmp_path)) as client:
+        assert client.get("/api/claims?status=supported").json()["total"] == 0
+        assert client.get("/api/claims?status=pending_review").json()["total"] == 2
+        page_id = client.get("/api/wiki/pages?type=paper").json()["items"][0]["id"]
+        assert client.get(f"/api/wiki/pages/{page_id}").status_code == 409
+        result = CompilationService(config).run()
+        assert result["status"] == "succeeded"
+        assert rebuild(config)["compiled_pages_paused"] == 0
+        assert client.get("/api/claims?status=supported").json()["total"] == 2
+        assert client.get(f"/api/wiki/pages/{page_id}").status_code == 200

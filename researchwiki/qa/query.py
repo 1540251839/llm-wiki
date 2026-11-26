@@ -6,12 +6,13 @@ import re
 
 from .retrieval import ALIASES
 from .method_relevance import handling_target
+from .dataset_relevance import dataset_identity_question
 
 
 ACADEMIC_TERMS = {
     **ALIASES, "证据学习": ("evidential deep learning",), "标签噪声": ("label noise", "noisy labels"),
     "消融": ("ablation",), "损失函数": ("loss function",), "数据划分": ("dataset split",),
-    "创新": ("contribution",), "谣言检测": ("rumor detection",), "情感分析": ("sentiment analysis",),
+    "创新": ("contribution",), "谣言检测": ("rumor detection",), "仇恨言论检测": ("hate speech detection",), "情感分析": ("sentiment analysis",),
 }
 REFERENCE = re.compile(r"它|这(?:些|两|三|种|个|篇)|该(?:模型|文|方法|研究)|前者|后者|相比|继续|\b(?:former|latter|its?|they|their|those|these|compared (?:with|to))\b", re.I)
 COMPARISON = re.compile(r"对比|比较|相比|哪些论文|异同|\b(?:compare|comparison|versus|differences?)\b", re.I)
@@ -67,7 +68,10 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
                 # wording, numbers and uncatalogued tokens never enter retrieval.
                 names = _anchors(turn.get("answer") or "", catalog, catalog_only=True)
             previous = names
-        previous = _referents(question, previous or list(titles)[:4])
+        # The caller already passes every selected source as a hard scope.
+        # Naming an arbitrary subset in a plural inventory query would narrow it.
+        plural_inventory = dataset_identity_question(question) and re.search(r"这些|\b(?:these|those|their)\b", question, re.I)
+        previous = _referents(question, previous or ([] if plural_inventory else list(titles)[:4]))
     anchors = list(dict.fromkeys([*current, *previous]))
     subject = "、".join(a for a in anchors if a.casefold() not in question.casefold())
     standalone = (subject + " — " if subject else "") + question

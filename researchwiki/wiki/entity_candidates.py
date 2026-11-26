@@ -17,6 +17,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..verification.claims import is_current_support
 from ..config import Config
 from ..models import StructuredPaper
 from ..parsing.pdf import parse_file
@@ -202,7 +203,7 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
                     file_revision = None
                 extraction = _read_json(config.root / "data" / "extractions" / (sid + ".json"))
                 contexts.append([sid, sources[sid].get("updated_at"), file_revision, _digest(bundle), _digest(extraction)])
-            supported = sum((claim.get("verification") or {}).get("status") == "supported" for claim in claims.values())
+            supported = sum(is_current_support(claim) for claim in claims.values())
             try:
                 portable_path = path.relative_to(config.root.resolve()).as_posix()
             except ValueError:
@@ -457,11 +458,11 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
             current_claims = {str(value.get("claim_id")): value for value in (bundle or {}).get("claims", [])
                               if isinstance(value, dict) and value.get("claim_id")} if isinstance((bundle or {}).get("claims"), list) else {}
             for claim in claims:
-                if not isinstance(claim, dict) or claim.get("source_id") != sid or (claim.get("verification") or {}).get("status") != "supported":
+                if not isinstance(claim, dict) or claim.get("source_id") != sid or not is_current_support(claim):
                     continue
                 if bundle is not None:
                     reviewed = current_claims.get(str(claim.get("claim_id"))) or {}
-                    if (bundle.get("source_id") != sid or (reviewed.get("verification") or {}).get("status") != "supported"
+                    if (bundle.get("source_id") != sid or not is_current_support(reviewed)
                             or reviewed.get("statement") != claim.get("statement")):
                         continue
                 span = claim.get("evidence") or {}

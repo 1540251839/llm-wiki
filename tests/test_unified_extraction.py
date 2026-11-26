@@ -254,3 +254,34 @@ def test_synthesis_failure_resumes_only_completed_batches(tmp_path, monkeypatch)
     cached = SynthesisModel()
     synthesis.synthesize_topic(config, "Complete Topic", cached)
     assert cached.users == []
+
+
+def test_supplement_preserves_prior_claims_and_exposes_same_statement_conflicts(monkeypatch):
+    import researchwiki.extraction.paper as extraction
+    doc = ParsedDocument("Original Study\nFirst observation. Another observation.")
+    first = {"statement": "The method improves precision.", "claim_type": "finding",
+             "subject": "Model A", "evidence": {"quote": "First observation."}}
+    alternate = {**first, "subject": "Model B", "evidence": {"quote": "Another observation."}}
+    added = {"statement": "We report recall separately.", "claim_type": "finding",
+             "evidence": {"quote": "We report recall separately."}}
+    previous = StructuredPaper(title="Original Study", claims=[first], findings=["Initial finding"],
+                               experiment_info="Original protocol", field_evidence=[
+                                   {"field": "experiment_info", "quote": "Original protocol"},
+                                   {"field": "findings.0", "quote": "Initial finding"}])
+    patch = StructuredPaper(title=previous.title, claims=[alternate, added], experiment_info="Extended protocol",
+                            findings=["Second finding"], field_evidence=[
+                                {"field": "experiment_info", "quote": "Extended protocol"},
+                                {"field": "findings.0", "quote": "Second finding"}])
+    monkeypatch.setattr(extraction, "_extract_chunks", lambda *args, **kwargs: patch)
+    result = supplement_paper(doc, previous, Model(), "experiment")
+    assert previous.claims == [first]
+    assert first in result.claims and added in result.claims and alternate not in result.claims
+    assert any(c["statement"] == "Original protocol" and c["evidence"]["quote"] == "Original protocol" for c in result.claims)
+    assert ("findings.1", "Second finding") in {(f["field"], f["quote"]) for f in result.field_evidence}
+    conflicts = result.extraction_meta["supplement_conflicts"]
+    conflict = next(iter(conflicts.values()))
+    assert conflict["previous"]["subject"] == "Model A" and conflict["candidate"]["subject"] == "Model B"
+    repeat = supplement_paper(doc, result, Model(), "experiment")
+    assert repeat.claims == result.claims and repeat.field_evidence == result.field_evidence
+    assert repeat.extraction_meta["last_supplement"]["claim_changes"]["added"] == []
+    assert repeat.extraction_meta["supplement_conflicts"] == conflicts

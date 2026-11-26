@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+from researchwiki.verification.claims import VERIFIER_VERSION
 from researchwiki.config import Config, DEFAULT_CONFIG
 from researchwiki.index.database import Database
 from researchwiki.wiki.entities import entity_id
@@ -232,7 +233,8 @@ def test_specific_pair_does_not_compare_every_other_name(library):
 def supported_claim(sid, quote, start=0):
     return {"claim_id": "claim:one", "source_id": sid, "statement": quote,
             "entities": [{"type": "method", "name": "GCG"}],
-            "verification": {"status": "supported"},
+            "verification": {"status": "supported", "method": "deterministic_extractive",
+                             "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"},
             "evidence": {"page_number": 1, "char_start": start, "char_end": start + len(quote), "quote": quote}}
 
 

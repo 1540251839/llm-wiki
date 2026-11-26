@@ -12,6 +12,7 @@ _METADATA = re.compile(r"^(?:abstract|keywords?|摘要|关键词)[ \t]*[:：][ \
 _LAYOUT_LABEL = re.compile(r"^\s*(?:fig(?:ure)?\.?|table|图|表)\s*\d+[.:：]\s", re.I)
 _SENTENCE_END = re.compile(r"""[。！？]+["”’')）\]]*|[.!?]+["”’')）\]]*(?=\s|$|[\u3400-\u9fff])""")
 _ABBREVIATION = re.compile(r"\b(?:et al|e\.g|i\.e|fig|eq|sec|dr|vs)\.$", re.I)
+_WRAPPED_HOST = re.compile(r"(?<=\bwww\.)[ \t]*\r?\n[ \t]*(?=[\w-]+\.[a-z]{2,}\b)", re.I)
 _SOFT_HYPHEN = re.compile(r"(?<=[A-Za-z])[\u00ad-][ \t]*\r?\n[ \t]*(?=[a-z])")
 # Keep ambiguous ASCII compound hyphens (e.g. noise-aware); remove clear word continuations.
 _WORD_ENDING = re.compile(r"(?:tions?|sions?|ments?|lution(?:al)?|ization|ations?|ingly|ities|ness)\b", re.I)
@@ -23,7 +24,7 @@ def display_excerpt(quote):
             return ""
         return "-"
 
-    text = _SOFT_HYPHEN.sub(unwrap, quote)
+    text = _WRAPPED_HOST.sub("", _SOFT_HYPHEN.sub(unwrap, quote))
     # Joins affect presentation only; callers keep the original character slice.
     text = re.sub(r"(?<=[\u3400-\u9fff])\s*\n\s*(?=[\u3400-\u9fff])", "", text)
     return " ".join(text.split())
@@ -34,7 +35,8 @@ def _sentences(paragraph):
     start = 0
     for mark in _SENTENCE_END.finditer(paragraph):
         sentence = paragraph[start:mark.end()].strip()
-        if not sentence or (mark.group() == "." and _ABBREVIATION.search(sentence)):
+        if not sentence or (mark.group() == "." and (_ABBREVIATION.search(sentence)
+                            or _WRAPPED_HOST.match(paragraph, mark.end()))):
             continue
         start = mark.end()
         if not 4 <= len(sentence) <= 1000 or mark.group().startswith(("?", "？")):

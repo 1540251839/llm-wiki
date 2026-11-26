@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     synth_cmd.add_argument("topic", help="exact research topic page title")
     sub.add_parser("build", help="rebuild the Wiki index and page links")
     compile_cmd = sub.add_parser("compile", help="compile cached paper extractions into traceable Wiki pages")
+    compile_cmd.add_argument("--claim-report", action="store_true", help="include each previously supported or reviewed claim and its current verification")
     compile_cmd.add_argument("--dry-run", action="store_true", help="inspect inputs and planned changes without writing")
     sub.add_parser("graph", help="rebuild the deterministic graph contract")
     jobs_cmd = sub.add_parser("jobs", help="list persistent ingestion jobs")
@@ -141,7 +142,7 @@ def main(argv: Any = None) -> None:
         elif args.command == "compile":
             from .compilation import CompilationService
             service = CompilationService(config)
-            report = service.inventory() if args.dry_run else service.run()
+            report = service.inventory(claim_report=args.claim_report) if args.dry_run else service.run(claim_report=args.claim_report)
             if not args.dry_run and report.get("status") == "succeeded":
                 report["index"] = rebuild(config)
             print(json.dumps(report, ensure_ascii=False, indent=2))

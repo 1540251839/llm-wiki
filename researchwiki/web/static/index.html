@@ -165,7 +165,8 @@
                   <div class="toolbar"><input type="search" id="ask-source-filter" placeholder="筛选论文题名" aria-label="筛选问答论文"><button type="button" class="text-button" id="ask-source-clear">选用全库</button></div>
                   <div id="ask-source-list"></div>
                 </details>
-                <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option></select></label>
+                <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option><option value="raw">仅论文原文</option></select></label>
+                <label for="ask-strategy">混合检索策略 <select id="ask-strategy"><option value="">跟随系统设置</option><option value="A2">并行检索</option><option value="A3">按论断内容排序</option><option value="A4">Wiki 引导原文检索</option><option value="A5">Wiki 引导并补查缺失要点</option></select></label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-semantic"> 使用模型复核语义支持（额外请求）</label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-evidence-selection"> 按研究要点筛选证据（本地）</label>
                 <textarea id="ask-input" rows="3" minlength="2" maxlength="4000" placeholder="提问，例如：这些论文如何处理标签噪声？" required></textarea>
@@ -434,11 +435,11 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/assets/experiments.js?v=1" defer></script>
-  <script src="/assets/chunk-diagnostics.js?v=2" defer></script>
+  <script src="/assets/chunk-diagnostics.js?v=20261126-dataset-usage" defer></script>
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
   <script src="/assets/research-notes.js?v=20261125-note-links" defer></script>
-  <script src="/assets/app.js?v=20261126-citation-repair-v2" defer></script>
+  <script src="/assets/app.js?v=20261126-qa-reanswer" defer></script>
   </body>
 </html>

@@ -16,14 +16,15 @@ const assert = require("node:assert/strict"), fs = require("node:fs"), vm = requ
 const js = fs.readFileSync(process.argv[1], "utf8"), elements = new Map();
 function $(selector) {
   if (!elements.has(selector)) elements.set(selector, {innerHTML:"", textContent:"", value:"",
-    classList:{add(){},remove(){}}, insertAdjacentHTML(where, html){this.innerHTML += html;}});
+    classList:{add(){},remove(){}}, insertAdjacentHTML(where, html){this.innerHTML += html;},
+    querySelector(name){return {addEventListener:(event, handler)=>{this[name]=handler;}};}});
   return elements.get(selector);
 }
 const saved = [], state = {askRequestId:0, askSources:new Set()};
 const sandbox = {$, state, window:{}, AbortController, TextDecoder, Uint8Array,
   escapeHTML:s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;"),
   renderMarkdown:text=>text, renderEvidence(){}, bindCitations(){}, bindWikiLinks(){},
-  verificationMarkup:()=>"", askPayload:question=>({question}), saveAnswer:(q,value)=>saved.push(value)};
+  verificationMarkup:()=>"", askPayload:question=>({question}), saveAnswer:(q,value)=>{saved.push(value); return {question:q};}};
 vm.createContext(sandbox);
 vm.runInContext(js.slice(js.indexOf("function answerPresentation("),js.indexOf("function renderEvidence(")),sandbox);
 vm.runInContext(js.slice(js.indexOf("async function submitQuestion("),js.indexOf("const graphColors")),sandbox);
@@ -106,6 +107,24 @@ sandbox.fetch = async()=>({ok:true,body:new ReadableStream({start(c){
   sandbox.renderAnswer({mode:"clarification",answer:"请说明方法名称"},result,mode);
   assert.match(phase.innerHTML,/请补充问题/);
   assert.equal(mode.textContent,"问题澄清");
+
+  const original = {question:"谣言检测用了哪些数据集",source_ids:["original-paper"],turn_history:[{question:"Earlier question"}],
+    request_options:{evidence_scope:"wiki",evidence_strategy:"A3"},conversation_id:"original-thread",created_at:"old-date"};
+  sandbox.renderAnswer(old,result,mode,true,original);
+  assert.match(result.innerHTML,/<details[^>]*><summary>查看本轮原文摘录/);
+  assert.match(result.innerHTML,/重新回答本题/);
+  $("#ask-input").value = "仍待发送的草稿";
+  let sent;
+  sandbox.fetch=async(url,opts)=>{
+    sent=JSON.parse(opts.body);
+    return {ok:true,body:new ReadableStream({start(c){
+      c.enqueue(new TextEncoder().encode("event: result\ndata: "+JSON.stringify(corrected)+"\n\n"));c.close();
+    }})};
+  };
+  await result["[data-retry-answer]"]({preventDefault(){}});
+  assert.deepEqual(sent,{question:original.question,source_ids:["original-paper"],history:original.turn_history,
+    conversation_id:"original-thread",evidence_scope:"wiki",evidence_strategy:"A3"});
+  assert.equal($("#ask-input").value,"仍待发送的草稿");
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """
     subprocess.run([node, "-e", script, str(asset)], check=True)

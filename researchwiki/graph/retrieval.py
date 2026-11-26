@@ -13,7 +13,7 @@ from ..qa.context import assemble_context
 from ..qa.query import plan_question
 from ..qa.retrieval import named_paper_scope, retrieve_plan
 from ..retrieval.ranking import fuse_rankings, rank_evidence
-from ..verification.claims import ClaimsService
+from ..verification.claims import ClaimsService, is_current_support
 from ..wiki.entities import load_entity_registry
 from .experiment_comparison import compare_measurements
 from .research import _claim_relations, _dataset_role, _manifest_pages
@@ -34,7 +34,7 @@ def _live_claims(config, sid):
     except (ValueError, OSError):
         return {}
     return {row.get("claim_id"): row for row in bundle.get("claims", [])
-            if isinstance(row.get("verification"), dict) and row["verification"].get("status") == "supported"}
+            if is_current_support(row)}
 
 
 def _same_span(left, right):
@@ -199,8 +199,8 @@ def _compare_cells(config, database, paths, choices):
         path = config.root / source["raw_path"]
         if path.suffix.lower() != ".pdf" or not path.is_file():
             raise ValueError("实验比较需要当前 PDF 原件")
-        checked_pdf(path, sid)
-        cache = read_cache(config.root, sid)
+        content = checked_pdf(path, sid)
+        cache = read_cache(config.root, sid, pdf_content=content)
         record = next((r for r in cache["records"] if r.get("experiment_id") == experiment_id
                        and r.get("source_id") == sid and r.get("verification_status") == "located"), None)
         if not record:

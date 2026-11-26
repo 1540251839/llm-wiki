@@ -67,3 +67,10 @@ def test_complete_lowercase_identifiers_and_sentences_with_source_urls():
     selected = _snippets("vectors", original(text))
     assert selected == ["word2vec represents neighboring words using vectors.",
                         "Table 3 describes the vectors in our release at https://example.org/data."]
+
+
+def test_offline_dataset_answer_keeps_both_names_across_a_wrapped_url():
+    text = "We construct two microblog datasets using Twitter (www.\ntwitter.com) and Sina Weibo (weibo.com)."
+    result = answer_with_metadata("Twitter Weibo datasets", [original(text)])
+    assert result["claims"][0]["source_quote"] == text
+    assert "Twitter (www.twitter.com) and Sina Weibo (weibo.com). [1]" in result["answer"]

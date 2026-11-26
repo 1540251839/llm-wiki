@@ -279,8 +279,11 @@ async function openDocument(id) {
     const reasons = item.quality?.reasons || [];
     const job = item.job || {};
     const reviews = item.reviews || [];
+    const supplementChanges = extraction.extraction_meta?.last_supplement?.claim_changes;
+    const supplementConflicts = Object.values(extraction.extraction_meta?.supplement_conflicts || {});
     const linkedPages = (item.wiki_pages || []).map((page) => `<button class="source-card" type="button" data-related-page="${page.id}" data-related-title="${escapeHTML(page.title)}"><strong>${escapeHTML(page.title)}</strong><br>${escapeHTML(page.type)} · ${escapeHTML(page.path)}</button>`).join("");
     root.innerHTML = `
+      ${supplementChanges ? `<details class="ranking-detail"><summary>最近补充 · 新增 ${supplementChanges.added.length} 条论断 · 待核对差异 ${supplementConflicts.length} 项</summary>${supplementConflicts.map(c => `<p><strong>${escapeHTML(c.statement)}</strong></p><blockquote>${escapeHTML(c.previous.quote || "原记录未提供引文")}</blockquote><blockquote>${escapeHTML(c.candidate.quote || "候选未提供引文")}</blockquote>`).join("") || "<p>本轮补充未发现同一论断的证据冲突。</p>"}</details>` : ""}
       <div class="detail-grid">
         <div class="detail-cell"><span>处理状态</span><strong>${escapeHTML(statusLabels[item.status] || item.status)}</strong></div>
         <div class="detail-cell"><span>内容质量</span>${qualityBadge(item.quality)}</div>
@@ -841,7 +844,7 @@ function evidenceMarkup(source) {
   const fragmentURL = String(source.evidence_url || "").startsWith("/api/documents/") ? source.evidence_url : "";
   const fallback = /fallback/i.test(String(source.confidence || "") + String(source.section || ""));
   const location = source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : "来源级引用";
-  return `<div class="evidence-snippet"><div class="evidence-meta"><strong>${escapeHTML(source.name || source.original_name || "原始资料")}</strong><span>${location}${source.paragraph ? ` · 第 ${escapeHTML(source.paragraph)} 段` : ""}</span></div>${source.section ? `<small>${escapeHTML(source.section)}</small>` : ""}${fallback ? '<small class="badge warning">背景片段，尚未精确匹配论断</small>' : ""}${source.confidence === "keyword_hit" ? '<small class="badge warning">关键词命中，不表示论断支持</small>' : ""}<blockquote>${escapeHTML(source.evidence_text || source.quote || source.excerpt || "当前来源暂无片段级证据，请打开原文核对。")}</blockquote><div class="evidence-actions">${fileURL ? `<a href="${escapeHTML(fileURL)}" target="_blank" rel="noopener">查看原文${source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : ""} ↗</a>` : ""}${fragmentURL ? `<a href="${escapeHTML(fragmentURL)}" target="_blank" rel="noopener">查看精确片段 ↗</a>` : ""}${source.locator ? `<code title="${escapeHTML(source.locator)}">${escapeHTML(source.locator)}</code>` : ""}</div></div>`;
+  return `<div class="evidence-snippet"><div class="evidence-meta"><strong>${escapeHTML(source.name || source.original_name || "原始资料")}</strong><span>${location}${source.paragraph ? ` · 第 ${escapeHTML(source.paragraph)} 段` : ""}</span></div>${source.section ? `<small>${escapeHTML(source.section)}</small>` : ""}${fallback ? '<small class="badge warning">背景片段，尚未精确匹配论断</small>' : ""}${source.confidence === "keyword_hit" ? '<small class="badge warning">关键词命中，不表示论断支持</small>' : ""}<blockquote>${escapeHTML(source.evidence_text || source.quote || source.excerpt || "当前来源暂无片段级证据，请打开原文核对。")}</blockquote><div class="evidence-actions">${fileURL ? `<a href="${escapeHTML(fileURL)}" target="_blank" rel="noopener">查看原文${source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : ""} ↗</a>` : ""}${fragmentURL ? `<a href="${escapeHTML(fragmentURL)}" target="_blank" rel="noopener">${source.table_id ? "查看原表单元格" : "查看精确片段"} ↗</a>` : ""}${source.locator ? `<code title="${escapeHTML(source.locator)}">${escapeHTML(source.locator)}</code>` : ""}</div></div>`;
 }
 
 function bindWikiLinks(root) {
@@ -1182,8 +1185,8 @@ const ragStageLabels = {
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
   evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
-  question_relevance: "核对原文是否说明处理方法", generation: "根据证据组织回答", evidence: "整理本地证据摘录",
-  citation_repair: "正在修订正文引用",
+  question_relevance: "核对原文能否回答问题", generation: "根据证据组织回答", evidence: "整理本地证据摘录",
+  citation_repair: "正在修订正文引用", retrieval_strategy: "选择检索路径", evidence_needs: "检查要点覆盖",
 };
 
 function rankingMarkup(source) {
@@ -1210,23 +1213,58 @@ function answerPresentation(value) {
     if (fallback) return {mode: "本地证据摘录", badge: repairPrefix + "已切换为证据摘录", tone: "warning", notice: fallback};
     return {mode: "本地证据摘录", badge: "离线摘录", tone: "", notice: "当前使用离线问答。可在「系统设置」配置模型后重新提问。"};
   }
+  if (value.mode === "experiment_comparison") return {mode: "实验表格对照", badge: "已定位原表单元格", tone: "ok"};
   if (value.mode === "clarification") return {mode: "问题澄清", badge: "请补充问题", tone: ""};
   if (value.reason === "model_evidence_gap") return {mode: "证据不足", badge: "模型未找到作答依据", tone: "warning"};
   return {mode: "本轮未生成回答", badge: repairPrefix + "没有足够证据", tone: "warning", notice: fallback};
 }
 
-function renderAnswer(value, result, mode, historical = false) {
+function experimentPicker(value, result) {
+  if (value.reason !== "ambiguous_experiments") return;
+  const details = value.experiment_comparison;
+  const entries = Object.entries(details.candidates || {});
+  const options = entries.map(([sid, rows]) => {
+    const choices = rows.map(row => {
+      const parts = [row.method_name, row.dataset, row.split, row.metric, row.value,
+        ...Object.values(row.qualifiers || {}), `第 ${row.page} 页 · 行 ${row.row + 1} 列 ${row.column + 1}`];
+      return `<option value="${escapeHTML(row.experiment_id)}">${parts.filter(v => v != null && v !== "").map(escapeHTML).join(" · ")}</option>`;
+    }).join("");
+    const overflow = details.candidate_counts?.[sid] > rows.length ? "（候选较多，可在问题中指定指标或方法）" : "";
+    return `<label>${escapeHTML(rows[0]?.title || sid)}${overflow}<select required data-paper="${escapeHTML(sid)}">${rows.length === 1 ? "" : '<option value="">选择要比较的实验行</option>'}${choices}</select></label>`;
+  }).join("");
+  result.insertAdjacentHTML("beforeend", `<form class="ask-scope" data-experiment-picker>${options}<button class="secondary" type="submit">比较所选单元格</button></form>`);
+  const form = result.querySelector("[data-experiment-picker]");
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (state.askController) return;
+    const ids = Object.fromEntries(Array.from(form.querySelectorAll("select"), el => [el.dataset.paper, el.value]));
+    const question = $("#ask-question").textContent;
+    submitQuestion(event, {question, source_ids: Object.keys(ids), experiment_ids: ids, evidence_scope: "hybrid"});
+  });
+}
+
+function renderAnswer(value, result, mode, historical = false, turn = null) {
   const presentation = answerPresentation(value);
   mode.textContent = presentation.mode;
   $("#ask-phases").innerHTML = `<span class="badge ${presentation.tone}">${historical ? "历史记录 · " : ""}${presentation.badge}</span>`;
   result.className = "answer ready";
   const context = value.context || {};
-  result.innerHTML = `${presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : ""}<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div><div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  const meter = value.experiment_comparison ? "" : `<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  const excerpts = value.mode === "local_evidence" && Boolean(value.fallback_reason);
+  const answer = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>`;
+  const retry = turn && (excerpts || value.reason === "model_evidence_gap" || (value.mode === "local_evidence" && state.modelConfigured));
+  const notice = presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : "";
+  result.innerHTML = notice + (excerpts ? `<details class="ranking-detail"><summary>查看本轮原文摘录</summary>${answer}</details>` : answer) + meter;
+  if (retry) {
+    result.insertAdjacentHTML("beforeend", '<button type="button" class="secondary" data-retry-answer>重新回答本题</button>');
+    result.querySelector("[data-retry-answer]").addEventListener("click", event => submitQuestion(event, {}, turn));
+  }
   if (value.retrieval_trace?.length) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
   }
   result.insertAdjacentHTML("beforeend", verificationMarkup(value));
+  if (value.reason === "ambiguous_experiments") experimentPicker(value, result);
   renderEvidence(value.sources || []);
   bindCitations(result);
   bindWikiLinks(result);
@@ -1239,7 +1277,7 @@ function renderEvidence(sources) {
   $("#ask-evidence-list").innerHTML = sources.map((source, index) => {
     const raw = ["original_text", "raw", "raw_excerpt"].includes(source.evidence_type) || source.type === "original_text" || !source.page_id;
     const provenance = source.provenance?.length ? source.provenance : raw ? [source] : [];
-    return `<article class="citation-card" id="citation-${Number(source.citation_index || index + 1)}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${Number(source.citation_index || index + 1)}</span><div><strong>${escapeHTML(source.title)}</strong><small>${raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${rankingMarkup(source)}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
+    return `<article class="citation-card" id="citation-${Number(source.citation_index || index + 1)}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${Number(source.citation_index || index + 1)}</span><div><strong>${escapeHTML(source.title)}</strong><small>${source.evidence_type === "experiment_cell" ? "实验原表单元格" : raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${rankingMarkup(source)}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
   }).join("") || '<div class="empty-state">没有检索到可用证据。试试具体的方法名、数据集名，或先导入相关论文。</div>';
   bindWikiLinks($("#ask-evidence-list"));
 }
@@ -1283,6 +1321,7 @@ async function loadAskPapers() {
 
 function askScopeControls() {
   $("#ask-evidence-selection").addEventListener("change", event => { event.target.dataset.changed = "true"; });
+  $("#ask-evidence-scope").addEventListener("change", event => { $("#ask-strategy").disabled = event.target.value !== "hybrid"; });
   $("#ask-source-filter").addEventListener("input", drawPaperScope);
   $("#ask-source-clear").addEventListener("click", () => { state.askSources.clear(); drawPaperScope(); });
   $("#ask-source-list").addEventListener("change", event => {
@@ -1306,6 +1345,7 @@ function askPayload(question) {
   if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
     state.askConversation = crypto.randomUUID();
   return {question, evidence_scope: $("#ask-evidence-scope").value,
+    ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
     conversation_id: state.askConversation, history,
@@ -1320,7 +1360,10 @@ function verificationMarkup(value) {
     const attribution = row.citation_attribution;
     const quotes = attribution?.quotes?.map(q => '<blockquote>' + escapeHTML(q) + '</blockquote>').join('') || '';
     const label = attribution?.basis === 'verbatim' ? '补引原句 · 逐字匹配' : '补引原句 · 模型核对转述';
-    const detail = quotes ? '<details><summary>' + label + '</summary>' + quotes + '</details>' : '';
+    const components = (attribution?.components || []).map(part =>
+      '<li>' + escapeHTML(part.part || part.statement || "") + ' [' + Number(part.source) + '] ' +
+      (part.quotes || []).map(escapeHTML).join(" / ") + '</li>').join("");
+    const detail = components ? '<details><summary>分项核对多篇论文的证据</summary><ol>' + components + '</ol></details>' : quotes ? '<details><summary>' + label + '</summary>' + quotes + '</details>' : '';
     return '<li><strong>' + escapeHTML(labels[row.status] || row.status) + '</strong> ' +
       escapeHTML(row.statement) + ' ' + refs + detail + '</li>';
   }).join("");
@@ -1356,7 +1399,7 @@ function renderAskHistory() {
     drawPaperScope();
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
     $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
-    renderAnswer(item.result, $("#ask-result"), $("#ask-mode"), true);
+    renderAnswer(item.result, $("#ask-result"), $("#ask-mode"), true, item);
   }));
 }
 
@@ -1394,24 +1437,41 @@ function syncLibraryIdentity(identity) {
   renderAskHistory();
 }
 
-function saveAnswer(question, result, request) {
-  state.askAnchor = "";
-  state.askHistory.unshift({ question, result, conversation_id: request.conversation_id, source_ids: request.source_ids, turn_history: request.history, created_at: new Date().toISOString() });
+function saveAnswer(question, result, request, retried = null) {
+  const {conversation_id, source_ids, history} = request;
+  const options = {};
+  for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "experiment_ids", "top_k"]) {
+    if (request[key] != null) options[key] = request[key];
+  }
+  const turn = {question, result, conversation_id, source_ids, turn_history: history,
+    request_options: options, created_at: retried?.created_at || new Date().toISOString()};
+  const index = retried ? state.askHistory.indexOf(retried) : -1;
+  if (index >= 0) {
+    state.askHistory[index] = turn;
+    state.askAnchor = turn.created_at;
+  } else {
+    state.askHistory.unshift(turn);
+    state.askAnchor = "";
+  }
   state.askHistory = state.askHistory.slice(0, 25);
   try { if (state.libraryId) localStorage.setItem("researchwiki.askHistory", JSON.stringify({library_id: state.libraryId, items: state.askHistory})); } catch (_) { toast("浏览器存储空间不足，本次历史仅保留在当前会话"); }
   renderAskHistory();
+  return turn;
 }
 
-async function submitQuestion(event) {
+async function submitQuestion(event, overrides = {}, retried = null) {
   event.preventDefault();
   const input = $("#ask-input");
   const result = $("#ask-result");
   const mode = $("#ask-mode");
   const submit = $("#ask-submit");
-  const question = input.value.trim();
-  if (!question) return;
-  if (state.askSources.size > 20) return toast("请在论文范围内选取至多 20 篇，再提交问题");
-  const request = askPayload(question);
+  const question = retried?.question || overrides.question || input.value.trim();
+  if (!question || state.askController) return;
+  if (!retried && state.askSources.size > 20) return toast("请在论文范围内选取至多 20 篇，再提交问题");
+  // Opening history only renders the saved response. An explicit retry uses
+  // the questions preceding that turn, even if newer turns exist.
+  const request = retried ? {...(retried.request_options || {}), question, conversation_id: retried.conversation_id,
+    source_ids: retried.source_ids ?? null, history: retried.turn_history || []} : {...askPayload(question), ...overrides};
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
   state.askController = controller;
@@ -1453,7 +1513,13 @@ async function submitQuestion(event) {
       }
       if (eventName === "delta" && !awaitingRepair) { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
-      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; }
+      if (eventName === "result") {
+        completed = true;
+        const turn = saveAnswer(question, payload, request, retried);
+        renderAnswer(payload, result, mode, false, turn);
+        if (!retried && input.value.trim() === question) input.value = "";
+        input.placeholder = "继续追问论文、实验或研究局限…";
+      }
     };
     while (true) {
       const { value, done } = await reader.read();

@@ -1,0 +1,1937 @@
+{
+  "version": 1,
+  "annotation": "Assistant-authored reference answers and source anchors. Independent human review pending.",
+  "raw_gap_definition": "Selected source span does not overlap a supported claim locator in the frozen baseline. Semantic equivalents elsewhere may exist.",
+  "baseline": "313190391043ca4486f9c1b601d0e13ba5cbf920",
+  "cases": [
+    {
+      "id": "RW-001",
+      "type": "fact",
+      "split": "holdout",
+      "question": "Ma 等人的微博谣言研究报告了多少个 rumor 与 non-rumor 事件？",
+      "expected": "498 和 494。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 5,
+          "start": 1289,
+          "end": 1350,
+          "text_sha256": "50e51f8689001e8bc80c919e1b2450cfa93ce79223abd84c06a7f6336766af6a"
+        }
+      ]
+    },
+    {
+      "id": "RW-002",
+      "type": "fact",
+      "split": "dev",
+      "question": "Inconsistency Matters 对 Twitter 数据沿用了怎样的划分比例？",
+      "expected": "约 13 比 1，沿用原数据。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "start": 761,
+          "end": 857,
+          "text_sha256": "66d53cbc33a71e85458c716529a9ce250282e627ea875f024cf923260e1961f2"
+        }
+      ]
+    },
+    {
+      "id": "RW-003",
+      "type": "fact",
+      "split": "holdout",
+      "question": "SemEval-2016 Task 5 共提供了多少训练和测试数据集？",
+      "expected": "19 个训练集和 20 个测试集。",
+      "scope": [
+        "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2"
+      ],
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 3,
+          "start": 2357,
+          "end": 2469,
+          "text_sha256": "d02bf8f19451ea4c39b12921442875f05d848d33c233ca6653a3a0adebc88f53"
+        }
+      ]
+    },
+    {
+      "id": "RW-004",
+      "type": "fact",
+      "split": "holdout",
+      "question": "ABSA using BERT 的实验数据复用了哪项共享任务？",
+      "expected": "SemEval-2016 Task 5。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 5,
+          "start": 825,
+          "end": 921,
+          "text_sha256": "3a7a287b80c9babcd6aae5d039685c9c3711db55076514054bc10cead973f3f4"
+        }
+      ]
+    },
+    {
+      "id": "RW-005",
+      "type": "fact",
+      "split": "dev",
+      "question": "英语 HateCheck 有多少项功能测试、多少个类别？",
+      "expected": "29 项，11 类。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 3,
+          "start": 3265,
+          "end": 3329,
+          "text_sha256": "b0d01a90a3bb8e33dc36b7b3ecdf6979fe0c7eb7b5e0c874b90fe1a349daa1cd"
+        }
+      ]
+    },
+    {
+      "id": "RW-006",
+      "type": "fact",
+      "split": "dev",
+      "question": "Multilingual HateCheck 共生成多少个测试样例、覆盖几种语言？",
+      "expected": "36,582 个，10 种语言。",
+      "scope": [
+        "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2"
+      ],
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 3,
+          "start": 3259,
+          "end": 3403,
+          "text_sha256": "52ec4029b65dbc173d0577693a372122a46d859553c5cee08846be00f1dba8c7"
+        }
+      ]
+    },
+    {
+      "id": "RW-007",
+      "type": "fact",
+      "split": "dev",
+      "question": "情感知识共享 SKS 论文中报告的一组训练、验证、测试样本数各是多少？",
+      "expected": "9000、1000、2971。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 5,
+          "start": 3053,
+          "end": 3156,
+          "text_sha256": "2d391447f39a186bc7e6a23719458d0939a9a01f7476805422908d4c9df38318"
+        }
+      ]
+    },
+    {
+      "id": "RW-008",
+      "type": "fact",
+      "split": "dev",
+      "question": "Learning from the Worst 进行了几轮动态数据收集，每轮大约多少条？",
+      "expected": "四轮，每轮约一万条。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 4,
+          "start": 1431,
+          "end": 1515,
+          "text_sha256": "e676325af5e79d94015715655005b12cb73c18944b2c3f7773f1d0f9265548c8"
+        }
+      ]
+    },
+    {
+      "id": "RW-009",
+      "type": "fact",
+      "split": "holdout",
+      "question": "SemEval-2014 的 ABSA 标注员用什么网页标注工具？",
+      "expected": "为该任务配置的 BRAT。",
+      "scope": [
+        "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592"
+      ],
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 3,
+          "start": 678,
+          "end": 823,
+          "text_sha256": "55a85183ff3781eaf62338d296324487f81c50a14fe84f5bd14273d9eb149945"
+        }
+      ]
+    },
+    {
+      "id": "RW-010",
+      "type": "fact",
+      "split": "dev",
+      "question": "HateCheck 用什么指标衡量标注员一致性，报告值是多少？",
+      "expected": "Fleiss’ Kappa，0.93。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 4,
+          "start": 3238,
+          "end": 3412,
+          "text_sha256": "8ff768afb1eb3400e67e1d4c3f4be06d46f1231b5d63d1e926eadb79512d323b"
+        }
+      ]
+    },
+    {
+      "id": "RW-011",
+      "type": "fact",
+      "split": "dev",
+      "question": "MHC 引用的意大利语 Sanguinetti 数据有多少推文，仇恨标签占比多少？",
+      "expected": "8100 条，41.8%。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 4,
+          "start": 1988,
+          "end": 2096,
+          "text_sha256": "9d5ccf254fdc29aca16715eb3878c9cd60a03b49bc182bda6fe7399810b4b6c8"
+        }
+      ]
+    },
+    {
+      "id": "RW-012",
+      "type": "fact",
+      "split": "dev",
+      "question": "Learning from the Worst 各轮使用哪种基础分类模型？",
+      "expected": "带序列分类头的 RoBERTa。",
+      "scope": [
+        "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d"
+      ],
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 4,
+          "start": 2909,
+          "end": 3049,
+          "text_sha256": "1fd89134612735d4d7cfc837ce4c1784bd97a8e0ba1a22cbda56f02cf1a5e9a1"
+        }
+      ]
+    },
+    {
+      "id": "RW-013",
+      "type": "fact",
+      "split": "holdout",
+      "question": "2014 ABSA 餐馆域训练集有多少英语句子，源自哪项研究？",
+      "expected": "3041 句，Ganu 等 2009 年的数据子集。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 2,
+          "start": 3587,
+          "end": 3810,
+          "text_sha256": "7b75635812cca2d82a170ce230de67efaaeb6a98a43d1731bb8c3cee09d98b8c"
+        }
+      ]
+    },
+    {
+      "id": "RW-014",
+      "type": "fact",
+      "split": "dev",
+      "question": "Inconsistency Matters 列出的五个比较基线是什么？",
+      "expected": "BERT、Transformer、TextGCN、EANN、KMGCN。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 11,
+          "start": 180,
+          "end": 319,
+          "text_sha256": "eb061efd774fac682f0e2d076c01622d19468a97f7418bf1c34badb06683d086"
+        }
+      ]
+    },
+    {
+      "id": "RW-015",
+      "type": "fact",
+      "split": "holdout",
+      "question": "Aspect-Based Sentiment Analysis using BERT 实现了哪三种分类器？",
+      "expected": "方面分类器、极性分类器、联合分类器。",
+      "scope": [
+        "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13"
+      ],
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 4,
+          "start": 3454,
+          "end": 3642,
+          "text_sha256": "790130c00da3b216c62128bbb32185d47f66a6a1ae2372e168f470af803925f9"
+        }
+      ]
+    },
+    {
+      "id": "RW-016",
+      "type": "method",
+      "split": "holdout",
+      "question": "Ma 等人的 Detecting Rumors from Microblogs with Recurrent Neural Networks 如何将微博流组织成 RNN 的输入？",
+      "expected": "按时间段把帖子编成一批，以每段为一个时序单元。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 3,
+          "start": 2643,
+          "end": 2779,
+          "text_sha256": "52ab364703c6912233958d6b8d36bcd88bc591859c622ddc8502817447fb8309"
+        }
+      ]
+    },
+    {
+      "id": "RW-017",
+      "type": "method",
+      "split": "holdout",
+      "question": "Ma 的微博谣言论文怎样区分 GRU 和 LSTM 的门与参数？",
+      "expected": "二者均以门调节内容流动，GRU 更简单、参数更少。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 3,
+          "start": 581,
+          "end": 728,
+          "text_sha256": "891155c685fe2de5c5466900a5f4f5e67546d5d7718305b58a9519a782a9f15e"
+        }
+      ]
+    },
+    {
+      "id": "RW-018",
+      "type": "method",
+      "split": "holdout",
+      "question": "Ma 谣言模型中的 tanh-RNN 隐层是否包含门控？",
+      "expected": "不包含门控。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 4,
+          "start": 829,
+          "end": 905,
+          "text_sha256": "ecf66e3c9759279a3968da7dc3156e3d1966758cc37a722819d7987b625f3569"
+        }
+      ]
+    },
+    {
+      "id": "RW-019",
+      "type": "method",
+      "split": "dev",
+      "question": "Inconsistency Matters 如何将实体对的信息和模态共享内容融合？",
+      "expected": "选取距离最大的 top-k 实体对并用注意力融合。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 5,
+          "start": 446,
+          "end": 605,
+          "text_sha256": "c4f5e375caad90007f0927100b7f0df924ad350f241cc58c87c14ee52e5cc52e"
+        }
+      ]
+    },
+    {
+      "id": "RW-020",
+      "type": "method",
+      "split": "dev",
+      "question": "双不一致谣言网络统一建模哪两种不一致？",
+      "expected": "跨模态不一致、内容与知识的不一致。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "start": 3430,
+          "end": 3616,
+          "text_sha256": "76ffd0cc3cea92a85e424eab432509c0f6ad86a175dbd81b248381bfb7667053"
+        }
+      ]
+    },
+    {
+      "id": "RW-021",
+      "type": "method",
+      "split": "dev",
+      "question": "双不一致模型如何把有歧义的实体提及链接至 Freebase？",
+      "expected": "使用已有实体链接工具 TAGME。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 11,
+          "start": 1912,
+          "end": 2057,
+          "text_sha256": "5aba30b837cafc66bc5b937cdbfba9ea14d67b75691ec4283e0895b9afb6069d"
+        }
+      ]
+    },
+    {
+      "id": "RW-022",
+      "type": "method",
+      "split": "holdout",
+      "question": "SemEval-2016 ABSA 的 E#A 类别抽取使用哪种核的分类器？",
+      "expected": "线性核 SVM。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 6,
+          "start": 2392,
+          "end": 2488,
+          "text_sha256": "73d84dc22c98ce1d242f4103a6d81c270f5bdb9fa17654e12098b96c3611f101"
+        }
+      ]
+    },
+    {
+      "id": "RW-023",
+      "type": "method",
+      "split": "holdout",
+      "question": "ABSA using BERT 如何构建文本和方面之间的相关性？",
+      "expected": "用句对分类模型比较文本与方面的语义相似性。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 399,
+          "end": 535,
+          "text_sha256": "e9811f6bc45da8ae273ca1e48a98376dd70212a9fad222fcd798b26e94307330"
+        }
+      ]
+    },
+    {
+      "id": "RW-024",
+      "type": "method",
+      "split": "holdout",
+      "question": "ABSA using BERT 的联合模型怎样同时处理方面与情感？",
+      "expected": "一个 BERT 句对分类器同时处理两个任务。",
+      "scope": [
+        "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13"
+      ],
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 631,
+          "end": 799,
+          "text_sha256": "b2fc8c360fc2cb6e4e30271a8b565ed76980d19931642ef20db7b3fa9fdd4ca0"
+        }
+      ]
+    },
+    {
+      "id": "RW-025",
+      "type": "method",
+      "split": "dev",
+      "question": "HateCheck 怎样构造并核验每种功能的测试用例？",
+      "expected": "为每项功能编写用例，再经过结构化标注核验。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 1,
+          "start": 1272,
+          "end": 1382,
+          "text_sha256": "4c70daa72054d374ea97c4304a2865db9815c1d4790f5584fb56e52f0a7d2c63"
+        }
+      ]
+    },
+    {
+      "id": "RW-026",
+      "type": "method",
+      "split": "dev",
+      "question": "HateCheck 对少数仇恨类别怎样加权训练？",
+      "expected": "采用强调仇恨少数类的类别加权交叉熵。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 18,
+          "start": 1164,
+          "end": 1251,
+          "text_sha256": "9403cb91757ca15e95508aa6398c7a9034f6c67ffe1beeda8cf0f077490599c2"
+        }
+      ]
+    },
+    {
+      "id": "RW-027",
+      "type": "method",
+      "split": "dev",
+      "question": "MHC 怎样核验其金标准标签，评审员的语言背景是什么？",
+      "expected": "每个样例由三名母语标注员复核。",
+      "scope": [
+        "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2"
+      ],
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 3,
+          "start": 3969,
+          "end": 4082,
+          "text_sha256": "0589ccfe239670500a6cb574994b5004367b04bb06c9970751c9e75cd9279341"
+        }
+      ]
+    },
+    {
+      "id": "RW-028",
+      "type": "method",
+      "split": "dev",
+      "question": "Multilingual HateCheck 中的 XLM-T 以哪种模型为基础，怎样追加预训练？",
+      "expected": "以 XLM-R 为基础，追加预训练语料是逾30种语言的1.98亿篇推文。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 4,
+          "start": 842,
+          "end": 995,
+          "text_sha256": "d104855803f5d603fb686964315b7ec123be228d05eba1d3a50ec8346c32f9a3"
+        }
+      ]
+    },
+    {
+      "id": "RW-029",
+      "type": "method",
+      "split": "dev",
+      "question": "SKS 怎样把贬义词词典转成输入特征？",
+      "expected": "按是否含贬义词给推文分两类，将推文类别赋给每个词。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 4,
+          "start": 685,
+          "end": 894,
+          "text_sha256": "f6ea69cdfba515edcf70cd21f9ecc45b1b237debd47e9413d70bf6265baa80a7"
+        }
+      ]
+    },
+    {
+      "id": "RW-030",
+      "type": "method",
+      "split": "dev",
+      "question": "SKS 如何共享情感任务知识并融合特征？",
+      "expected": "多个特征提取单元共享多任务参数，使用门控注意力融合。",
+      "scope": [
+        "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480"
+      ],
+      "anchors": [
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 8,
+          "start": 777,
+          "end": 998,
+          "text_sha256": "091f1f87258cd22b62fb6108952c84b34f8a0736c7120eb3b5e675bd9b16c99c"
+        }
+      ]
+    },
+    {
+      "id": "RW-031",
+      "type": "method",
+      "split": "dev",
+      "question": "SKS 描述的 gated attention 如何依输入选择特征？",
+      "expected": "根据输入选择一部分特征提取单元。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 5,
+          "start": 1094,
+          "end": 1204,
+          "text_sha256": "00c01cb7193cd25972156a934c390aef980040fc7a0ea346f50d13664e50bd0b"
+        }
+      ]
+    },
+    {
+      "id": "RW-032",
+      "type": "method",
+      "split": "dev",
+      "question": "动态仇恨数据研究中 perturbation 是否通过实时模型反馈生成？",
+      "expected": "离线生成，过程中没有模型反馈。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 5,
+          "start": 1451,
+          "end": 1560,
+          "text_sha256": "ef318762cc27f14fb5ecfab8c5260706f9432c855fa4756541aae6b8c9564715"
+        }
+      ]
+    },
+    {
+      "id": "RW-033",
+      "type": "method",
+      "split": "holdout",
+      "question": "SemEval-2014 的 UWB 系统怎样预测方面类别？",
+      "expected": "每个类别训练二元 MaxEnt 分类器，特征为 BoW 与 TF-IDF。",
+      "scope": [
+        "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592"
+      ],
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 7,
+          "start": 2919,
+          "end": 3019,
+          "text_sha256": "8185aa73c97d0dd655594597210d6fdea5eebb63c46679730d068318e910b899"
+        }
+      ]
+    },
+    {
+      "id": "RW-034",
+      "type": "method",
+      "split": "holdout",
+      "question": "SemEval-2014 中 XRCE 如何估计句子的方面类别概率？",
+      "expected": "结合句法分析和 BoW 特征训练逻辑回归。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 7,
+          "start": 3223,
+          "end": 3424,
+          "text_sha256": "168c236234b625a7cfa55769a1dd5c19e9744d20d3301c7281f7920a129c5b20"
+        }
+      ]
+    },
+    {
+      "id": "RW-035",
+      "type": "method",
+      "split": "holdout",
+      "question": "SemEval-2014 中 IHS RD 如何做笔记本域方面词抽取？",
+      "expected": "CRF 结合命名实体、词性、解析及语义分析特征。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 7,
+          "start": 869,
+          "end": 1094,
+          "text_sha256": "a01158158c3df1ba7758702ad55b4de9c06fbdcec54351312ff4fae63f320307"
+        }
+      ]
+    },
+    {
+      "id": "RW-036",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "Ma 的 RNN 谣言检测与 Bi-GCN 论文列出的树形 GRU 基线分别沿什么结构表征事件？",
+      "expected": "前者关注相关帖子随时间的变化，后者沿传播树；后者是 Bi-GCN 列出的基线。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 1,
+          "start": 1053,
+          "end": 1241,
+          "text_sha256": "65565e1a05aa7d81fd11b211601e9f91c585de79d66937205fae86a922ed4ab0"
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 5,
+          "start": 3814,
+          "end": 4003,
+          "text_sha256": "99e1b6a1c1efbe774e8597c5218f36010e1dce5e95437dbcd0662f57f671765c"
+        }
+      ]
+    },
+    {
+      "id": "RW-037",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "Ma 描述的传统谣言模型与 Bi-GCN 描述的 PPC RNN+CNN 基线有哪些输入差异？",
+      "expected": "前者依赖人工特征，后者使用传播路径上的用户特性。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 1,
+          "start": 623,
+          "end": 780,
+          "text_sha256": "87399aa85fca92067939902d6eab9282d797edbceb976a2a17c06b443a4c7b37"
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 5,
+          "start": 4006,
+          "end": 4190,
+          "text_sha256": "c7d6694b3c0047a00d62ce19a3efa7172282349b57ca1cc16dfbbae0cdd0a979"
+        }
+      ]
+    },
+    {
+      "id": "RW-038",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "比较 SemEval-2016 的 E#A 分类基线与 2014 年 UWB 的分类器。",
+      "expected": "2016 使用线性 SVM；UWB 使用逐类别二元 MaxEnt。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 6,
+          "start": 2392,
+          "end": 2488,
+          "text_sha256": "73d84dc22c98ce1d242f4103a6d81c270f5bdb9fa17654e12098b96c3611f101"
+        },
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 7,
+          "start": 2919,
+          "end": 3019,
+          "text_sha256": "8185aa73c97d0dd655594597210d6fdea5eebb63c46679730d068318e910b899"
+        }
+      ]
+    },
+    {
+      "id": "RW-039",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "SemEval-2016 报告的数据集总数与 2014 餐馆域的句数分别是什么统计单位？",
+      "expected": "前者 39 个数据集，后者 3041 个英语训练句。",
+      "scope": [
+        "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+        "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592"
+      ],
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 3,
+          "start": 2357,
+          "end": 2469,
+          "text_sha256": "d02bf8f19451ea4c39b12921442875f05d848d33c233ca6653a3a0adebc88f53"
+        },
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 2,
+          "start": 3587,
+          "end": 3810,
+          "text_sha256": "7b75635812cca2d82a170ce230de67efaaeb6a98a43d1731bb8c3cee09d98b8c"
+        }
+      ]
+    },
+    {
+      "id": "RW-040",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "ABSA using BERT 与 SemEval-2014 中的 XRCE 如何建立文本和方面类别的联系？",
+      "expected": "BERT 用句对语义相似性；XRCE 以句法和 BoW 训练逻辑回归。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 399,
+          "end": 535,
+          "text_sha256": "e9811f6bc45da8ae273ca1e48a98376dd70212a9fad222fcd798b26e94307330"
+        },
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 7,
+          "start": 3223,
+          "end": 3424,
+          "text_sha256": "168c236234b625a7cfa55769a1dd5c19e9744d20d3301c7281f7920a129c5b20"
+        }
+      ]
+    },
+    {
+      "id": "RW-041",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "SemEval-2016 类别抽取基线与 BERT 联合分类器在模型和任务范围上有何区别？",
+      "expected": "线性 SVM 进行类别抽取；一个 BERT 句对分类器同时判断方面和极性。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 6,
+          "start": 2392,
+          "end": 2488,
+          "text_sha256": "73d84dc22c98ce1d242f4103a6d81c270f5bdb9fa17654e12098b96c3611f101"
+        },
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 631,
+          "end": 799,
+          "text_sha256": "b2fc8c360fc2cb6e4e30271a8b565ed76980d19931642ef20db7b3fa9fdd4ca0"
+        }
+      ]
+    },
+    {
+      "id": "RW-042",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "英语 HateCheck 和多语 MHC 分别使用了哪些预训练模型及语料？",
+      "expected": "英语版在 Davidson/Founta 上微调 BERT；多语版使用在多语推文上继续预训练的 XLM-T。",
+      "scope": [
+        "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+        "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2"
+      ],
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 6,
+          "start": 213,
+          "end": 323,
+          "text_sha256": "4e3308e4ee8f3398d651fc2c2598cc955fcc4436021a4e907f1f752e574da99b"
+        },
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 4,
+          "start": 842,
+          "end": 995,
+          "text_sha256": "d104855803f5d603fb686964315b7ec123be228d05eba1d3a50ec8346c32f9a3"
+        }
+      ]
+    },
+    {
+      "id": "RW-043",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "英语 HateCheck 与多语 MHC 分别怎样验证人工编写的用例？",
+      "expected": "英语版按功能构造并做结构化标注；多语版每例由三名母语标注员复核。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 1,
+          "start": 1272,
+          "end": 1382,
+          "text_sha256": "4c70daa72054d374ea97c4304a2865db9815c1d4790f5584fb56e52f0a7d2c63"
+        },
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 3,
+          "start": 3969,
+          "end": 4082,
+          "text_sha256": "0589ccfe239670500a6cb574994b5004367b04bb06c9970751c9e75cd9279341"
+        }
+      ]
+    },
+    {
+      "id": "RW-044",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "HateCheck 的诊断用例与 Learning from the Worst 的数据收集设计各有什么作用？",
+      "expected": "前者提供针对性功能测试；后者分四轮动态收集数据。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 1,
+          "start": 994,
+          "end": 1126,
+          "text_sha256": "2dbea0d0f567ec0fe9a83b820d363a7f985385087b2dd6b7425b99ff9ff9da69"
+        },
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 4,
+          "start": 1431,
+          "end": 1515,
+          "text_sha256": "e676325af5e79d94015715655005b12cb73c18944b2c3f7773f1d0f9265548c8"
+        }
+      ]
+    },
+    {
+      "id": "RW-045",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "HateCheck 的 BERT 训练和 SKS 情感知识共享分别怎样利用训练信号？",
+      "expected": "前者按类别加权交叉熵；SKS 通过多任务共享单元和门控注意力融合情感知识。",
+      "scope": [
+        "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+        "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480"
+      ],
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 18,
+          "start": 1164,
+          "end": 1251,
+          "text_sha256": "9403cb91757ca15e95508aa6398c7a9034f6c67ffe1beeda8cf0f077490599c2"
+        },
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 8,
+          "start": 777,
+          "end": 998,
+          "text_sha256": "091f1f87258cd22b62fb6108952c84b34f8a0736c7120eb3b5e675bd9b16c99c"
+        }
+      ]
+    },
+    {
+      "id": "RW-046",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "动态仇恨检测论文与 SKS 各自如何构造分类器或词级输入？",
+      "expected": "前者固定 RoBERTa 序列分类头；后者把推文是否含贬义词的类别赋给每个词。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 4,
+          "start": 2909,
+          "end": 3049,
+          "text_sha256": "1fd89134612735d4d7cfc837ce4c1784bd97a8e0ba1a22cbda56f02cf1a5e9a1"
+        },
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 4,
+          "start": 685,
+          "end": 894,
+          "text_sha256": "f6ea69cdfba515edcf70cd21f9ecc45b1b237debd47e9413d70bf6265baa80a7"
+        }
+      ]
+    },
+    {
+      "id": "RW-047",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "双不一致网络和 SKS 的注意力各融合哪些信息？",
+      "expected": "前者融合高距离实体对与共享内容；后者融合共享情感知识的特征单元。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 5,
+          "start": 446,
+          "end": 605,
+          "text_sha256": "c4f5e375caad90007f0927100b7f0df924ad350f241cc58c87c14ee52e5cc52e"
+        },
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 8,
+          "start": 777,
+          "end": 998,
+          "text_sha256": "091f1f87258cd22b62fb6108952c84b34f8a0736c7120eb3b5e675bd9b16c99c"
+        }
+      ]
+    },
+    {
+      "id": "RW-048",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "Multilingual HateCheck 与动态仇恨检测各用什么现象评估模型表现？",
+      "expected": "前者用多语言功能测试；后者观察后续轮模型的测试表现以及被标注者欺骗的难度。",
+      "scope": [
+        "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+        "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d"
+      ],
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 8,
+          "start": 3151,
+          "end": 3286,
+          "text_sha256": "055dc822b99cec65b6207ae17ef313204c010238019984d9df414d3a37fe157c"
+        },
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 1,
+          "start": 1110,
+          "end": 1227,
+          "text_sha256": "b1a31e4a0c152ccf7837997f09f999f7db85cc76cfe9e5385a40431c92237d37"
+        }
+      ]
+    },
+    {
+      "id": "RW-049",
+      "type": "cross_method",
+      "split": "holdout",
+      "question": "BERT 联合 ABSA 和 2014 年评测 Phase A 各自要求预测什么？",
+      "expected": "前者联合判断方面和情感；Phase A 提交方面词和方面类别。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 631,
+          "end": 799,
+          "text_sha256": "b2fc8c360fc2cb6e4e30271a8b565ed76980d19931642ef20db7b3fa9fdd4ca0"
+        },
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 5,
+          "start": 917,
+          "end": 1051,
+          "text_sha256": "eae95abaadec0e4a79689984f1fa3a65b517fef7f599a94a59f240037f710b3b"
+        }
+      ]
+    },
+    {
+      "id": "RW-050",
+      "type": "cross_method",
+      "split": "dev",
+      "question": "HateCheck 和 Learning from the Worst 用哪两种标注一致性指标，动态数据的取值有什么条件？",
+      "expected": "Fleiss’ Kappa 为0.93；所有 flagged 均视为错误时 Krippendorff’s alpha 为0.815。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 4,
+          "start": 3238,
+          "end": 3412,
+          "text_sha256": "8ff768afb1eb3400e67e1d4c3f4be06d46f1231b5d63d1e926eadb79512d323b"
+        },
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 5,
+          "start": 2624,
+          "end": 2795,
+          "text_sha256": "b13d1742bf201a87a9b5228a4d3283e8c1097e20069ec63220b66e3da0bf2d35"
+        }
+      ]
+    },
+    {
+      "id": "RW-051",
+      "type": "constraint",
+      "split": "holdout",
+      "question": "Ma 是否已经用无监督模型完成了微博谣言实验，还是将其列为后续方向？",
+      "expected": "无监督模型列为后续方向。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "start": 4133,
+          "end": 4234,
+          "text_sha256": "867e0c8c5c3389733c2dbe1bd524e95428790540e95b849664b3c2880bf4303d"
+        }
+      ]
+    },
+    {
+      "id": "RW-052",
+      "type": "constraint",
+      "split": "dev",
+      "question": "Inconsistency Matters 的事件对抗网络是本文提出的，还是引用 EANN 的设计？",
+      "expected": "归于 Wang 等人的 EANN 基线。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "start": 2067,
+          "end": 2215,
+          "text_sha256": "6f4b039792ccd890a9106799276ef88b99239c6ec7a24db3149089a50c6d323c"
+        }
+      ]
+    },
+    {
+      "id": "RW-053",
+      "type": "constraint",
+      "split": "dev",
+      "question": "双不一致论文复现 KMGCN 时是否原样沿用了 Probase 与 Yago？",
+      "expected": "复现中改用 Freebase 的 isA 关系。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 11,
+          "start": 950,
+          "end": 1099,
+          "text_sha256": "105308e85fcf124549c429f1b516e2bb9e75514900a68ef4650fd70ef438ab39"
+        }
+      ]
+    },
+    {
+      "id": "RW-054",
+      "type": "constraint",
+      "split": "holdout",
+      "question": "BERT ABSA 的结果是否胜过了所有 SemEval-2016 既有提交？",
+      "expected": "原文明确保留了一个例外。",
+      "scope": [
+        "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13"
+      ],
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 536,
+          "end": 628,
+          "text_sha256": "3e2adae2e25df2b9ce64c46936ef4ebd68b0589c6cddaed4a07a9894d264f28d"
+        }
+      ]
+    },
+    {
+      "id": "RW-055",
+      "type": "constraint",
+      "split": "holdout",
+      "question": "BERT 词表示被论文证实为性能提升的因果原因了吗？",
+      "expected": "作者仅提出为一种可能原因。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 8,
+          "start": 1746,
+          "end": 2049,
+          "text_sha256": "f9b46a9433cdd8c29aa003f4c16d2f558a275770e1998446db7dff6292687551"
+        }
+      ]
+    },
+    {
+      "id": "RW-056",
+      "type": "constraint",
+      "split": "dev",
+      "question": "HateCheck 上通过某个功能测试能否说明具有可泛化的能力？",
+      "expected": "只能说明未暴露该特定弱点。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 8,
+          "start": 1233,
+          "end": 1407,
+          "text_sha256": "0e0200f2583fe4d32a83e5e6be67cb963d4666b01ea19d16e4933ff3bd32d07b"
+        }
+      ]
+    },
+    {
+      "id": "RW-057",
+      "type": "constraint",
+      "split": "dev",
+      "question": "英语 HateCheck 是否测试过跨文档语境、非文本模态及其他语言？",
+      "expected": "这三类功能超出了英语版测试范围。",
+      "scope": [
+        "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a"
+      ],
+      "anchors": [
+        {
+          "source_id": "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a",
+          "page": 8,
+          "start": 1897,
+          "end": 2055,
+          "text_sha256": "de76ee5ba08fdb1afabb5e43a248059e803d558fa49cb2ef4bab8408eb7311d0"
+        }
+      ]
+    },
+    {
+      "id": "RW-058",
+      "type": "constraint",
+      "split": "holdout",
+      "question": "Bi-GCN 是否在各早期截止时间都成功与 PPC RNN+CNN 比较？",
+      "expected": "该模型处理变长输入困难，无法获取准确的逐时限结果，未加入该实验。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 7,
+          "start": 650,
+          "end": 864,
+          "text_sha256": "66fc03017b77483aadf719a8a9f5af61f1c86fa62f8ef82d9028bb2dc34d134e"
+        }
+      ]
+    },
+    {
+      "id": "RW-059",
+      "type": "constraint",
+      "split": "dev",
+      "question": "MHC 报告 Perspective 在所支持的三种语言里是否都逊于 XTC？",
+      "expected": "意大利语、葡萄牙语较差，德语近似。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2",
+          "page": 16,
+          "start": 3062,
+          "end": 3249,
+          "text_sha256": "14560658ad9ffd3317c09a5318d2eb9b756d5d0f9666c1a82bc8feb1f6aaaa10"
+        }
+      ]
+    },
+    {
+      "id": "RW-060",
+      "type": "constraint",
+      "split": "dev",
+      "question": "动态仇恨数据的一致性系数 0.815 有什么判定前提？",
+      "expected": "把所有 flagged 原始条目视为不正确。",
+      "scope": [
+        "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d"
+      ],
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 5,
+          "start": 2624,
+          "end": 2795,
+          "text_sha256": "b13d1742bf201a87a9b5228a4d3283e8c1097e20069ec63220b66e3da0bf2d35"
+        }
+      ]
+    },
+    {
+      "id": "RW-061",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "Ma 的 RNN 谣言论文中每个时间段输入的词项用什么权重？",
+      "expected": "词表内词项的 TF-IDF 值。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 4,
+          "start": 418,
+          "end": 511,
+          "text_sha256": "e470ab5c2b8a78e4ff6afc40eeaf36be282931a61ab6a06f8f8c52b65116b8c0"
+        }
+      ]
+    },
+    {
+      "id": "RW-062",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "Ma 的 RNN 谣言检测训练用什么算法更新参数？",
+      "expected": "AdaGrad。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 4,
+          "start": 3989,
+          "end": 4060,
+          "text_sha256": "b5e5ff995e96dc88b5dcda17883c76ec77a432d1ad778e348d32584aa6444823"
+        }
+      ]
+    },
+    {
+      "id": "RW-063",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "Ma 的模型使用外部预训练嵌入矩阵还是自行学习？",
+      "expected": "随模型训练学习嵌入矩阵。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 4,
+          "start": 2550,
+          "end": 2675,
+          "text_sha256": "f0d11f6b3f19612382f2123177707d0fcae2885c4d722d7aa2a32ae30e57c3e5"
+        }
+      ]
+    },
+    {
+      "id": "RW-064",
+      "type": "raw_gap",
+      "split": "dev",
+      "question": "双不一致论文认为哪些模态或数据结构不能直接整合，原因是什么？",
+      "expected": "文本、图像和知识图谱结构不同。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 2,
+          "start": 926,
+          "end": 1023,
+          "text_sha256": "201aae50f508da6554d5a0967f5e3b0c9b628891f55181307276d97b1ebe848d"
+        }
+      ]
+    },
+    {
+      "id": "RW-065",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "SemEval-2016 的评论中存在彼此冲突的观点且看不出主导倾向时打什么标签？",
+      "expected": "conflict。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 4,
+          "start": 2668,
+          "end": 2780,
+          "text_sha256": "aad9f33ba5892d5898905668c5daa6277ab90e4228d4b1bf6d4bfbd1c7d53f9d"
+        }
+      ]
+    },
+    {
+      "id": "RW-066",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "SemEval-2016 文档级标注为什么不能简单对句子标注求和？",
+      "expected": "同一方面可在评论的不同部分被赋予不同情感。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2",
+          "page": 4,
+          "start": 2439,
+          "end": 2608,
+          "text_sha256": "13a29027e3dfdabdc50f37b3c54be66ca206c0ddf4a7a67912061bbda221e49b"
+        }
+      ]
+    },
+    {
+      "id": "RW-067",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "ABSA using BERT 如何先把文本输入切成子词？",
+      "expected": "WordPiece 分词。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 3460,
+          "end": 3583,
+          "text_sha256": "b35e117295cf7b9636047ad042c0605f5ac5494b74811e78e7a01573038956f9"
+        }
+      ]
+    },
+    {
+      "id": "RW-068",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "ABSA using BERT 介绍的 BERT 怎样获取词的上下文而不依靠循环？",
+      "expected": "使用基于注意力的 Transformer。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13",
+          "page": 2,
+          "start": 3254,
+          "end": 3439,
+          "text_sha256": "da2f68402e1f618bc8d3da8c6a7240c054807b0d78320c865996bdfff1424b44"
+        }
+      ]
+    },
+    {
+      "id": "RW-069",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "Bi-GCN 如何加强根帖子在每一层传播中的影响？",
+      "expected": "把根节点特征与每层 GCN 的隐特征拼接。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 2,
+          "start": 1348,
+          "end": 1508,
+          "text_sha256": "d6f7ef602a014b6ba1636c7d86057607cb1f17b0e62f3a3773cad49964731bb8"
+        }
+      ]
+    },
+    {
+      "id": "RW-070",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "Bi-GCN 训练时用了什么办法抑制过拟合？",
+      "expected": "训练阶段使用 DropEdge。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 2,
+          "start": 1509,
+          "end": 1620,
+          "text_sha256": "c7df2a15ead58f8f8c9529099dea095a7b700dcf98367d0bbadf8ba08d6dd8b6"
+        }
+      ]
+    },
+    {
+      "id": "RW-071",
+      "type": "raw_gap",
+      "split": "dev",
+      "question": "SKS 引述 Davidson 等人时，为什么说简单的词汇检测容易降低精确率？",
+      "expected": "会将所有含某些词项的消息都视为仇恨。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480",
+          "page": 2,
+          "start": 236,
+          "end": 424,
+          "text_sha256": "714fa86228c9fc609f8f4d96e55649644688a814478753be0c20936b643e802d"
+        }
+      ]
+    },
+    {
+      "id": "RW-072",
+      "type": "raw_gap",
+      "split": "dev",
+      "question": "Learning from the Worst 如何借助 contrast sets 改变样本标签？",
+      "expected": "对原文做足以翻转标签的少量修改。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 1,
+          "start": 2798,
+          "end": 2993,
+          "text_sha256": "25571c7bd83e5170ddfa735ace18f661a6e1c92704de6148aa9becca29319958"
+        }
+      ]
+    },
+    {
+      "id": "RW-073",
+      "type": "raw_gap",
+      "split": "dev",
+      "question": "Learning from the Worst 的动态语料中仇恨条目占全部数据的比例是多少？",
+      "expected": "54%。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d",
+          "page": 1,
+          "start": 930,
+          "end": 1029,
+          "text_sha256": "89b41aff3283635dfc381c9e0e9fae7ab50ad043218b6f16697e29d7f3bc5709"
+        }
+      ]
+    },
+    {
+      "id": "RW-074",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "SemEval-2014 新采集的餐馆测试集有多少句，如何标注？",
+      "expected": "800 句，按同样方法从头标注。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 2,
+          "start": 3951,
+          "end": 4084,
+          "text_sha256": "1d3ef889365a8697024ea4c54899e3ccf5213e34694b49edd5e7c613d761b967"
+        }
+      ]
+    },
+    {
+      "id": "RW-075",
+      "type": "raw_gap",
+      "split": "holdout",
+      "question": "SemEval-2014 的方面词遇到拼写错误时是纠正后标注还是保留原样？",
+      "expected": "按原文出现形式标注，即使有拼写错误。",
+      "scope": null,
+      "anchors": [
+        {
+          "source_id": "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592",
+          "page": 3,
+          "start": 1385,
+          "end": 1499,
+          "text_sha256": "e024a8a9ed838d90ed947b7cf1afc3721c54fd515cbbc00a0fbe65ebd64ed202"
+        }
+      ]
+    },
+    {
+      "id": "RW-076",
+      "type": "unanswerable",
+      "split": "holdout",
+      "question": "Ma 的微博谣言 RNN 在 PHEME 的 2025 中文子集上以事件切分取得的 Macro-F1 是多少？",
+      "expected": "本文没有报告该数据、版本与协议的组合。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-077",
+      "type": "unanswerable",
+      "split": "holdout",
+      "question": "Bi-GCN 原论文中，用 2026 年发布的语言模型替换根节点后，五次运行的显存峰值是多少？",
+      "expected": "没有报告这一替换实验。",
+      "scope": [
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-078",
+      "type": "unanswerable",
+      "split": "holdout",
+      "question": "ABSA using BERT 在五种 4-bit 量化配置下的端到端能耗分别是多少？",
+      "expected": "本文没有给出这组量化与能耗实验。",
+      "scope": [
+        "74fc87c92251a43f860282dbf377e48c816618cac9e750ac2ca3d77928630d13"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-079",
+      "type": "unanswerable",
+      "split": "holdout",
+      "question": "SemEval-2016 Task 5 报告各参赛系统的碳足迹及测量用电表型号了吗？",
+      "expected": "参赛系统的统一能耗记录缺失。",
+      "scope": [
+        "6bd50ad93b39bbbafe70d2ce4b0690de5018c3926d68c422aea7fcff5ef30dd2"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-080",
+      "type": "unanswerable",
+      "split": "holdout",
+      "question": "SemEval-2014 任务中每个方面词的标注都花了多少毫秒？",
+      "expected": "没有逐词标注用时记录。",
+      "scope": [
+        "f2c18570379d66a6f2200ac6cf3213934f79234a28a726c80a82700e4b92e592"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-081",
+      "type": "unanswerable",
+      "split": "dev",
+      "question": "Inconsistency Matters 的网络在完全移除图像并冻结 2025 年视觉编码器时的精确能耗是多少？",
+      "expected": "没有报告这一配置与测量值。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-082",
+      "type": "unanswerable",
+      "split": "dev",
+      "question": "HateCheck 英文版逐功能报告了中文语音样本的转写错误率吗？",
+      "expected": "英语文本功能套件无法回答中文语音转写指标。",
+      "scope": [
+        "7517aa2fd0b43dac0acefdd86cd4833ec6d05592966ff17502d16cb963308d6a"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-083",
+      "type": "unanswerable",
+      "split": "dev",
+      "question": "MHC 论文里每位标注员后来两年使用模型的日均小时数是多少？",
+      "expected": "没有这一随访统计。",
+      "scope": [
+        "7e6f46e369dcfd14a880b81a3e7b2a4fa802e47a0343ad85d959c2f0885619d2"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-084",
+      "type": "unanswerable",
+      "split": "dev",
+      "question": "SKS 与新训练的 70B 大模型在相同 8 卡机器上的逐步训练电费各是多少？",
+      "expected": "缺少该实验与成本记录。",
+      "scope": [
+        "e3ed1fb59f703c5971a38ee47015b87a301e4e36ff1ec2dea73b1215b8e12480"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-085",
+      "type": "unanswerable",
+      "split": "dev",
+      "question": "动态仇恨数据第十二轮的收集模型及最终准确率是多少？",
+      "expected": "研究仅有四轮。",
+      "scope": [
+        "f146f48aecfc439fefdc84dd6845b1c81994855e52fd30cb7fd5008c0b13cc6d"
+      ],
+      "anchors": []
+    },
+    {
+      "id": "RW-086",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 3 中，BERT 与 Transformer 在 Pheme 上的 Accuracy 各是多少？",
+      "expected": "同表 Pheme 的 Accuracy 分别为 0.819 和 0.774，BERT 的报告值较高。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-2-8",
+          "metric": "accuracy",
+          "value": 0.819
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-3-8",
+          "metric": "accuracy",
+          "value": 0.774
+        }
+      ]
+    },
+    {
+      "id": "RW-087",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 3 中，KMGCN 与完整模型在 Pheme 上的 F1 相差多少？",
+      "expected": "Pheme 的 F1 为 KMGCN 0.764、Our Model 0.809，完整模型的报告值高 0.045。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-6-11",
+          "metric": "F1",
+          "value": 0.764
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-7-11",
+          "metric": "F1",
+          "value": 0.809
+        }
+      ]
+    },
+    {
+      "id": "RW-088",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 3 的完整模型在 Twitter 和 Pheme 上分别报告了什么 Accuracy？能按这两项数值给不同模型排名吗？",
+      "expected": "同一 Our Model 的 Accuracy 在 Twitter 为 0.920，在 Pheme 为 0.846。数据集不同，而且两格属于同一模型，不构成不同方法的同条件排名。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-7-4",
+          "metric": "accuracy",
+          "value": 0.92
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-7-8",
+          "metric": "accuracy",
+          "value": 0.846
+        }
+      ]
+    },
+    {
+      "id": "RW-089",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 4 中，去掉视觉输入后，Twitter 的 F1 从多少变为什么？",
+      "expected": "Our Model 的 Twitter F1 为 0.918，-w/o Visual 的为 0.813，报告值下降 0.105。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-2-2",
+          "metric": "F1",
+          "value": 0.918
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-3-2",
+          "metric": "F1",
+          "value": 0.813
+        }
+      ]
+    },
+    {
+      "id": "RW-090",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 4 在 Pheme 上去掉知识不一致子网络后，F1 比完整模型低多少？",
+      "expected": "Our Model 0.809，-w/o KE 0.764，Pheme 的 F1 差 0.045。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-2-4",
+          "metric": "F1",
+          "value": 0.809
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-6-4",
+          "metric": "F1",
+          "value": 0.764
+        }
+      ]
+    },
+    {
+      "id": "RW-091",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 4 的 -w/o BERT 在 Pheme 上报告的 Accuracy 和 F1 能视作同一指标的两次测量吗？",
+      "expected": "Accuracy 为 0.830，F1 为 0.787，两项指标定义不同，不能作为同一指标的两次测量。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-4-3",
+          "metric": "accuracy",
+          "value": 0.83
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-4-4",
+          "metric": "F1",
+          "value": 0.787
+        }
+      ]
+    },
+    {
+      "id": "RW-092",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 4 的 -rm 1 KE 和 -rm 1 KE pair 在 Pheme 的 F1 各是多少？",
+      "expected": "移除一个实体的 F1 为 0.780，而移除一个实体对的 F1 为 0.766。两行对应不同消融设置。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-8-4",
+          "metric": "F1",
+          "value": 0.78
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 8,
+          "experiment_id": "703513c2ed838214e9e1cc67-11-4",
+          "metric": "F1",
+          "value": 0.766
+        }
+      ]
+    },
+    {
+      "id": "RW-093",
+      "type": "experiment",
+      "split": "dev",
+      "question": "《Inconsistency Matters》表 3 中，Twitter 的 EANN 与 KMGCN 哪个报告了较高 Accuracy？",
+      "expected": "该表 Twitter Accuracy 为 EANN 0.697、KMGCN 0.825，KMGCN 的报告值高 0.128。",
+      "scope": [
+        "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2"
+      ],
+      "anchors": [
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-5-4",
+          "metric": "accuracy",
+          "value": 0.697
+        },
+        {
+          "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+          "page": 7,
+          "experiment_id": "c40d2178055aadf2ab0b61bf-6-4",
+          "metric": "accuracy",
+          "value": 0.825
+        }
+      ]
+    },
+    {
+      "id": "RW-094",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 等人的 GRU-2 在 Twitter 上的 Accuracy，与 Bian 等人的 Bi-GCN 在 Weibo 上的 Accuracy 各是多少？这样能给两种方法排名吗？",
+      "expected": "Ma 表 2(a) 的 GRU-2 为 0.881，Bian 表 2 的 Bi-GCN 为 0.961。所用数据集不同，不能据此给两种方法排名。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "a7835bb37fa88b528e12e20d-26-2",
+          "metric": "accuracy",
+          "value": 0.881
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-17-2",
+          "metric": "accuracy",
+          "value": 0.961
+        }
+      ]
+    },
+    {
+      "id": "RW-095",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 的 RNN 论文和 Bian 的 Bi-GCN 论文在 Weibo 上分别报告了多少 SVM-TS Accuracy？仅凭两张表能否确定可严格比较？",
+      "expected": "Ma 表 2(b) 为 0.857，Bian 表 2 为 0.885。同名数据集、方法和指标还不足以证明两项实验使用了相同划分和评估协议。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "84eaef284621498698e44d20-14-2",
+          "metric": "accuracy",
+          "value": 0.857
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-8-2",
+          "metric": "accuracy",
+          "value": 0.885
+        }
+      ]
+    },
+    {
+      "id": "RW-096",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 与 Bian 的论文在 Weibo 上报告的 DTC Accuracy 是否相同？相同数值能证明用了同一划分吗？",
+      "expected": "两篇论文的 DTC Accuracy 均为 0.831。结果相同不能证明两篇论文采用了同一划分。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "84eaef284621498698e44d20-8-2",
+          "metric": "accuracy",
+          "value": 0.831
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-2-2",
+          "metric": "accuracy",
+          "value": 0.831
+        }
+      ]
+    },
+    {
+      "id": "RW-097",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 论文中 SVM-TS 在 Twitter 的谣言类 Recall，与 Bian 论文中 SVM-TS 在 Weibo 的假谣言类 F1，可否用来比较模型好坏？请给出两个报告值。",
+      "expected": "Ma 表 2(a) 的 R 类 Recall 为 0.963，Bian 表 2 的 F 类 F1 为 0.938。数据集、指标和原表类别定义均有区别，不能排名。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "a7835bb37fa88b528e12e20d-13-4",
+          "metric": "recall",
+          "value": 0.963
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-7-5",
+          "metric": "F1",
+          "value": 0.938
+        }
+      ]
+    },
+    {
+      "id": "RW-098",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Bian 等人的 Weibo 表 2 中，Bi-GCN 对假谣言和真谣言的 F1 是否相同？",
+      "expected": "表 2 中 F 类 F1 为 0.961，T 类 F1 为 0.960。二者是不同类别的 F1。",
+      "scope": [
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "anchors": [
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-16-5",
+          "metric": "F1",
+          "value": 0.961
+        },
+        {
+          "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+          "page": 6,
+          "experiment_id": "20c56faf89ff10c68c140c3d-18-5",
+          "metric": "F1",
+          "value": 0.96
+        }
+      ]
+    },
+    {
+      "id": "RW-099",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 等人的 Twitter 表 2(a) 中，DT-Rank 对谣言和非谣言的 Precision 各是多少？",
+      "expected": "R 类 Precision 为 0.638，N 类 Precision 为 0.652。两格是不同类别的精确率。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "a7835bb37fa88b528e12e20d-1-3",
+          "metric": "precision",
+          "value": 0.638
+        },
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "a7835bb37fa88b528e12e20d-3-3",
+          "metric": "precision",
+          "value": 0.652
+        }
+      ]
+    },
+    {
+      "id": "RW-100",
+      "type": "experiment",
+      "split": "holdout",
+      "question": "Ma 等人在 Weibo 表 2(b) 对 GRU-1、GRU-2 分别报告了多少 Accuracy？差值是多少？",
+      "expected": "GRU-1 为 0.908，GRU-2 为 0.910；同表 Weibo Accuracy 的报告值相差 0.002。",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "anchors": [
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "84eaef284621498698e44d20-23-2",
+          "metric": "accuracy",
+          "value": 0.908
+        },
+        {
+          "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+          "page": 6,
+          "experiment_id": "84eaef284621498698e44d20-26-2",
+          "metric": "accuracy",
+          "value": 0.91
+        }
+      ]
+    }
+  ]
+}
