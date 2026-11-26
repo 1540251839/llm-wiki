@@ -121,3 +121,25 @@ const rows = items => ({items, total:items.length});
 """
     asset = Path(__file__).parents[1] / "researchwiki/web/static/app.js"
     subprocess.run([node, "-e", script, str(asset)], check=True)
+
+
+def test_concise_reader_keeps_claim_numbers_notes_and_exhaustive_mode():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for frontend behavior tests")
+    script = r"""
+const assert = require("node:assert/strict");
+const asset = require("node:fs").readFileSync(process.argv[1], "utf8");
+const source = asset.slice(asset.indexOf("function renderWikiReading("), asset.indexOf("function sourceFileURL("));
+const render = new Function("renderMarkdown", "escapeHTML", source + ";return renderWikiReading")(s=>s, s=>s);
+const doc = "## 核心方法\nmethod\n## 已核验事实\nfact [9]\n## 我的笔记\nmy note\n## 来源证据\npage 3";
+for (const mode of ["focused","standard","exhaustive"]) {
+  const html = render(doc,"paper",mode);
+  assert.match(html, /<h3>核心方法<\/h3>/);
+  assert.match(html, mode === "exhaustive" ? /<h3>已核验事实/ : /<summary>已核验事实/);
+  for (const text of ["fact [9]","my note","page 3"]) assert.ok(html.includes(text));
+}
+assert.match(render("## 相关论文\npaper", "topic"), /<h3>相关论文/);
+"""
+    path = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
+    subprocess.run([node, "-e", script, str(path)], check=True)
