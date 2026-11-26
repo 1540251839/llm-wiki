@@ -2,7 +2,7 @@
 window.ResearchDiagnostics = (() => {
   const channels = {fts:"BM25", raw_fts:"原文 BM25", weighted_lexical:"词项", lexical:"词项",
     vector:"向量", raw_vector:"原文向量", source_vector:"原文向量", graph:"图邻居", original_text:"原文关键词", source:"原文"};
-  const expansions = {parent:"已扩展父块", neighbors:"已扩展相邻块", matched_child:"按预算保留子块"};
+  const expansions = {parent:"已扩展父块", neighbors:"已扩展相邻块", matched_child:"按预算保留子块", answer_passage:"已定位到相关原句"};
 
   function chunkMarkup(item, parent, sourceId, pageLabel) {
     const query = new URLSearchParams({page:item.page_number, start:item.char_start, end:item.char_end,
@@ -64,7 +64,11 @@ window.ResearchDiagnostics = (() => {
   function trace(stages) {
     const flow = stages.find(stage => stage.stage === "evidence_flow");
     const selection = stages.find(stage => stage.stage === "evidence_selection");
+    const relevance = stages.find(stage => stage.stage === "question_relevance");
     let html = "";
+    if (relevance && Number.isInteger(relevance.selected)) {
+      html += '<p>直接说明处理方法的证据 · ' + relevance.selected + ' 条</p>';
+    }
     if (selection?.status === "fallback") {
       html += '<p>研究要点筛选暂不可用，本轮沿用已核对证据的候选顺序。</p>';
     } else if (selection && Number.isFinite(selection.selected)) {

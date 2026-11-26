@@ -376,8 +376,11 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
     """Fuse each paper's query variants before allocating seats in one final context."""
     from ..retrieval.ranking import rank_evidence
     from ..retrieval.search import fusion_settings
+    from .method_relevance import distinct_method_hits, handling_target, method_hits, requested_subjects
     queries = plan["queries"]
     named, _ = named_paper_scope(database, plan["standalone_question"])
+    target = handling_target(plan["standalone_question"])
+    subjects = requested_subjects(plan["standalone_question"]) if target else []
     if named:
         # A selected library subset is a hard upper bound. Explicitly named
         # papers (including resolved follow-ups) may narrow it further.
@@ -385,7 +388,11 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
     scopes = source_ids if source_ids is not None else [""]
     focused = config.retrieval.get("evidence_selection") is True
     pool_size = min(100, top_k * 3) if focused else top_k
+    candidate_limit = pool_size if focused else None
+    if target:
+        candidate_limit = max(32, pool_size)
     documents, vectors, pools = {}, {}, {}
+    checked = {}
     multiple = len(scopes) * len(queries) > 1
     constant = fusion_settings(config.retrieval.get("fusion"))["rank_constant"]
     claims_by_path = _manifest_claims(config)
@@ -400,14 +407,27 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
             rows = retrieve_hybrid(config, database, query, max(top_k, 8) if multiple else top_k,
                                    evidence_scope, on_stage, source_id=sid, validated_documents=documents,
                                    query_vectors=vectors, local_rank_only=multiple, claims_by_path=claims_by_path,
-                                   candidate_limit=pool_size if focused else None)
-            for rank, row in enumerate(rows,1):
-                key = row["retrieval_key"]
-                section = " ".join(str(s.get("section") or "") for s in row.get("sources") or []).casefold()
-                relevant_section = any(name in section for name in plan["target_sections"])
-                scores[key] = scores.get(key, 0) + (1.15 if relevant_section else 1) / (constant + rank)
-                items.setdefault(key,row)
+                                   candidate_limit=candidate_limit)
+            seen_in_query = set()
+            for rank, candidate in enumerate(rows, 1):
+                key = candidate["retrieval_key"]
+                matches = [candidate]
+                if target:
+                    if key not in checked:
+                        checked[key] = method_hits(candidate, target, subjects)
+                    matches = checked[key]
+                for row in matches:
+                    key = row["retrieval_key"]
+                    if key in seen_in_query:
+                        continue
+                    seen_in_query.add(key)
+                    section = " ".join(str(s.get("section") or "") for s in row.get("sources") or []).casefold()
+                    relevant_section = any(name in section for name in plan["target_sections"])
+                    scores[key] = scores.get(key, 0) + (1.15 if relevant_section else 1) / (constant + rank)
+                    items.setdefault(key, row)
         pools[sid] = [items[k] for k in sorted(items, key=lambda k: -scores[k])]
+        if target:
+            pools[sid] = distinct_method_hits(pools[sid])
     if not multiple:
         selected = next(iter(pools.values()), [])[:pool_size]
     else:
@@ -434,4 +454,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
             selected = selected[:top_k]
         if on_stage:
             on_stage(selection_trace)
+    if target and on_stage:
+        on_stage({"stage": "question_relevance", "status": "completed" if selected else "insufficient",
+                  "checked": len(checked), "selected": len(selected),
+                  "reason": None if selected else "no_method_evidence"})
     return selected

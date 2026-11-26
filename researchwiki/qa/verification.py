@@ -6,11 +6,14 @@ import re
 import unicodedata
 from decimal import Decimal
 
+from .excerpts import display_excerpt
+
 CITATION = re.compile(r"\[(\d+)\]")
 _CITATION_CONTENT = r"[ \t]*[0-9０-９]+(?:[ \t]*[,，、][ \t]*[0-9０-９]+)*[ \t]*"
 _CITATION_GROUP = re.compile(
     rf"\[({_CITATION_CONTENT})\]|【({_CITATION_CONTENT})】|［({_CITATION_CONTENT})］"
 )
+_STRONG_MARKUP = re.compile(r"(\*\*|__)(.+?)\1")
 _SOURCES_HEADING = re.compile(
     r"(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?[ \t]*"
     r"(?:sources|references|来源|参考文献|参考资料|引用来源|参考来源|证据来源|资料来源)"
@@ -24,6 +27,13 @@ _SECTION_LABELS = {
     "overview", "summary", "background", "method", "methods", "datasets", "results",
     "comparison", "limitations", "conclusion", "conclusions", "evidence",
 }
+# Only whole, content-free framing may stand without a citation. An assertion
+# following the same words still goes through the normal statement checks.
+_FRAMING = {"根据现有证据，可以归纳如下", "根据现有证据", "根据所给证据", "以下是根据所给证据整理的回答",
+            "based on the available evidence", "based on the provided evidence"}
+_EVIDENCE_GAPS = {"现有证据不足以回答这个问题", "当前证据不足以回答这个问题",
+                  "当前证据不足以概括其他论文", "现有证据不足以概括其他论文",
+                  "the available evidence is insufficient to answer this question"}
 NUMBER = re.compile(r"(?<![\w.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%)?(?!\d)", re.ASCII)
 METRICS = {"accuracy": r"accuracy|准确率|\bacc\b", "f1": r"f[ -]?1(?:[ -]?score)?",
            "auroc": r"auroc|roc[ -]?auc", "precision": r"precision|精确率", "recall": r"recall|召回率",
@@ -51,20 +61,51 @@ def answer_body(text):
     return _SOURCES_HEADING.split(text, maxsplit=1)[0]
 
 
+def is_evidence_gap(text):
+    return text.strip().rstrip("。.!！").casefold() in _EVIDENCE_GAPS
+
+
+def locate_statement_span(body, statement):
+    """Locate a unique checked statement and an insertion point outside its Markdown emphasis."""
+    if not statement:
+        return None
+    spans = list(_STRONG_MARKUP.finditer(body))
+    hidden = set()
+    for span in spans:
+        hidden.update(range(span.start(), span.start(2)))
+        hidden.update(range(span.end(2), span.end()))
+    offsets = [i for i in range(len(body)) if i not in hidden]
+    visible = "".join(body[i] for i in offsets)
+    index = visible.find(statement)
+    if index < 0 or visible.find(statement, index + 1) >= 0:
+        return None
+    start, end = offsets[index], offsets[index + len(statement) - 1] + 1
+    for span in spans:
+        if start == span.start(2):
+            start = span.start()
+        if span.start(2) < end <= span.end(2):
+            # Include closing emphasis even when it encloses the final period.
+            # Moving a citation past another statement would change attribution.
+            if body[end:span.end(2)].strip(" 。.!！?？"):
+                return None
+            end = span.end()
+    return start, end
+
+
 def _answer_lines(answer):
     for line in answer_body(normalize_answer_citations(answer)).splitlines():
         line = re.sub(r"^\s*(?:#{1,6}|[-*+>])\s+", "", line).strip()
         # Strip paired presentation markup without dropping a bold assertion.
-        line = re.sub(r"(\*\*|__)(.+?)\1", r"\2", line)
+        line = _STRONG_MARKUP.sub(r"\2", line)
         line = re.sub(r"^\d{1,3}(?:[.)][ \t]+|、[ \t]*)(?=\S)", "", line)
         parts = re.split(r"[:：]", line, maxsplit=1)
         if parts[0].strip().casefold() in _SECTION_LABELS:
             line = parts[1].strip() if len(parts) > 1 else ""
-        if not re.search(r"\w", line):
+        if not re.search(r"\w", line) or line.rstrip("：:").strip().casefold() in _FRAMING:
             continue
         # Move a citation immediately after punctuation onto its sentence.
         line = re.sub(r"([。！？.!?])\s*((?:\[\d+\]\s*)+)", r" \2\1 ", line)
-        sentences = re.split(r"(?<=[。！？])(?!(?:\s*\[))|(?<=[.!?])\s+(?=[A-Z\u4e00-\u9fff])", line)
+        sentences = re.split(r"(?<=[。！？；;])(?!(?:\s*\[))|(?<=[.!?])\s+(?=[A-Z\u4e00-\u9fff])", line)
         yield [sentence.strip() for sentence in sentences if re.search(r"\w", sentence)]
 
 
@@ -78,7 +119,7 @@ NEGATION = re.compile(
 
 
 def _normalized(text):
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).strip(' 。.!！?？"“”')
+    return display_excerpt(unicodedata.normalize("NFKC", text)).casefold().strip(' 。.!！?？"“”')
 
 
 def _statements_with_refs(answer, by_id):
@@ -92,7 +133,9 @@ def _statements_with_refs(answer, by_id):
             terminal = list(dict.fromkeys(map(int, CITATION.findall(sentences[-1]))))
         for line in sentences:
             refs = list(dict.fromkeys(map(int, CITATION.findall(line))))
-            statement = CITATION.sub("", line).strip(" 。.!！")
+            statement = CITATION.sub("", line).strip(" 。.!！；;")
+            if not refs and is_evidence_gap(statement):
+                continue
             if not refs and terminal:
                 refs = [i for i in terminal if i in by_id and any(
                     _normalized(statement) == _normalized(part)
@@ -199,6 +242,18 @@ def _lost_negation(statement, sentences):
     return False
 
 
+def statement_support(statement, quotes):
+    """Check literal support, numerical qualifiers and polarity in the given original sentences."""
+    sentences = [part.strip() for quote in quotes for part in SENTENCE_BREAK.split(quote) if part.strip()]
+    exact = bool(statement) and any(_normalized(statement) == _normalized(part) for part in sentences)
+    numeric = _numeric_support(statement, sentences)
+    if exact:
+        return "supported", "matched" if _numbers(statement) else numeric, True
+    if numeric == "conflict" or _lost_negation(statement, sentences):
+        return "conflict", numeric, False
+    return ("partial" if numeric in ("matched", "not_applicable") else "insufficient"), numeric, False
+
+
 def verify_answer(answer, sources, *, semantic_model=None):
     by_id = {s["citation_index"]: s for s in sources}
     verdicts, pending = [], []
@@ -209,18 +264,9 @@ def verify_answer(answer, sources, *, semantic_model=None):
                    and all(p.get("source_hash_verified") and p.get("page_number") and p.get("evidence_text")
                            and p.get("char_end", 0) > p.get("char_start", 0) for p in spans))
         quotes = [p["evidence_text"] for p in spans if p.get("evidence_text")]
-        sentences = [part.strip() for quote in quotes for part in SENTENCE_BREAK.split(quote) if part.strip()]
-        exact = bool(statement) and any(_normalized(statement) == _normalized(part) for part in sentences)
-        numeric = _numeric_support(statement, sentences)
-        status = "insufficient"
-        if located and exact:
-            status = "supported"
-            if _numbers(statement):
-                numeric = "matched"
-        elif located and (numeric == "conflict" or _lost_negation(statement, sentences)):
-            status = "conflict"
-        elif located and numeric in ("matched", "not_applicable"):
-            status = "partial"
+        status, numeric, exact = statement_support(statement, quotes)
+        if not located:
+            status = "insufficient"
         verdicts.append({"statement": statement, "citation_indices": refs, "citation_exists": present,
                          "source_located": located, "numerical_check": numeric, "status": status,
                          "semantic_check": "extractive" if located and exact else "not_run"})

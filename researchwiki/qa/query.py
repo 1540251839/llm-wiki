@@ -5,6 +5,7 @@ import json
 import re
 
 from .retrieval import ALIASES
+from .method_relevance import handling_target
 
 
 ACADEMIC_TERMS = {
@@ -80,6 +81,9 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
     queries = [question, standalone]
     if en:
         queries.append(" ".join([*anchors, *en])[:800])
+    if handling_target(standalone):
+        # Keep generic method/approach terms out of this additional recall channel.
+        queries.append("noise noisy denoising mislabeled")
     strategy = "rules"
     if intent == "literature_comparison" and model and model.enabled:
         try:
