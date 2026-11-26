@@ -24,7 +24,7 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
     budget = max(0, maximum - reserve - overhead)
     scope = set(value.get("source_ids") or ())
     unrepresented = {span.get("source_id") for item in results for span in (item.get("sources") or [])} & scope
-    unread_sections = {item["section"] for item in results
+    unread_sections = {(item["sources"][0]["source_id"], item["section"]) for item in results if item.get("sources")
                        if "paper_section" in (item.get("retrieval_signals") or ()) and item.get("section")}
     pieces, included = [], []
     used, evidence_count = 0, 0
@@ -41,7 +41,8 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             continue
         owners = {span.get("source_id") for span in (item.get("sources") or [])}
         slots = max(1, len(unrepresented) + int(bool(unrepresented) and not owners & unrepresented))
-        if item.get("section") in unread_sections:
+        section_key = (next(iter(owners), None), item.get("section"))
+        if section_key in unread_sections:
             slots = max(slots, len(unread_sections))
         capacity = min(per_object, budget - used - 8)
         if capacity <= 0:
@@ -144,7 +145,7 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             next_number += 1
         pieces.append(block)
         included.append({**item, "citation_index": number, "context_excerpt": excerpt, "context_sources": selected})
-        unread_sections.discard(item.get("section"))
+        unread_sections.discard(section_key)
         unrepresented.difference_update(span.get("source_id") for span in selected)
         evidence_count += len(selected)
         used += len(block) + 8

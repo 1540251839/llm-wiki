@@ -10,7 +10,7 @@ from .dataset_relevance import dataset_identity_question
 
 
 ACADEMIC_TERMS = {
-    **ALIASES, "证据学习": ("evidential deep learning",), "标签噪声": ("label noise", "noisy labels"),
+    **ALIASES, "知识图谱": ("knowledge graph", "knowledge-guided"), "准确率": ("accuracy",), "证据学习": ("evidential deep learning",), "标签噪声": ("label noise", "noisy labels"),
     "消融": ("ablation",), "损失函数": ("loss function",), "数据划分": ("dataset split",),
     "创新": ("contribution",), "谣言检测": ("rumor detection",), "仇恨言论检测": ("hate speech detection",), "情感分析": ("sentiment analysis",),
 }
@@ -36,6 +36,19 @@ def classify_research_intent(question):
         if pattern.search(question):
             return name
     return "research_overview"
+
+
+def reading_depth(question, intent):
+    if re.search(r"多少|数值|准确率|哪一年|几小时|哪个数据集|\b(?:how many|how much|what accuracy|what year)\b", question, re.I):
+        return "sentence"
+    if re.search(r"模块|具体机制|损失函数|编码器|什么是|定义|\b(?:module|encoder|definition)\b", question, re.I):
+        return "passage"
+    if intent in {"literature_comparison", "research_ideation"} or re.search(
+        r"方法|架构|模型框架|怎么做|如何利用|综述|局限|不足|创新|详细|实验分析|主要贡献|"
+        r"\b(?:architecture|methods?|survey|overview|limitations?|framework|in detail)\b", question, re.I
+    ):
+        return "section"
+    return "passage"
 
 
 def _anchors(text, aliases, *, catalog_only=False):
@@ -133,6 +146,6 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
         except (ValueError, TypeError, AttributeError, RuntimeError, OSError):
             strategy = "rules_fallback"
     return {"original_question": question, "standalone_question": standalone, "intent": intent,
-            "research_intent": research_intent, "research_facets": research_facets,
+            "research_intent": research_intent, "reading_depth": reading_depth(question, research_intent), "research_facets": research_facets,
             "keywords_zh": zh, "keywords_en": en, "entities": anchors,
             "queries": list(dict.fromkeys(queries)), "target_sections": sections, "strategy": strategy}

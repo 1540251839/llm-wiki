@@ -207,7 +207,7 @@ def resolve_reading_scope(db, plan, selected, history):
     return None, bool(intent and (singular or explicit_named and not scope))
 
 
-def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None):
+def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None, documents=None):
     if scope == "wiki":
         return None
     sid, intent, residual = target["source_id"], target["intent"], target["query"]
@@ -217,7 +217,7 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
     ).fetchone()
     if not state or paper.get("status") == "DELETED":
         return None
-    cache = {}
+    cache = {} if documents is None else documents
     opened = verified_document(config, db, sid, state["parser_id"], cache)
     if not opened or opened[0].parser_version != state["parser_version"]:
         return None
@@ -250,6 +250,7 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
             roles[heading] = role
     order = {
         "methods": ["methods", "overview", "intro"],
+        "overview": ["overview", "methods", "intro"],
         "module": ["methods", "overview"],
         "experiments": ["experiments", "overview"],
         "limitations": ["limitations", "conclusion", "methods"],

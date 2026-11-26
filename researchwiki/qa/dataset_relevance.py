@@ -78,7 +78,7 @@ def _stated_topic(question):
     return ""
 
 
-def dataset_scope(database, question, pages):
+def dataset_scope(database, question, pages, *, include_originals=False):
     """Topic aliases route to papers. The membership itself is never cited."""
     from .query import ACADEMIC_TERMS
     matched = {}
@@ -108,6 +108,18 @@ def dataset_scope(database, question, pages):
         title = str(paper.get("title") or "")
         if any(_matches(title, term) or (term.isascii() and _words(term) and _words(term) <= _words(title)) for term in phrases):
             ids.add(paper["id"])
+    if include_originals:
+        # A topical abstract can establish scope even before its Wiki exists. A bibliography
+        # or an incidental comparison mentioning the same task cannot establish membership.
+        for term in sorted(phrases, key=lambda value: (-len(value), value))[:3]:
+            for row in database.search_source_chunks(term, 24):
+                if row["source_id"] in ids or row["page_number"] != 1:
+                    continue
+                sentences = re.split(r"[.!?。！？](?:\s+|$)", " ".join(row["content"].split()))
+                if any(_matches(sentence, term) and re.search(
+                    r"\bwe (?:propose|present|study|investigate|address|introduce|focus)|"
+                    r"this (?:paper|work|study)|本文|本研究|我们提出", sentence, re.I) for sentence in sentences):
+                    ids.add(row["source_id"])
     return ids
 
 

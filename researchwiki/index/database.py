@@ -586,6 +586,28 @@ class Database:
         center["neighbors"] = [item for item in values if item and item["chunk_index"] != chunk_index]
         return center
 
+    def read_source_sections(self, source_id, sections, max_chars):
+        """Return bounded, located children spread across matching indexed headings."""
+        names = [str(name).casefold() for name in sections if name][:12]
+        if not names or max_chars <= 0:
+            return []
+        match = " OR ".join("instr(lower(c.section), ?) > 0" for _ in names)
+        rows = self.conn.execute(
+            """SELECT * FROM (SELECT c.*, p.title, s.sha256, s.raw_path, s.original_name,
+               row_number() OVER (PARTITION BY c.section ORDER BY c.page_number,c.chunk_index) AS position
+               FROM source_chunks c JOIN sources s ON c.source_id=s.id LEFT JOIN papers p ON p.id=s.id
+               WHERE c.source_id=? AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED' AND ("""
+            + match + ")) ORDER BY position,page_number,chunk_index LIMIT 64", [source_id, *names])
+        result, cache = [], {}
+        for row in rows:
+            if len(row["content"]) > max_chars:
+                continue
+            verified = self._validated_source_chunk(dict(row), cache)
+            if verified:
+                result.append(verified)
+                max_chars -= len(row["content"])
+        return result
+
     def preview_source_chunks(self, source_id: str, limit: int, offset: int) -> Dict[str, Any]:
         """Page through the stored index, checking all returned slices against the same parsed original."""
         total = self.count_source_chunks(source_id)

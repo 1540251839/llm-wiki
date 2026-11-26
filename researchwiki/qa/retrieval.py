@@ -535,7 +535,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
                 key = str((config.root / path).resolve())
                 if key in manifest_pages:
                     active_entities[key] = manifest_pages[key]
-        topic_ids = dataset_scope(database, residual, active_entities)
+        topic_ids = dataset_scope(database, residual, active_entities,
+                                  include_originals=run.name == "A2" and evidence_scope != "wiki")
         if topic_ids is not None:
             source_ids = sorted(topic_ids) if source_ids is None else [sid for sid in source_ids if sid in topic_ids]
         queries = list(dict.fromkeys([*queries, DATASET_RECALL_QUERY]))

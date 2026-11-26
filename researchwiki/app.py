@@ -802,22 +802,36 @@ def _answer_evidence(config: Config, question: str, top_k: Optional[int], eviden
                              model=LLMClient(config.llm) if config.retrieval.get("query_rewrite", True) else None)
         if on_stage:
             on_stage({"stage": "query_understanding", "status": "completed", "query_plan": plan.copy()})
-        from .qa.paper_reading import paper_sections, reading_intent, resolve_reading_scope
-        if config.qa.get("paper_reading") != "off" and reading_intent(question):
-            target, ambiguous = resolve_reading_scope(db, plan, source_ids, history)
-            if ambiguous and on_stage:
+        from .qa.paper_reading import resolve_reading_scope
+        from .qa.adaptive_reading import expand_plan
+        from .qa.method_relevance import handling_target
+        from .qa.dataset_relevance import dataset_identity_question
+
+        limit = top_k or config.top_k
+        adaptive = (config.qa.get("paper_reading") != "off" and evidence_scope != "wiki"
+                    and config.retrieval.get("evidence_strategy", "A2") == "A2"
+                    and not handling_target(question) and not dataset_identity_question(question))
+        target, ambiguous = resolve_reading_scope(db, plan, source_ids, history) if adaptive else (None, False)
+        if ambiguous:
+            if on_stage:
                 on_stage({"stage": "paper_clarification", "message": "请选择或写出要解读的论文。"})
-                return []
-            reading = paper_sections(config, db, target, evidence_scope, limit=top_k) if target else None
-            if reading:
-                rows, outline = reading
-                if on_stage:
-                    on_stage({**outline, "target": target})
-                    on_stage({"stage": "source_coverage", "coverage": [{"source_id": outline["source_id"], "has_candidate": True}]})
-                return rows
-        rows = retrieve_plan(config, db, plan, top_k or config.top_k, evidence_scope, source_ids, on_stage)
+            return []
+        adaptive = adaptive and (target is not None or config.qa.get("augmented_variant") == "B3")
+        scope = [target["source_id"]] if target else source_ids
+        cache = {}
+        pool = max(limit, min(24, limit * 2)) if adaptive and plan["reading_depth"] == "section" else limit
+        rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
+        if adaptive:
+            if history and not target and REFERENCE.search(question) and len(plan.get("entities", [])) == 1:
+                prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]
+                if prior_scope:
+                    scope = prior_scope
+            rows = expand_plan(config, db, rows, plan, evidence_scope, scope, target, limit, cache, on_stage)
         if on_stage:
-            on_stage({"stage": "source_coverage", "coverage": plan["coverage"]})
+            owners = {row["sources"][0]["source_id"] for row in rows}
+            coverage = ([{"source_id": sid, "has_candidate": sid in owners} for sid in source_ids]
+                        if source_ids is not None else plan["coverage"])
+            on_stage({"stage": "source_coverage", "coverage": coverage})
         return rows
     finally:
         db.close()
@@ -975,7 +989,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     outline = next((s for s in trace if s.get("stage") == "paper_reading"), None)
     candidates = results
     standalone = plan.get("standalone_question", question)
-    intent = None
+    intent = plan.get("research_intent") if variant == "B3" else None
     if not outline and (not guard or can_resolve) and variant in {"B4", "B5"}:
         from .qa.evidence_refiner import refine_evidence, wiki_navigation
         from .qa.query import classify_research_intent
@@ -1004,7 +1018,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     options = {
         **config.retrieval, **config.qa, "answer_policy": policy, "qa_variant": variant,
         "source_restricted": restricted, "research_intent": intent,
-        "top_k": len(results) if outline else top_k or config.top_k, "wiki_language": config.wiki_language,
+        "top_k": len(results) if outline or any(s.get("stage") == "adaptive_reading" for s in trace) else top_k or config.top_k, "wiki_language": config.wiki_language,
         "source_ids": [r["source_id"] for r in coverage], "no_method_evidence": relevance_reason == "no_method_evidence",
         "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
         "evidence_needs": needs.get("items", []), "semantic_verification": semantic_verification,
