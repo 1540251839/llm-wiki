@@ -144,6 +144,17 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 - 每个证据对象有独立编号，同一论文的不同片段不会按文件身份压成一个引用。证据卡回查原文哈希、解析器名称与版本、页码和字符位置。
 - 未配置回答模型时返回可核对摘录；无证据拒答。模型生成失败或引用无效时发送 reset 并回退；浏览器断流或用户停止时清除未完成回答、保留证据。编号有效不等于每个模型推断都通过语义核验。
 
+### 分块预览、解析增强与证据筛选
+
+在「资料中心 → 详情 → 原文检索分块」可查看命中的子块及其父块、页码和字符范围，点击「核对精确片段」可读取对应原文。问答完成后展开「查看检索过程」，可按证据查看召回渠道、各渠道名次、上下文取舍与正文引用。
+
+- `retrieval.diagnostics` 默认开启。分页只读接口为 `GET /api/documents/{source_id}/chunks?offset=0&limit=8`。
+- 在问答页勾选「按研究要点筛选证据（本地）」可逐题试用。普通问答和 SSE 均接受 `"evidence_selection": true` 或 `false`。省略时沿用 `retrieval.evidence_selection`，默认为关闭。筛选在引用编号前完成，综合匹配词、研究要点、论文覆盖和重复片段，不增加模型请求。
+- PDF 可选 Docling 结构预览。在运行服务的虚拟环境执行 `python -m pip install -e '.[docling]'`，在 `config.yaml` 中开启 `parser.docling.enabled`，重启后到 PDF 详情展开「PDF 结构与原文对齐」，按需生成。空的 `artifacts_path` 使用原生文字模式。填写已备好的本地 Docling 模型目录可请求版面、表格和公式处理。点击生成才执行转换，页面只为通过原件对齐的项提供引用定位。
+- 结构接口为 `GET /api/documents/{source_id}/structure`（读取）及 `POST /api/documents/{source_id}/structure`（本机生成）。侧存文件位于 `data/docling_structure/`。既有资料可直接使用这些入口。
+
+分阶段实测数据与复现命令见[解析、检索及图路径实验](benchmarks/README.md)。
+
 ## 图谱浏览
 
 - 科研知识地图左侧选择研究范围，中间探索图谱，右侧阅读 Wiki 摘要、原文摘录和带页码的证据。窄屏可折叠导航。默认使用离线 SVG，也可手动启用 G6。
@@ -158,6 +169,18 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 - **关系证据**区分原文支持、待核验关联与派生导航。方法提出、使用、比较和数据集用途等事实关系要求可回查的论断与明确角色。库内引用单独核对参考文献里的 DOI 或完整题名。点击引用边可定位引用方的 PDF 页和字符片段。
 
 基础导入默认只生成资料卡和原文索引。有出版方著录时，可在本机 `data/catalog/<PDF 的 SHA-256>.json` 放置 `source_hash`、`url`（出版记录 HTTPS 地址）、`title`、`authors`、`year` 和可选的 `doi`。系统同时核对文件身份与完整题名。可选的 `headings` 数组用于本库人工标引，例如 `{"type":"topic","name":"方面级情感分析","phrase":"aspect-based sentiment analysis"}`。重新编译时，基础资料卡只采用能在原文首页匹配到短语的标引词，供 Wiki 和社区导航使用。
+
+### 跨论文图路径检索实验
+
+`POST /api/graph/retrieval` 提供独立、离线的候选证据检索。下例查找有原文支持的共享数据集关系。
+
+```bash
+curl -sS http://127.0.0.1:8765/api/graph/retrieval \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"哪些论文在 Weibo 数据集上进行测试？","strategy":"paths","bridge_type":"dataset","entity":"Weibo","top_k":5}'
+```
+
+对照时可将 `strategy` 切换为 `baseline`（原文和 Wiki）或 `neighbors`（加入 Wiki 邻居）。`paths` 支持 `dataset` 和 `method`，使用两篇论文各自已审核并可定位的原文建立路径。可用 `source_ids` 限定范围。找不到双边证据时，`paths` 数组为空，`evidence` 仍可包含检索命中的原文。只有用户指定两篇论文的具体实验记录 `measurements` 时，接口才检查实验可比性。
 
 ## CLI 与任务 API
 

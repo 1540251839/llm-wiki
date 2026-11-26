@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261125-note-links" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261126-evidence" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261125-graph-evolution" />
   </head>
   <body>
@@ -167,6 +167,7 @@
                 </details>
                 <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option></select></label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-semantic"> 使用模型复核语义支持（额外请求）</label>
+                <label class="ask-verifier"><input type="checkbox" id="ask-evidence-selection"> 按研究要点筛选证据（本地）</label>
                 <textarea id="ask-input" rows="3" minlength="2" maxlength="4000" placeholder="提问，例如：这些论文如何处理标签噪声？" required></textarea>
                 <div class="ask-actions"><span id="ask-mode">没有证据时将明确拒答</span><div class="top-actions"><button class="secondary hidden" id="ask-stop" type="button">停止</button><button class="primary" id="ask-submit" type="submit">检索并回答 ↗</button></div></div>
               </form>
@@ -433,9 +434,11 @@
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/assets/experiments.js?v=1" defer></script>
+  <script src="/assets/chunk-diagnostics.js?v=1" defer></script>
+  <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
   <script src="/assets/research-notes.js?v=20261125-note-links" defer></script>
-  <script src="/assets/app.js?v=20261126-qa-feedback" defer></script>
+  <script src="/assets/app.js?v=20261126-evidence" defer></script>
   </body>
 </html>

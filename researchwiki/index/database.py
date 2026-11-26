@@ -90,14 +90,23 @@ class IngestJobConflict(ValueError):
 
 
 class Database:
-    def __init__(self, path: Union[str, Path]):
+    def __init__(self, path: Union[str, Path], *, readonly: bool = False):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(self.path))
+        if readonly:
+            self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        else:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(str(self.path))
         self.conn.row_factory = sqlite3.Row
         self.conn.create_function("normalize_name", 1, lambda value: normalize_name(str(value or "")), deterministic=True)
         self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.execute("PRAGMA foreign_keys=ON")
+        if readonly:
+            tables = {row[0] for row in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.fts_available = "wiki_fts" in tables
+            self.source_fts_available = "source_chunks_fts" in tables
+            self.library_id = self.conn.execute("SELECT value FROM workspace_meta WHERE key='library_id'").fetchone()[0]
+            return
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.fts_available = True
         self.source_fts_available = True
@@ -568,6 +577,33 @@ class Database:
             return {}
         center["neighbors"] = [item for item in values if item and item["chunk_index"] != chunk_index]
         return center
+
+    def preview_source_chunks(self, source_id: str, limit: int, offset: int) -> Dict[str, Any]:
+        """Page through the stored index, checking all returned slices against the same parsed original."""
+        total = self.count_source_chunks(source_id)
+        items, parents, cache = [], {}, {}
+        if total:
+            state = self.conn.execute("SELECT * FROM source_chunk_index_state WHERE source_id=?", (source_id,)).fetchone()
+            if not state or state["source_hash"] != source_id or state["chunk_count"] != total:
+                raise ValueError("原文索引身份已失效，请先重建索引。")
+            rows = self.conn.execute("""SELECT c.*,s.raw_path,s.sha256 FROM source_chunks c
+                JOIN sources s ON s.id=c.source_id WHERE c.source_id=? AND s.deleted_at IS NULL
+                ORDER BY c.page_number,c.chunk_index LIMIT ? OFFSET ?""", (source_id, limit, offset))
+            for row in rows:
+                if (row["sha256"] != source_id or not row["parser_id"] or not row["parser_version"]
+                        or any(row[key] != state[key] for key in ("parser_id", "parser_version", "chunker_version"))):
+                    raise ValueError("分块索引版本已失效，请先重建索引。")
+                item = self._validated_source_chunk(dict(row), cache)
+                if not item:
+                    raise ValueError("原文件、解析版本或片段位置未通过核对。")
+                parent_key = item["parent_chunk_id"]
+                if parent_key and parent_key not in parents:
+                    parents[parent_key] = {"char_start": item["parent_char_start"], "char_end": item["parent_char_end"],
+                                           "text": item["parent_content"]}
+                items.append({key: item[key] for key in ("page_number", "chunk_index", "char_start", "char_end",
+                    "content", "section", "splitter_tier", "parent_chunk_id", "parser_id", "parser_version", "locator")})
+        return {"source_id": source_id, "total": total, "offset": offset, "limit": limit,
+                "items": items, "parents": parents}
 
     def search_source_chunks(self, query: str, limit: int = 8, source_id: str = "") -> List[Dict[str, Any]]:
         """Retrieve immutable source excerpts independently of Wiki generation."""

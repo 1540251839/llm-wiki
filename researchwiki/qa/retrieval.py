@@ -180,7 +180,7 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     on_stage: Optional[Callable[[Dict[str, Any]], None]] = None,
                     source_id: str = "", validated_documents: Optional[dict] = None,
                     query_vectors: Optional[dict] = None, local_rank_only: bool = False,
-                    claims_by_path: Optional[dict] = None) -> List[Dict[str, Any]]:
+                    claims_by_path: Optional[dict] = None, candidate_limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """Recall supported Wiki claims and exact original-text spans in one pass.
 
     A retrieval identity names an evidence object, never a shared SQLite integer
@@ -294,7 +294,7 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             continue
         expanded_keys.add(item["retrieval_key"])
         expanded.append(item)
-    selected = expanded[:top_k]
+    selected = expanded[:candidate_limit or top_k]
     if top_k >= 2 and selected:
         for kind in ("supported_claim", "raw_excerpt"):
             if not any(item.get("evidence_type") == kind for item in selected):
@@ -383,6 +383,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
         # papers (including resolved follow-ups) may narrow it further.
         source_ids = sorted(named) if source_ids is None else [sid for sid in source_ids if sid in named]
     scopes = source_ids if source_ids is not None else [""]
+    focused = config.retrieval.get("evidence_selection") is True
+    pool_size = min(100, top_k * 3) if focused else top_k
     documents, vectors, pools = {}, {}, {}
     multiple = len(scopes) * len(queries) > 1
     constant = fusion_settings(config.retrieval.get("fusion"))["rank_constant"]
@@ -397,7 +399,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
         for query in queries:
             rows = retrieve_hybrid(config, database, query, max(top_k, 8) if multiple else top_k,
                                    evidence_scope, on_stage, source_id=sid, validated_documents=documents,
-                                   query_vectors=vectors, local_rank_only=multiple, claims_by_path=claims_by_path)
+                                   query_vectors=vectors, local_rank_only=multiple, claims_by_path=claims_by_path,
+                                   candidate_limit=pool_size if focused else None)
             for rank, row in enumerate(rows,1):
                 key = row["retrieval_key"]
                 section = " ".join(str(s.get("section") or "") for s in row.get("sources") or []).casefold()
@@ -406,18 +409,29 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
                 items.setdefault(key,row)
         pools[sid] = [items[k] for k in sorted(items, key=lambda k: -scores[k])]
     if not multiple:
-        selected = next(iter(pools.values()), [])[:top_k]
+        selected = next(iter(pools.values()), [])[:pool_size]
     else:
         # Interleave candidates before the bounded reranker so a prolific paper cannot starve others.
         from itertools import zip_longest
         candidates = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None]
-        ranked, _ = rank_evidence(plan["standalone_question"], candidates, max(top_k, len(scopes)), config.retrieval)
+        ranked, _ = rank_evidence(plan["standalone_question"], candidates, max(pool_size, len(scopes)), config.retrieval)
         if source_ids is None:
-            selected = ranked[:top_k]
+            selected = ranked[:pool_size]
         else:
             ranked_keys = {row["retrieval_key"]: i for i,row in enumerate(ranked)}
             for pool in pools.values():
                 pool.sort(key=lambda r: ranked_keys.get(r["retrieval_key"], len(ranked)))
-            selected = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None][:top_k]
+            selected = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None][:pool_size]
     plan["coverage"] = [{"source_id": sid, "has_candidate": bool(pool)} for sid,pool in pools.items() if sid]
+    if focused:
+        from .evidence_selection import select_evidence
+        try:
+            selected, selection_trace = select_evidence(plan, selected, top_k, source_ids)
+        except (ArithmeticError, KeyError, TypeError, ValueError, RuntimeError):
+            # Ranking features are optional. The upstream pool already passed original-source validation.
+            selection_trace = {"stage": "evidence_selection", "status": "fallback", "candidates": len(selected),
+                               "selected": min(top_k, len(selected)), "extra_model_calls": 0}
+            selected = selected[:top_k]
+        if on_stage:
+            on_stage(selection_trace)
     return selected

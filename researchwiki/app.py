@@ -10,6 +10,7 @@ import uuid
 import shutil
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from queue import Empty, Queue
 from threading import Event
 from datetime import datetime, timezone
@@ -636,6 +637,7 @@ def delete_source(config: Config, source_id: str, delete_raw: bool = True) -> Di
             config.root / "data" / "bibliography" / (source_id + ".json"),
             config.root / "data" / "catalog" / (source_id + ".json"),
             config.root / "data" / "experiments" / (source_id + ".json"),
+            config.root / "data" / "docling_structure" / (source_id + ".json"),
         ]
         if re.fullmatch(r"[a-f0-9]{64}", source_id):
             candidates.append(config.root / "data" / "ingest_checkpoints" / source_id)
@@ -818,10 +820,46 @@ def do_ask_with_metadata(config: Config, question: str, top_k: Optional[int] = N
     raise RuntimeError("Answer pipeline did not return a result")
 
 
+def _body_citations(answer):
+    return {n for check in answer.get("checks", []) for n in check["citation_indices"]}
+
+
+def _source_coverage(coverage, context_sources, answer):
+    used = _body_citations(answer)
+    in_context = {p["source_id"] for obj in context_sources for p in obj["provenance"]}
+    cited = {p["source_id"] for obj in answer["sources"] if obj["citation_index"] in used for p in obj["provenance"]}
+    # Older clients use 'included' for cards returned with the final answer.
+    returned = {p["source_id"] for obj in answer["sources"] for p in obj["provenance"]}
+    return [{**r, "included": r["source_id"] in returned, "in_context": r["source_id"] in in_context,
+             "cited": r["source_id"] in cited} for r in coverage]
+
+
+def _evidence_flow(results, context_sources, answer):
+    packed = {obj["retrieval_key"]: obj for obj in context_sources}
+    cited = _body_citations(answer)
+    flow = []
+    for rank, row in enumerate(results, 1):
+        key = row.get("retrieval_key")
+        evidence = packed.get(key, {})
+        number = evidence.get("citation_index")
+        # Use the actual context choice after the budget may have restored the matched child.
+        expansion = evidence.get("expansion", row.get("expansion")) or {}
+        span = (evidence.get("provenance") or row.get("sources") or [{}])[0]
+        flow.append({"retrieval_key": key, "rank": rank, "title": row.get("title"),
+                     "source_id": span.get("source_id"), "locator": span.get("locator"), "claim_id": row.get("claim_id"),
+                     "signals": row.get("retrieval_signals", []), "rrf_ranks": row.get("signal_ranks", {}),
+                     "expansion": expansion.get("kind"), "citation_index": number,
+                     "in_context": number is not None, "cited": number in cited})
+    return {"stage": "evidence_flow", "items": flow, "status": "completed"}
+
+
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
-                     *, source_ids=None, history=(), conversation_id=None, semantic_verification=False):
+                     *, source_ids=None, history=(), conversation_id=None, semantic_verification=False,
+                     evidence_selection=None):
     if evidence_scope not in {"hybrid", "wiki"}:
         raise ValueError("evidence_scope must be hybrid or wiki")
+    if evidence_selection is not None:
+        config = replace(config, retrieval={**config.retrieval, "evidence_selection": evidence_selection})
     trace = []
     results = []
     guard = classify_question(question)
@@ -856,13 +894,20 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     yield {"event": "status", "data": {"stage": "context_assembly", "message": "正在按预算整理证据与引用"}}
     plan = next((stage["query_plan"] for stage in trace if "query_plan" in stage), {})
     coverage = next((stage["coverage"] for stage in trace if "coverage" in stage), [])
+    context_sources = []
     for item in answer_events(plan.get("standalone_question", question), results, LLMClient(config.llm),
                               context_config={**config.retrieval, "top_k": top_k or config.top_k,
                                               "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
                                               "semantic_verification": semantic_verification}):
+        if item["event"] == "sources":
+            context_sources = item["data"]["sources"]
         if item["event"] == "result":
-            used = {s["source_id"] for obj in item["data"]["sources"] for s in obj["provenance"]}
-            item["data"]["source_coverage"] = [{**r, "included": r["source_id"] in used} for r in coverage]
+            answer = item["data"]
+            if results and config.retrieval.get("diagnostics", True):
+                stage = _evidence_flow(results, context_sources, answer)
+                trace.append(stage)
+                yield {"event": "status", "data": stage}
+            answer["source_coverage"] = _source_coverage(coverage, context_sources, answer)
             item["data"]["query_plan"] = plan
             item["data"]["conversation_id"] = conversation_id
             item["data"]["retrieval_trace"] = trace

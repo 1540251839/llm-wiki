@@ -1,0 +1,136 @@
+{
+  "strategy": "baseline",
+  "dev_sha256": "2ae7ee62a65b1c4225791c70de80c2aad4e8998cf1fd4f09a53103db4f21af93",
+  "top_k": 5,
+  "answer_mode": "offline_excerpts",
+  "metrics": {
+    "evidence_recall_at_5": {
+      "n": 11,
+      "mean": 0.5455
+    },
+    "paragraph_f1_at_5": {
+      "n": 11,
+      "mean": 0.0815
+    },
+    "answer_token_f1": {
+      "n": 11,
+      "mean": 0.1099
+    },
+    "gold_paragraph_citation_fraction": {
+      "n": 11,
+      "mean": 0.15
+    }
+  },
+  "cases": [
+    {
+      "paper": "1503.00841",
+      "question": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 0.0,
+      "paragraph_f1_at_5": 0.0,
+      "answer_token_f1": 0.0223463687150838,
+      "gold_paragraph_citation_fraction": 0.0,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1503.00841",
+      "question": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.13333333333333333,
+      "answer_token_f1": 0.2549019607843137,
+      "gold_paragraph_citation_fraction": 0.25,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1601.02403",
+      "question": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 0.0,
+      "paragraph_f1_at_5": 0.0,
+      "answer_token_f1": 0.0,
+      "gold_paragraph_citation_fraction": 0.0,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1601.02403",
+      "question": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.25,
+      "answer_token_f1": 0.06,
+      "gold_paragraph_citation_fraction": 0.2,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.01514",
+      "question": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.10526315789473684,
+      "answer_token_f1": 0.34065934065934067,
+      "gold_paragraph_citation_fraction": 0.2,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.01514",
+      "question": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.14285714285714285,
+      "answer_token_f1": 0.03636363636363636,
+      "gold_paragraph_citation_fraction": 0.2,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.01987",
+      "question": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 0.0,
+      "paragraph_f1_at_5": 0.0,
+      "answer_token_f1": 0.0,
+      "gold_paragraph_citation_fraction": 0.0,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.08594",
+      "question": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.1111111111111111,
+      "answer_token_f1": 0.022727272727272728,
+      "gold_paragraph_citation_fraction": 0.2,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.08594",
+      "question": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 1.0,
+      "paragraph_f1_at_5": 0.15384615384615385,
+      "answer_token_f1": 0.29411764705882354,
+      "gold_paragraph_citation_fraction": 0.6,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.09631",
+      "question": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 0.0,
+      "paragraph_f1_at_5": 0.0,
+      "answer_token_f1": 0.1593625498007968,
+      "gold_paragraph_citation_fraction": 0.0,
+      "fallback_reason": null
+    },
+    {
+      "paper": "1603.09631",
+      "question": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "mode": "local_evidence",
+      "evidence_recall_at_5": 0.0,
+      "paragraph_f1_at_5": 0.0,
+      "answer_token_f1": 0.017937219730941704,
+      "gold_paragraph_citation_fraction": 0.0,
+      "fallback_reason": null
+    }
+  ]
+}

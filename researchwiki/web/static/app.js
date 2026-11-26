@@ -123,6 +123,8 @@ async function loadHealth() {
   try {
     const health = await api("/api/health");
     state.health = health;
+    const selector = $("#ask-evidence-selection");
+    if (selector && !selector.dataset.changed) selector.checked = health.retrieval?.evidence_selection === true;
     syncLibraryIdentity(health.storage?.library_id);
     state.modelConfigured = Boolean(health.llm?.configured);
     $("#api-dot").className = "system-dot online";
@@ -271,6 +273,7 @@ async function openDocument(id) {
   if (!dialog.open) dialog.showModal();
   try {
     const item = await api(`/api/documents/${encodeURIComponent(id)}`);
+    if (state.documentDetailId !== id) return;
     $("#detail-title").textContent = item.title;
     const extraction = item.extraction || {};
     const reasons = item.quality?.reasons || [];
@@ -290,6 +293,8 @@ async function openDocument(id) {
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
       ${renderBibliographicDetails(item)}
+      <div id="document-chunks"></div>
+      <div id="document-structure"></div>
       <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
@@ -311,6 +316,8 @@ async function openDocument(id) {
         ${item.retryable ? `<button class="secondary" id="retry-document-high">高质量重试</button><button class="primary" id="retry-document">标准重试</button>` : ""}
       </div>`;
     if (item.file_type === "pdf") window.ResearchExperiments?.documentPanel($("#document-experiments"), item.id);
+    if (item.file_type === "pdf") window.ResearchStructure?.mount($("#document-structure"), item.id);
+    if (item.chunk_preview_enabled && item.original_text_indexed) window.ResearchDiagnostics?.mount($("#document-chunks"), item.id);
     $$('[data-related-page]', root).forEach((button) => button.addEventListener("click", () => goToWikiPage(button.dataset.relatedPage, button.dataset.relatedTitle)));
     $("#enrich-document")?.addEventListener("click", async () => {
       if (!window.confirm("将调用模型更新自动生成的知识内容；原始英文和人工笔记会保留。继续吗？")) return;
@@ -373,6 +380,7 @@ async function openDocument(id) {
       } catch (error) { toast(error.message); }
     });
   } catch (error) {
+    if (state.documentDetailId !== id) return;
     root.innerHTML = `<div class="empty-state">读取失败：${escapeHTML(error.message)}</div>`;
   }
 }
@@ -1173,6 +1181,7 @@ const ragStageLabels = {
   query_understanding: "分析问题与论文范围", parallel_retrieval: "检索关键词与语义候选",
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
+  evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
   generation: "根据证据组织回答", evidence: "整理本地证据摘录",
 };
 
@@ -1211,7 +1220,7 @@ function renderAnswer(value, result, mode, historical = false) {
   result.innerHTML = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>${presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : ""}<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
   if (value.retrieval_trace?.length) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
-    result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p></details>`);
+    result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
   }
   result.insertAdjacentHTML("beforeend", verificationMarkup(value));
   renderEvidence(value.sources || []);
@@ -1269,6 +1278,7 @@ async function loadAskPapers() {
 }
 
 function askScopeControls() {
+  $("#ask-evidence-selection").addEventListener("change", event => { event.target.dataset.changed = "true"; });
   $("#ask-source-filter").addEventListener("input", drawPaperScope);
   $("#ask-source-clear").addEventListener("click", () => { state.askSources.clear(); drawPaperScope(); });
   $("#ask-source-list").addEventListener("change", event => {
@@ -1292,6 +1302,7 @@ function askPayload(question) {
   if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
     state.askConversation = crypto.randomUUID();
   return {question, evidence_scope: $("#ask-evidence-scope").value,
+    ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
     conversation_id: state.askConversation, history,
     semantic_verification: $("#ask-semantic").checked};
@@ -1302,9 +1313,11 @@ function verificationMarkup(value) {
   const checks = (value.checks || []).map(row => '<li><strong>' + escapeHTML(labels[row.status] || row.status) +
     '</strong> ' + escapeHTML(row.statement) + ' ' + row.citation_indices.map(i =>
       '<button type="button" class="text-button" data-citation="' + Number(i) + '">[' + Number(i) + ']</button>').join(' ') + '</li>').join("");
-  const missing = (value.source_coverage || []).filter(r => !r.included).map(r => {
+  const missing = (value.source_coverage || []).filter(r => !(r.cited ?? r.included)).map(r => {
     const title = state.askPapers.find(p => p.id === r.source_id)?.title || r.source_id.slice(0,12);
-    return '<li>' + escapeHTML(title) + (r.has_candidate ? ' · 本轮答案未引用' : ' · 未找到相关证据') + '</li>';
+    const status = r.in_context ? '已入上下文，正文未引用' : r.has_candidate ?
+      (r.in_context === false ? '已召回，未入上下文' : '本轮答案未引用') : '未找到相关证据';
+    return '<li>' + escapeHTML(title) + ' · ' + status + '</li>';
   }).join("");
   return (missing ? '<div class="notice"><strong>选定论文的证据覆盖</strong><ul>' + missing + '</ul></div>' : '') +
     (checks ? '<details class="ranking-detail"><summary>逐条核对结论与原文</summary><ol class="qa-verdicts">' + checks + '</ol></details>' : '');
