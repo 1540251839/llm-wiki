@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 import shutil
+import sqlite3
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -809,8 +810,9 @@ def _answer_evidence(config: Config, question: str, top_k: Optional[int], eviden
         db.close()
 
 
-def do_ask(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid") -> str:
-    return str(do_ask_with_metadata(config, question, top_k, evidence_scope)["answer"])
+def do_ask(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid", *,
+           answer_policy: Optional[str] = None) -> str:
+    return str(do_ask_with_metadata(config, question, top_k, evidence_scope, answer_policy=answer_policy)["answer"])
 
 
 def do_ask_with_metadata(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid", **options) -> Dict[str, Any]:
@@ -855,7 +857,22 @@ def _evidence_flow(results, context_sources, answer):
 
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
                      *, source_ids=None, history=(), conversation_id=None, semantic_verification=False,
-                     evidence_selection=None, evidence_strategy=None, experiment_ids=None):
+                     evidence_selection=None, evidence_strategy=None, experiment_ids=None, answer_policy=None):
+    from .qa.augmented import paper_only
+
+    policy = config.qa["answer_policy"] if answer_policy is None else answer_policy
+    if policy not in {"augmented", "grounded"}:
+        raise ValueError("answer_policy must be augmented or grounded")
+    variant = config.qa["augmented_variant"] if policy == "augmented" else "B0"
+    restricted = source_ids is not None or paper_only(question, {})
+    if not restricted and REFERENCE.search(question):
+        for turn in reversed(history or ()):
+            previous = turn["question"]
+            if paper_only(previous, {}):
+                restricted = True
+                break
+            if not REFERENCE.search(previous):
+                break
     if evidence_scope not in {"hybrid", "wiki", "raw"}:
         raise ValueError("evidence_scope must be hybrid, wiki or raw")
     from .qa.evidence_strategy import EVIDENCE_STRATEGIES
@@ -882,7 +899,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         comparison = experiment_answer(config, question, source_ids=source_ids,
                                        experiment_ids=experiment_ids, history=history)
         if comparison is not None:
-            comparison.update(conversation_id=conversation_id, retrieval_trace=[stage])
+            comparison.update(conversation_id=conversation_id, retrieval_trace=[stage], answer_policy=policy)
             yield {"event": "sources", "data": {"sources": comparison.get("sources", []),
                                                  "context": comparison.get("context", {})}}
             yield {"event": "delta", "data": {"text": comparison["answer"]}}
@@ -911,6 +928,17 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
                 trace.append(stage)
                 yield {"event": "status", "data": stage}
             results = future.result()
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            if isinstance(exc, InterruptedError):
+                raise
+            stage = {"stage": "retrieval", "status": "failed", "reason": "retrieval_error"}
+            trace.append(stage)
+            yield {"event": "status", "data": stage}
+            message = "本轮论文检索失败，暂时无法核对资料。请稍后重试。"
+            yield {"event": "result", "data": {"mode": "no_evidence", "reason": "retrieval_error",
+                   "answer": message, "answer_policy": policy, "conversation_id": conversation_id,
+                   "sources": [], "claims": [], "checks": [], "statements": [], "retrieval_trace": trace}}
+            return
         finally:
             stopped.set()
             future.cancel()
@@ -921,9 +949,38 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     relevance_reason = next((stage["reason"] for stage in trace
                              if stage.get("stage") == "question_relevance" and stage.get("reason")), None)
     needs = next((stage for stage in reversed(trace) if stage.get("stage") == "evidence_needs"), {})
+    candidates = results
+    standalone = plan.get("standalone_question", question)
+    intent = None
+    if (not guard or can_resolve) and variant in {"B4", "B5"}:
+        from .qa.evidence_refiner import refine_evidence, wiki_navigation
+        from .qa.query import classify_research_intent
+
+        navigation = None
+        if variant == "B5":
+            intent = plan.get("research_intent") or classify_research_intent(standalone)
+            if results and evidence_scope != "raw":
+                try:
+                    db = Database(config.db_path)
+                    try:
+                        navigation = wiki_navigation(config, db, standalone, results, source_ids=source_ids,
+                                                     evidence_scope=evidence_scope)
+                    finally:
+                        db.close()
+                except (OSError, sqlite3.Error, ValueError):
+                    navigation = {"status": "unavailable", "page_count": 0}
+                stage = {"stage": "wiki_navigation", "status": navigation["status"],
+                         "page_count": navigation["page_count"]}
+                trace.append(stage)
+                yield {"event": "status", "data": stage}
+        results, stage = refine_evidence(standalone, candidates, intent=intent, navigation=navigation)
+        trace.append(stage)
+        yield {"event": "status", "data": stage}
     context_sources = []
-    for item in answer_events(plan.get("standalone_question", question), results, LLMClient(config.llm),
-                              context_config={**config.retrieval, "top_k": top_k or config.top_k,
+    for item in answer_events(standalone, results, LLMClient(config.llm),
+                              context_config={**config.retrieval, **config.qa, "answer_policy": policy,
+                                              "qa_variant": variant, "source_restricted": restricted, "research_intent": intent,
+                                              "top_k": top_k or config.top_k,
                                               "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
                                               "no_method_evidence": relevance_reason == "no_method_evidence",
                                               "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
@@ -933,8 +990,9 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
             context_sources = item["data"]["sources"]
         if item["event"] == "result":
             answer = item["data"]
-            if results and config.retrieval.get("diagnostics", True):
-                stage = _evidence_flow(results, context_sources, answer)
+            answer["answer_policy"] = policy
+            if candidates and config.retrieval.get("diagnostics", True):
+                stage = _evidence_flow(candidates, context_sources, answer)
                 trace.append(stage)
                 yield {"event": "status", "data": stage}
             answer["source_coverage"] = _source_coverage(coverage, context_sources, answer)

@@ -13,6 +13,15 @@ wiki:
 database:
   path: ./data/researchwiki.db
 
+qa:
+  answer_policy: augmented  # augmented | grounded
+  fallback_strategy: model
+  allow_general_knowledge: true
+  strict_paper_facts: true
+  citation_repair_attempts: 1
+  compact_review: false  # experimental shorter overview and numbered-sentence review
+  augmented_variant: B3  # B4 adds evidence filtering; B5 also uses Wiki navigation
+
 retrieval:
   top_k: 8
   max_context_chars: 48000

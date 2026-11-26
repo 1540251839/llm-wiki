@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -25,6 +25,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "wiki": {"root": "./wiki", "language": "zh-CN", "extraction_granularity": "standard",
             "community_match_threshold": 0.6},
     "database": {"path": "./data/researchwiki.db"},
+    "qa": {"answer_policy": "augmented", "fallback_strategy": "model",
+           "allow_general_knowledge": True, "strict_paper_facts": True,
+           "citation_repair_attempts": 1, "augmented_variant": "B3", "compact_review": False},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -75,6 +78,7 @@ class Config:
     retrieval: Dict[str, Any]
     ingestion: Dict[str, Any]
     parser: Dict[str, Any]
+    qa: Dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_CONFIG["qa"]))
 
     @property
     def wiki_root(self) -> Path:
@@ -249,6 +253,19 @@ def load_config(root: Union[str, Path] = ".") -> Config:
             base_url="https://api.deepseek.com",
             model=merged["llm"].get("model") if was_deepseek else "deepseek-chat",
         )
+    qa = merged["qa"]
+    if not isinstance(qa, dict) or qa.get("answer_policy") not in ("augmented", "grounded"):
+        raise ValueError("qa.answer_policy must be augmented or grounded")
+    if qa["fallback_strategy"] not in ("model", "fixed") or type(qa["allow_general_knowledge"]) is not bool:
+        raise ValueError("qa.fallback_strategy must be model or fixed and allow_general_knowledge must be boolean")
+    if type(qa["compact_review"]) is not bool:
+        raise ValueError("qa.compact_review must be boolean")
+    if qa["strict_paper_facts"] is not True:
+        raise ValueError("qa.strict_paper_facts must be true")
+    if type(qa["citation_repair_attempts"]) is not int or qa["citation_repair_attempts"] not in (0, 1):
+        raise ValueError("qa.citation_repair_attempts must be 0 or 1")
+    if qa["augmented_variant"] not in ("B1", "B2", "B3", "B4", "B5"):
+        raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
     return Config(
         root=root_path,
         llm=merged["llm"],
@@ -257,4 +274,5 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         retrieval=merged["retrieval"],
         ingestion=merged["ingestion"],
         parser=merged["parser"],
+        qa=qa,
     )

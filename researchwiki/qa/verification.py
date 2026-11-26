@@ -146,15 +146,24 @@ def _statements_with_refs(answer, by_id):
             yield statement, refs
 
 
+_MODEL_VERSION = re.compile(r"\b[A-Za-z][\w]*-[vV]?\d+(?:[.-]\d+)*\b", re.ASCII)
+_DEADLINE = re.compile(r"\bwithin\s+(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b|(\d+(?:\.\d+)?)\s*(?:个)?小时(?:内|以内)", re.I)
+
+
+def _score_text(clause):
+    """Version suffixes identify models and a time limit qualifies a score."""
+    return _MODEL_VERSION.sub(" ", _DEADLINE.sub(" ", clause))
+
+
 def _number_clauses(sentence):
     """Separate parallel measurements, preserving IDs/conditions with their value."""
-    if len(numeric_matches(sentence)) < 2:
+    if len(numeric_matches(_score_text(sentence))) < 2:
         return [sentence]
     # Keep context joined across delimiters when no value precedes them:
     # "on Weibo, test accuracy reached 90%" is one measurement.
     clauses, start = [], 0
     for separator in PAIR_BREAK.finditer(sentence):
-        if _numbers(sentence[start:separator.start()]) and _numbers(sentence[separator.end():]):
+        if _numbers(_score_text(sentence[start:separator.start()])) and _numbers(_score_text(sentence[separator.end():])):
             clauses.append(sentence[start:separator.start()])
             start = separator.end()
     return [*clauses, sentence[start:]]
@@ -175,7 +184,8 @@ def _measurements(sentence):
     previous = [set() for _ in MEASUREMENT_GROUPS]
     identifiers = set()
     for clause in _number_clauses(sentence):
-        values = _numbers(clause)
+        scores = _score_text(clause)
+        values = _numbers(scores)
         if not values:
             continue
         for i, patterns in enumerate(MEASUREMENT_GROUPS):
@@ -186,16 +196,22 @@ def _measurements(sentence):
                  if any(c.isupper() for c in word) and word.casefold() not in
                  {"the", "our", "we", "on", "in", "model", "for", "reported", "using", "there"}
                  and not any(re.fullmatch(pattern, word, re.I) for g in MEASUREMENT_GROUPS for pattern in g.values())}
+        names.update(m[0].casefold() for m in _MODEL_VERSION.finditer(clause))
         if names:
             identifiers = names
         labels = set().union(*previous, identifiers)
-        yield labels, values, len(numeric_matches(clause)) == 1
+        deadlines = {"within_hours:" + (m[1] or m[2]) for m in _DEADLINE.finditer(clause)}
+        yield labels | deadlines, values, len(numeric_matches(scores)) == 1
 
 
 def _numeric_support(statement, sentences):
     """Require each value, unit, metric and named setting in one measurement."""
     if not _numbers(statement):
         return "not_applicable"
+    if not _numbers(_score_text(statement)):
+        # A claim solely about a model version or a deadline still needs to be
+        # verified. Removing qualifiers here must not vacuously confirm it.
+        return "unconfirmed"
     evidence = [(labels, values) for sentence in sentences
                 for labels, values, single_value in _measurements(sentence) if single_value]
     confirmed = True
@@ -203,7 +219,8 @@ def _numeric_support(statement, sentences):
         if not single_value or not labels:
             confirmed = False
             continue
-        comparable = [observed for qualifiers, observed in evidence if labels <= qualifiers]
+        comparable = [observed for qualifiers, observed in evidence if labels <= qualifiers
+                      and not any(tag.startswith("within_hours:") for tag in qualifiers - labels)]
         if comparable:
             if values not in comparable:
                 return "conflict"
@@ -275,6 +292,16 @@ def statement_support(statement, quotes):
     if any(c in {"omitted_condition", "omitted_attribution"} for c in contexts):
         return "insufficient", numeric, False
     return ("partial" if numeric in ("matched", "not_applicable") else "insufficient"), numeric, False
+
+
+def located_span(span):
+    """Check the locator envelope after retrieval has verified the canonical source."""
+    text = span.get("evidence_text")
+    start, end = span.get("char_start"), span.get("char_end")
+    page = span.get("page_number")
+    return (span.get("source_hash_verified") is True and bool(span.get("source_id") or span.get("sha256"))
+            and type(page) is int and page > 0 and isinstance(text, str) and bool(text.strip())
+            and type(start) is int and type(end) is int and start >= 0 and end - start == len(text))
 
 
 def verify_answer(answer, sources, *, semantic_model=None):

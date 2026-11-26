@@ -123,7 +123,10 @@ sandbox.fetch = async()=>({ok:true,body:new ReadableStream({start(c){
   };
   await result["[data-retry-answer]"]({preventDefault(){}});
   assert.deepEqual(sent,{question:original.question,source_ids:["original-paper"],history:original.turn_history,
-    conversation_id:"original-thread",evidence_scope:"wiki",evidence_strategy:"A3"});
+    conversation_id:"original-thread",answer_policy:"grounded",evidence_scope:"wiki",evidence_strategy:"A3"});
+  original.request_options.answer_policy = "augmented";
+  await sandbox.submitQuestion({preventDefault(){}},{},original);
+  assert.equal(sent.answer_policy,"augmented");
   assert.equal($("#ask-input").value,"仍待发送的草稿");
 })().catch(e=>{console.error(e);process.exitCode=1;});
 """

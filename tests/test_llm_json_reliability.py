@@ -20,6 +20,16 @@ class LLMJSONReliabilityTest(unittest.TestCase):
         return LLMClient({"provider": "deepseek", "model": "fixture-model",
                           "api_key": "test-only-secret-key", **values})
 
+    def test_stream_usage_is_read_from_provider_and_is_never_carried_over(self):
+        client = self.client()
+        for usage in ({"total_tokens": 57, "prompt_tokens": 42, "completion_tokens": 15}, {}):
+            chunk = {"choices": [{"delta": {"content": "answer"}, "finish_reason": "stop"}],
+                     "usage": usage or None}
+            stream = io.BytesIO(("data: " + json.dumps(chunk) + "\n\ndata: [DONE]\n").encode())
+            with patch("urllib.request.urlopen", return_value=stream):
+                self.assertEqual(list(client.stream_generate("system", "question")), ["answer"])
+            self.assertEqual(client.last_response_meta["usage"], usage)
+
     def test_request_explicit_token_limit_and_json_mode(self):
         client = self.client()
         with patch("urllib.request.urlopen", return_value=completion('{"title":"Source"}')) as request:

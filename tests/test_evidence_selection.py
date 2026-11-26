@@ -37,7 +37,7 @@ def test_http_selection_flag_is_per_request_and_coverage_counts_body_only(tmp_pa
     ids = []
     for name in ("AlphaBench", "BetaBench"):
         path = tmp_path / (name + ".md")
-        path.write_text("# Benchmark with " + name + "\n\nMethod: Both methods use annotated observations.\n", encoding="utf-8")
+        path.write_text("# Benchmark with " + name + "\n\n## Method\n\nBoth methods use annotated observations.\n", encoding="utf-8")
         ingest(config, path, quality_mode="basic")
         ids.append(hashlib.sha256(path.read_bytes()).hexdigest())
     class Answer:

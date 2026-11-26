@@ -1385,6 +1385,11 @@ button.graph-entity-pill { cursor:pointer; }
 .ask-scope { margin-bottom: .6rem; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
 .ask-scope summary { cursor: pointer; font-size: .85rem; }
 .ask-scope .toolbar { margin-block: .5rem; }
+.ask-policy { display: flex; align-items: center; gap: .8rem; margin-bottom: 1rem; font-weight: 600; }
+.ask-policy select { width: auto; }
+.ask-advanced[open] summary { margin-bottom: .75rem; }
+.ask-advanced label { margin-block: .45rem; }
+.citation-candidates summary { color: var(--muted); cursor: pointer; padding-block: .7rem; }
 #ask-source-list { max-height: 12rem; overflow: auto; }
 #ask-source-list label, #ask-form .ask-verifier { display: flex; align-items: baseline; gap: .45rem; font-size: .8rem; }
 #ask-source-list input, #ask-semantic { width: auto; flex: none; }

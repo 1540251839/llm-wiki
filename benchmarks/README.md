@@ -88,3 +88,20 @@ python benchmarks/research_evidence_online.py --base-url http://127.0.0.1:8765 \
 ```
 
 本轮实测包含九组离线对照、真实 DeepSeek 问答、历史论断迁移与跨论文表格验收。[2026 年 11 月 26 日验收报告](results/trustworthy-evidence-20261126.md)
+
+## 科研问答 B0–B5 与 Oracle
+
+以同一实际 A2 候选池比较回答策略。下列命令需在含相同 PDF、解析记录、Wiki 和已配置 DeepSeek 的工作区运行。`freeze` 会验证 Oracle 对应的原件；`replay` 与 `grade` 会产生在线模型用量。将本轮原始证据和下发提示保存在 Git 忽略的私有目录。已存在的快照不会覆盖，回放会跳过已有结果，复测需要新目录。
+
+```bash
+mkdir -p tmp/qa-policy-run/.baseline
+git archive 6c22207 | tar -x -C tmp/qa-policy-run/.baseline
+PYTHONPATH="$PWD/tmp/qa-policy-run/.baseline" python benchmarks/answer_policies.py freeze --root . --directory tmp/qa-policy-run
+PYTHONPATH="$PWD/tmp/qa-policy-run/.baseline" python benchmarks/answer_policies.py replay --root . --directory tmp/qa-policy-run --groups B0 oracle-B0
+python benchmarks/answer_policies.py replay --root . --directory tmp/qa-policy-run --groups B1 B2 B3 B4 B5 oracle-B5
+python benchmarks/answer_policies.py controls --root . --directory tmp/qa-policy-run --groups B3 B5
+python benchmarks/answer_policy_grading.py grade --root . --directory tmp/qa-policy-run --groups B0 B1 B2 B3 B4 B5 oracle-B0 oracle-B5
+python benchmarks/answer_policy_grading.py summary --root . --directory tmp/qa-policy-run --groups B0 B1 B2 B3 B4 B5 oracle-B0 oracle-B5
+```
+
+默认最多同时运行 3 题，可传 `--workers 1` 顺序调用。可以用 `--ids overview accuracy` 选题。评分模型看到最终答案、题目要点、实际编号和原文，对策略组名盲评。问答调用与评分调用分开统计，供应商未返回用量的流式调用记为缺失。[六组实测和 Oracle 结果](results/answer-policies-20261126.md)
