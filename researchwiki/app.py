@@ -802,9 +802,37 @@ def _answer_evidence(config: Config, question: str, top_k: Optional[int], eviden
                              model=LLMClient(config.llm) if config.retrieval.get("query_rewrite", True) else None)
         if on_stage:
             on_stage({"stage": "query_understanding", "status": "completed", "query_plan": plan.copy()})
-        rows = retrieve_plan(config, db, plan, top_k or config.top_k, evidence_scope, source_ids, on_stage)
+        from .qa.paper_reading import resolve_reading_scope
+        from .qa.adaptive_reading import expand_plan
+        from .qa.method_relevance import handling_target
+        from .qa.dataset_relevance import dataset_identity_question
+
+        limit = top_k or config.top_k
+        adaptive = (config.qa.get("paper_reading") != "off" and evidence_scope != "wiki"
+                    and config.retrieval.get("evidence_strategy", "A2") == "A2"
+                    and not handling_target(question) and not dataset_identity_question(question))
+        target, ambiguous = resolve_reading_scope(db, plan, source_ids, history) if adaptive else (None, False)
+        if ambiguous:
+            if on_stage:
+                on_stage({"stage": "paper_clarification", "message": "请选择或写出要解读的论文。"})
+            return []
+        adaptive = adaptive and (target is not None or config.qa.get("augmented_variant") == "B3")
+        scope = [target["source_id"]] if target else source_ids
+        cache = {}
+        pool = max(limit, min(24, limit * 2)) if adaptive and plan["reading_depth"] == "section" else limit
+        rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
+        if adaptive:
+            if history and not target and REFERENCE.search(question) and len(plan.get("entities", [])) == 1:
+                prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]
+                if prior_scope:
+                    scope = prior_scope
+            rows = expand_plan(config, db, rows, plan, evidence_scope, scope, target, limit, cache, on_stage,
+                               explicit_limit=top_k is not None)
         if on_stage:
-            on_stage({"stage": "source_coverage", "coverage": plan["coverage"]})
+            owners = {row["sources"][0]["source_id"] for row in rows}
+            coverage = ([{"source_id": sid, "has_candidate": sid in owners} for sid in source_ids]
+                        if source_ids is not None else plan["coverage"])
+            on_stage({"stage": "source_coverage", "coverage": coverage})
         return rows
     finally:
         db.close()
@@ -864,6 +892,8 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     if policy not in {"augmented", "grounded"}:
         raise ValueError("answer_policy must be augmented or grounded")
     variant = config.qa["augmented_variant"] if policy == "augmented" else "B0"
+    if variant not in {"B3", "B4", "B5"}:
+        config = replace(config, qa={**config.qa, "paper_reading": "off"})
     restricted = source_ids is not None or paper_only(question, {})
     if not restricted and REFERENCE.search(question):
         for turn in reversed(history or ()):
@@ -948,11 +978,20 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     coverage = next((stage["coverage"] for stage in trace if "coverage" in stage), [])
     relevance_reason = next((stage["reason"] for stage in trace
                              if stage.get("stage") == "question_relevance" and stage.get("reason")), None)
+    clarification = next((s for s in trace if s.get("stage") == "paper_clarification"), None)
+    if clarification:
+        message = clarification["message"]
+        yield {"event": "delta", "data": {"text": message}}
+        yield {"event": "result", "data": {"mode": "clarification", "reason": "ambiguous_paper", "answer": message,
+               "sources": [], "claims": [], "checks": [], "conversation_id":conversation_id, "retrieval_trace":trace,
+               "answer_policy": policy, "query_plan": plan}}
+        return
     needs = next((stage for stage in reversed(trace) if stage.get("stage") == "evidence_needs"), {})
+    outline = next((s for s in trace if s.get("stage") == "paper_reading"), None)
     candidates = results
     standalone = plan.get("standalone_question", question)
-    intent = None
-    if (not guard or can_resolve) and variant in {"B4", "B5"}:
+    intent = plan.get("research_intent") if variant == "B3" else None
+    if not outline and (not guard or can_resolve) and variant in {"B4", "B5"}:
         from .qa.evidence_refiner import refine_evidence, wiki_navigation
         from .qa.query import classify_research_intent
 
@@ -977,15 +1016,35 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         trace.append(stage)
         yield {"event": "status", "data": stage}
     context_sources = []
-    for item in answer_events(standalone, results, LLMClient(config.llm),
-                              context_config={**config.retrieval, **config.qa, "answer_policy": policy,
-                                              "qa_variant": variant, "source_restricted": restricted, "research_intent": intent,
-                                              "top_k": top_k or config.top_k,
-                                              "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
-                                              "no_method_evidence": relevance_reason == "no_method_evidence",
-                                              "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
-                                              "evidence_needs": needs.get("items", []),
-                                              "semantic_verification": semantic_verification}):
+    options = {
+        **config.retrieval, **config.qa, "answer_policy": policy, "qa_variant": variant,
+        "source_restricted": restricted, "research_intent": intent,
+        "top_k": len(results) if outline or any(s.get("stage") == "adaptive_reading" for s in trace) else top_k or config.top_k, "wiki_language": config.wiki_language,
+        "source_ids": [r["source_id"] for r in coverage], "no_method_evidence": relevance_reason == "no_method_evidence",
+        "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
+        "evidence_needs": needs.get("items", []), "semantic_verification": semantic_verification,
+    }
+    adaptive_stage = next((s for s in trace if s["stage"] == "adaptive_reading"), None)
+    if variant == "B3" and (adaptive_stage or any("time_condition" in r.get("retrieval_signals", []) for r in results)):
+        from .qa.query import answer_profile
+        options["reading_profile"] = answer_profile(question, plan)
+        if options["reading_profile"] == "innovation":
+            options["reading_background"] = not any(
+                paper_only(q, {}) for q in (question, *(turn["question"] for turn in history or ()))
+            )
+        if adaptive_stage and not source_ids:
+            options["source_ids"] = adaptive_stage["papers"]
+    if outline and config.qa["paper_reading"] in {"planned", "complete"}:
+        options["reading_plan"] = outline
+        options["reading_background"] = not any(paper_only(q, {}) for q in (question, *(turn["question"] for turn in history or ())))
+    llm = LLMClient(config.llm)
+    events = answer_events(standalone, results, llm, context_config=options)
+    if options.get("reading_plan"):
+        from .qa.paper_explanation import finish_reading
+        events = finish_reading(events, config, standalone, outline["target"], outline, evidence_scope, options, llm, top_k)
+    for item in events:
+        if item["event"] == "status" and item["data"].get("stage") in {"paper_recheck", "paper_recheck_result"}:
+            trace.append(item["data"])
         if item["event"] == "sources":
             context_sources = item["data"]["sources"]
         if item["event"] == "result":

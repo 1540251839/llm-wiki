@@ -784,7 +784,21 @@ function renderMarkdown(text, citations = false, citationScope = "qa") {
   let list = false;
   let quote = false;
   const output = [];
-  for (const line of body.split(/\r?\n/)) {
+  const lines = body.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!code && /^\s*\|.+\|\s*$/.test(line) && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[i+1] || "")) {
+      if (list) { output.push("</ul>"); list = false; }
+      if (quote) { output.push("</blockquote>"); quote = false; }
+      const cells = row => row.trim().slice(1, -1).split("|");
+      const tableRow = (row, tag) => "<tr>" + cells(row).map(cell =>
+        "<" + tag + ">" + inlineMarkdown(cell.trim(), citations, citationScope) + "</" + tag + ">").join("") + "</tr>";
+      output.push('<div class="reading-table"><table><thead>', tableRow(line, "th"), "</thead><tbody>");
+      i++;
+      while (i+1 < lines.length && /^\s*\|.+\|\s*$/.test(lines[i+1])) output.push(tableRow(lines[++i], "td"));
+      output.push("</tbody></table></div>");
+      continue;
+    }
     if (quote && !/^>\s?/.test(line)) { output.push("</blockquote>"); quote = false; }
     if (line.startsWith("```")) {
       if (list) { output.push("</ul>"); list = false; }
@@ -813,7 +827,14 @@ const wikiQuestions = {
   dataset: "这个数据集研究什么任务，哪些论文怎样使用它？",
 };
 
-function renderWikiReading(markdown, type) {
+function renderWikiReading(markdown, type, granularity = "standard") {
+  const primary = {
+    paper: /^(研究问题|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
+    method: /^(知识概览|核心知识点?|方法定义|基本原理|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
+    dataset: /^(知识概览|核心知识点?|数据集简介|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
+    topic: /^(知识概览|核心知识点?|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
+  };
+  const compact = ["standard", "focused"].includes(granularity) && primary[type];
   const body = String(markdown || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
   const matches = [...body.matchAll(/^##\s+(.+)$/gm)];
   if (!matches.length) return renderMarkdown(body, true, "wiki");
@@ -824,7 +845,7 @@ function renderWikiReading(markdown, type) {
     const section = body.slice(start, end).trim();
     const content = renderMarkdown(section, true, "wiki");
     const supplementary = /^(原文摘要|字段级出处|原文来源|来源证据|证据说明|关键词)/.test(name);
-    return supplementary
+    return supplementary || (compact && !primary[type].test(name))
       ? `<details class="wiki-supplement"><summary>${escapeHTML(name)}</summary><div class="prose">${content}</div></details>`
       : `<section class="wiki-section"><h3>${escapeHTML(name)}</h3><div class="prose">${content}</div></section>`;
   }).join("");
@@ -930,7 +951,7 @@ async function openWikiPage(button, expectedKey) {
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
       <div id="wiki-experiments"></div>
       ${page.stable_id ? '<details class="wiki-supplement" id="wiki-related-notes"><summary>相关研究笔记</summary><div aria-live="polite"></div></details>' : ""}
-      <article class="wiki-reading-body">${renderWikiReading(page.content, page.type)}</article>
+      <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
         <div class="evidence-strip">${sourceCards || '<p class="muted">尚无可回查来源，请先审核。</p>'}</div>
@@ -1187,6 +1208,7 @@ const ragStageLabels = {
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
   evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
+  paper_reading: "按论文结构读取原文", paper_recheck: "回查缺失的核心章节", paper_recheck_result: "核对补查结果",
   wiki_navigation: "定位相关 Wiki 页面", evidence_refinement: "筛选与问题相关的原文",
   citation_review: "核验陈述与引文",
   question_relevance: "核对原文能否回答问题", generation: "根据证据组织回答", evidence: "整理本地证据摘录",

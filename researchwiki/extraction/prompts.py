@@ -157,8 +157,7 @@ claims about a particular paper, its methods, dataset, experimental conditions, 
 authors. State only specific facts supported by the original sources shown below. A title,
 Wiki navigation label, or shared term alone cannot establish a claim. Preserve uncertainty
 and the authors' actual findings. Prefer useful substance over filler or a catalogue of papers.
-Output newline-delimited JSON objects, one complete, independently understandable statement per
-line. Each object has "kind" (source_fact, general_knowledge or analysis), "text" in the answer
+Each statement is an independently understandable JSON object. Each object has "kind" (source_fact, general_knowledge or analysis), "text" in the answer
 language and "evidence_ids" (the matching source numbers for a source_fact; [] otherwise).
 Write no inline citations, markdown list numbers or headings in text. Citations and section
 labels are rendered by the application. For a comparison or inference needing multiple premises,
@@ -175,3 +174,13 @@ Then illustrate two or three distinct mechanisms with paper evidence; usually fo
 are enough for the whole overview. Omit incidental scores and optimizer settings
 unless requested. Identify the method or paper within each example; do not start with "the above
 study", "该引言回顾还提到" or another reference that breaks if a preceding statement is removed."""
+
+
+QA_READING_PROFILES = {
+    "methods": "Explain the overall idea first, then the operations, the purpose of each core module and how their outputs connect. Prefer the paper's own method passages to related work.",
+    "overview": "Organize the answer by distinct research approaches. Name a representative method per route and explain how it works from its own paper. Separate uncited general synthesis from the cited examples.",
+    "compare": "Compare the selected papers on common dimensions such as input, representation and decision mechanism. For each dimension write independently supported facts naming the corresponding methods. Note insufficient or incomparable experimental conditions when relevant.",
+    "limitations": "Start with limitations the authors actually identify and why they matter. Present your own implications or open questions separately as analysis. Do not attribute a conjecture to an author.",
+    "innovation": "Connect supported findings to concrete ideas, distinguishing the documented result, the proposed change and a testable hypothesis. Never report a hypothesis as a paper result.",
+    "number": "Give the requested result directly. Include only the model, requested platform or split, time condition, metric and value. Use the citation for bibliographic detail. Check coordinated measurements in the original sentence before assigning the value.",
+}

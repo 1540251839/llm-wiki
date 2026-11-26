@@ -1075,6 +1075,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 fallback_index += 1
                 citation_index = fallback_index
             numbered.append({**_public_evidence(config, source), "citation_index": citation_index})
+        page["extraction_granularity"] = config.wiki_granularity
         page["sources"] = numbered
         page["backlinks"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in backlinks]
         page["outgoing"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in outgoing]

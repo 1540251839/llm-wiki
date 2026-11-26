@@ -60,6 +60,14 @@ def _fallback_search_terms(query: str) -> List[str]:
     return terms
 
 
+def _source_terms(query):
+    # Keep symbols that identify technologies. Treat outer question punctuation as syntax.
+    text = re.sub(r"\s+", " ", query).strip(" \t\r\n，。！？、；：,.!?;:()（）[]【】“”‘’")
+    exact = re.findall(r"[A-Za-z][A-Za-z0-9_-]*(?:\+\+|#)|[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text)
+    terms = list(dict.fromkeys([*(t.lower() for t in exact), *_fallback_search_terms(text)]))
+    return text, [t for t in terms if t != "c" or not any(term.lower() in {"c++", "c#"} for term in exact)]
+
+
 def _fts_quote(term: str) -> str:
     return '"' + term.replace('"', '""') + '"'
 
@@ -578,6 +586,28 @@ class Database:
         center["neighbors"] = [item for item in values if item and item["chunk_index"] != chunk_index]
         return center
 
+    def read_source_sections(self, source_id, sections, max_chars):
+        """Return bounded, located children spread across matching indexed headings."""
+        names = [str(name).casefold() for name in sections if name][:12]
+        if not names or max_chars <= 0:
+            return []
+        match = " OR ".join("instr(lower(c.section), ?) > 0" for _ in names)
+        rows = self.conn.execute(
+            """SELECT * FROM (SELECT c.*, p.title, s.sha256, s.raw_path, s.original_name,
+               row_number() OVER (PARTITION BY c.section ORDER BY c.page_number,c.chunk_index) AS position
+               FROM source_chunks c JOIN sources s ON c.source_id=s.id LEFT JOIN papers p ON p.id=s.id
+               WHERE c.source_id=? AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED' AND ("""
+            + match + ")) ORDER BY position,page_number,chunk_index LIMIT 64", [source_id, *names])
+        result, cache = [], {}
+        for row in rows:
+            if len(row["content"]) > max_chars:
+                continue
+            verified = self._validated_source_chunk(dict(row), cache)
+            if verified:
+                result.append(verified)
+                max_chars -= len(row["content"])
+        return result
+
     def preview_source_chunks(self, source_id: str, limit: int, offset: int) -> Dict[str, Any]:
         """Page through the stored index, checking all returned slices against the same parsed original."""
         total = self.count_source_chunks(source_id)
@@ -607,7 +637,7 @@ class Database:
 
     def search_source_chunks(self, query: str, limit: int = 8, source_id: str = "") -> List[Dict[str, Any]]:
         """Retrieve immutable source excerpts independently of Wiki generation."""
-        text = query.strip()
+        text, terms = _source_terms(query)
         if not text:
             return []
         limit = max(1, min(40, limit))
@@ -616,6 +646,10 @@ class Database:
         if source_id:
             conditions.append("c.source_id=?")
             params.append(source_id)
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\+\+|#)|[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text):
+            # unicode61 indexes C++ as C and Bi-GCN as two words.
+            conditions.append("instr(lower(c.content), ?) > 0")
+            params.append(text.lower())
         where = " AND ".join(conditions)
         prefix = (
             "SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256 "
@@ -625,7 +659,6 @@ class Database:
         )
         rows = []
         if self.source_fts_available:
-            terms = _fallback_search_terms(text)
             if terms:
                 expression = " OR ".join(_fts_quote(t) for t in terms[:24])
                 try:
@@ -640,10 +673,13 @@ class Database:
         # CJK queries can be substrings of tokens created by unicode61. A LIKE
         # fallback also works on SQLite builds without the FTS5 extension.
         if not rows:
+            needles = list(dict.fromkeys([text.lower(), *terms[:24]]))
+            hits = " + ".join("CASE WHEN instr(lower(c.content), ?) > 0 THEN 1 ELSE 0 END" for _ in needles)
             rows = self.conn.execute(
-                prefix + "WHERE " + where + " AND c.content LIKE ? "
-                "ORDER BY c.source_id,c.page_number,c.chunk_index LIMIT ?",
-                [*params, "%" + text + "%", min(limit * 4, 160)],
+                "SELECT * FROM (" + prefix.replace("SELECT c.*", "SELECT (" + hits + ") AS term_hits,c.*")
+                + "WHERE " + where + ") WHERE term_hits > 0 "
+                "ORDER BY term_hits DESC,source_id,page_number,chunk_index LIMIT ?",
+                [*needles, *params, min(limit * 4, 160)],
             ).fetchall()
         result: List[Dict[str, Any]] = []
         validated: Dict[str, Any] = {}
@@ -655,7 +691,7 @@ class Database:
             source_key = str(item["source_id"])
             at = content.casefold().find(text.casefold())
             if at < 0:
-                at = next((content.casefold().find(t.casefold()) for t in _fallback_search_terms(text)
+                at = next((content.casefold().find(t.casefold()) for t in terms
                            if t and content.casefold().find(t.casefold()) >= 0), 0)
             begin = max(0, at - 120)
             end = min(len(content), begin + 600)
