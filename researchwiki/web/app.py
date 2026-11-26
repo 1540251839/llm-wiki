@@ -59,12 +59,13 @@ class AskRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=100)
     history: List[AskTurn] = Field(default_factory=list, max_length=6)
     semantic_verification: bool = False
+    evidence_selection: Optional[bool] = None
 
     def options(self):
         return {"top_k": self.top_k, "evidence_scope": self.evidence_scope,
                 "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
                 "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
-                "semantic_verification": self.semantic_verification}
+                "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection}
 
 
 class ClaimReviewRequest(BaseModel):
@@ -328,7 +329,13 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        ingest_executor.submit(_drain_ingest_queue, config.root)
+        queue = Database(config.db_path)
+        try:
+            pending = queue.list_ingest_jobs(status="PENDING", limit=1)
+        finally:
+            queue.close()
+        if pending:
+            ingest_executor.submit(_drain_ingest_queue, config.root)
         yield
         ingest_executor.shutdown(wait=True, cancel_futures=False)
 
@@ -337,6 +344,12 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app.state.ingest_executor = ingest_executor
     from .experiments import register_experiment_routes
     register_experiment_routes(app, config, _INGEST_LOCK)
+    from .graph_retrieval import register_graph_retrieval_routes
+    register_graph_retrieval_routes(app, config)
+    from .chunks import register_chunk_routes
+    register_chunk_routes(app, config)
+    from .structure import register_structure_routes
+    register_structure_routes(app, config, _INGEST_LOCK)
     from .notes import register_note_routes
     register_note_routes(app, config)
     entity_governance = EntityGovernanceService(config)
@@ -364,6 +377,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             "retrieval": {
                 "type": "hybrid",
                 "lexical": "sqlite-fts5",
+                "evidence_selection": config.retrieval.get("evidence_selection") is True,
                 "vector_enabled": config.vector_config.get("enabled") is True,
                 "graph_expansion": bool(config.retrieval.get("graph_expansion", True)),
                 "max_context_chars": int(config.retrieval.get("max_context_chars", 48000)),
@@ -457,6 +471,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         result["reviews"] = reviews
         result["original_text_indexed"] = source_chunk_count > 0
         result["original_text_chunks"] = source_chunk_count
+        result["chunk_preview_enabled"] = config.retrieval.get("diagnostics", True) is True
         return result
 
     @app.post("/api/documents", status_code=202)

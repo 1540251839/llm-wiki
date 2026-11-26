@@ -31,6 +31,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "response_reserve_chars": 6000,
         "max_page_chars": 9000,
         "graph_expansion": True,
+        "diagnostics": True,
+        "evidence_selection": False,
         "chunking": {"max_chars": 512, "overlap_chars": 80, "parent_chars": 4096,
                      "child_chars": 384, "strategy": "auto"},
         "fusion": {"rank_constant": 60, "keyword_weight": 0.3,
@@ -57,7 +59,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "min_chunk_chars": 2000,
         "max_split_depth": 2,
     },
-    "parser": {"backend": "auto", "grobid_url": ""},
+    "parser": {"backend": "auto", "grobid_url": "", "docling": {"enabled": False, "artifacts_path": ""}},
 }
 
 

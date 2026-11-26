@@ -19,6 +19,8 @@ retrieval:
   response_reserve_chars: 6000
   max_page_chars: 9000
   graph_expansion: true
+  diagnostics: true
+  evidence_selection: false
   # Retrieval chunks are independent from the 12,000-character deep-read blocks.
   chunking:
     max_chars: 512
@@ -62,3 +64,6 @@ ingestion:
 
 parser:
   backend: auto
+  docling:
+    enabled: false
+    artifacts_path: ""
