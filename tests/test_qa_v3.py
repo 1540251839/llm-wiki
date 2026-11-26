@@ -2,7 +2,7 @@ import io
 import unittest
 from unittest.mock import patch
 
-from researchwiki.llm.client import LLMClient
+from researchwiki.llm.client import LLMClient, StructuredOutputError
 from researchwiki.qa.engine import answer_events, answer_with_metadata
 from researchwiki.qa.retrieval import weighted_rank
 
@@ -60,6 +60,43 @@ class TraceableQATest(unittest.TestCase):
         self.assertEqual(len(result["sources"]), 8)
         self.assertEqual(result["citations"]["used"], list(range(1, 9)))
         self.assertTrue(all(source["wiki_excerpt"] for source in result["sources"]))
+
+    def test_formatted_model_answer_and_specific_rejections(self):
+        text = "HateCheck diagnoses weaknesses in hate speech detection models."
+        source = page("HateCheck", text)
+        source.update(content=text, evidence_type="raw_excerpt")
+        source["sources"][0]["source_hash_verified"] = True
+        question = "HateCheck diagnoses which weaknesses?"
+        good = "1. HateCheck 用于诊断仇恨言论检测模型的弱点【1】。\n\n**来源**\n[1] HateCheck"
+        final = answer_with_metadata(question, [source], StreamLLM([good]))
+        self.assertEqual(final["mode"], "llm")
+        self.assertIn("[1]", final["answer"].splitlines()[0])
+        self.assertTrue(final["checks"][0]["source_located"])
+        for answer, reason in [
+            ("", "empty"), ("HateCheck diagnoses model weaknesses.\n\n**来源**\n[1] HateCheck", "missing_citations"),
+            ("HateCheck diagnoses model weaknesses [1, 99].", "invalid_citations"),
+            ("HateCheck test accuracy reached 97% [1].", "insufficient_support"),
+        ]:
+            events = list(answer_events(question, [source], StreamLLM([answer])))
+            reset, = (item["data"] for item in events if item["event"] == "reset")
+            result = events[-1]["data"]
+            self.assertEqual((reset["reason"], result["fallback_reason"]), (reason, reason))
+            self.assertEqual(reset["message"], result["fallback_message"])
+            self.assertEqual(result["mode"], "local_evidence")
+            self.assertNotIn("离线模式未调用模型", result["answer"])
+
+    def test_provider_error_reason_survives_even_without_matching_local_snippets(self):
+        class TimeoutModel(StreamLLM):
+            def stream_generate(self, *args, **kwargs):
+                raise StructuredOutputError("private-provider-response", reason="provider_timeout", retryable=True)
+
+        source = page("ExamPaper", "Completely unrelated material.")
+        source.update(evidence_type="raw_excerpt", retrieval_signals=["vector"])
+        events = list(answer_events("meteorology observations", [source], TimeoutModel([])))
+        result = events[-1]["data"]
+        self.assertEqual(result["mode"], "no_evidence")
+        self.assertEqual(result["fallback_reason"], "provider_timeout")
+        self.assertNotIn("private-provider-response", str(events))
 
     def test_unknown_named_entity_does_not_return_generic_dataset_evidence(self):
         self.assertEqual(answer_with_metadata("QuantumVolcano7391 数据集有多少查询？", [page()])["mode"], "no_evidence")

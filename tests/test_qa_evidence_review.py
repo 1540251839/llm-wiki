@@ -6,7 +6,7 @@ from researchwiki.app import ingest
 from researchwiki.config import load_config
 from researchwiki.qa.context import assemble_context
 from researchwiki.qa.query import plan_question
-from researchwiki.qa.verification import verify_answer
+from researchwiki.qa.verification import answer_body, normalize_answer_citations, verify_answer
 from researchwiki.web.app import create_app
 
 
@@ -16,6 +16,42 @@ def verdict(statement, quote):
         "char_end": len(quote), "evidence_text": quote,
     }]}]
     return verify_answer(statement + " [1].", sources)[0]
+
+
+def test_formatted_answer_keeps_citations_and_checks_only_research_statements():
+    quote = "The method uses image features. The method uses text features."
+    spans = [{"source_hash_verified": True, "page_number": 1, "char_start": 0,
+              "char_end": len(quote), "evidence_text": quote}]
+    sources = [{"citation_index": i, "provenance": spans} for i in (1, 2)]
+    answer = ("**方法设计**\n1. **工作原理**：The method uses image features. 【１，2】\n"
+              "2) 它也使用文本特征［2］。\n\n### **来源：**\n- [1] Paper A\n- [2] Paper B")
+    assert "features. [1][2]" in normalize_answer_citations(answer)
+    assert normalize_answer_citations("[1, 99] [2–5]") == "[1][99] [2–5]"
+    assert "Paper A" not in answer_body(answer)
+    checks = verify_answer(answer, sources)
+    assert [(row["citation_indices"], row["status"]) for row in checks] == [
+        ([1, 2], "supported"), ([2], "partial")]
+    for heading in ("**Sources**", "来源：", "## 参考文献"):
+        assert not verify_answer(heading + "\n[1] Paper A", sources)
+    for line in ("**准确率为 95%**", "2) 模型没有提升性能", "### 不显著", "90%", "2. 90%", "[1]"):
+        assert verify_answer(line, sources)[0]["status"] == "insufficient"
+    assert verify_answer("由图像提供特征【1、99】。", sources)[0]["citation_exists"] is False
+    sources[1]["provenance"] = []
+    assert verify_answer("由图像提供特征 [1,2]。", sources)[0]["status"] == "insufficient"
+
+
+def test_terminal_citation_can_cover_only_an_exact_preceding_sentence_in_same_paragraph():
+    quote = "实验使用文本。模型使用图像。准确率没有提高。"
+    sources = [{"citation_index": 1, "provenance": [{
+        "source_hash_verified": True, "page_number": 1, "char_start": 0,
+        "char_end": len(quote), "evidence_text": quote,
+    }]}]
+    assert [row["status"] for row in verify_answer("实验使用文本。模型使用图像 [1]。", sources)] == [
+        "supported", "supported"]
+    for uncited in ("从未见过的论断", "准确率提高", "准确率提高 99%"):
+        checks = verify_answer(uncited + "。模型使用图像 [1]。", sources)
+        assert not checks[0]["citation_exists"] and checks[0]["status"] == "insufficient"
+    assert not verify_answer("实验使用文本。\n模型使用图像 [1]。", sources)[0]["citation_exists"]
 
 
 def test_extractive_check_preserves_whole_values_units_and_negation():

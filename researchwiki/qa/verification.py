@@ -7,6 +7,23 @@ import unicodedata
 from decimal import Decimal
 
 CITATION = re.compile(r"\[(\d+)\]")
+_CITATION_CONTENT = r"[ \t]*[0-9０-９]+(?:[ \t]*[,，、][ \t]*[0-9０-９]+)*[ \t]*"
+_CITATION_GROUP = re.compile(
+    rf"\[({_CITATION_CONTENT})\]|【({_CITATION_CONTENT})】|［({_CITATION_CONTENT})］"
+)
+_SOURCES_HEADING = re.compile(
+    r"(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*|__)?[ \t]*"
+    r"(?:sources|references|来源|参考文献|参考资料|引用来源|参考来源|证据来源|资料来源)"
+    r"[ \t]*[:：]?[ \t]*(?:\*\*|__)?[ \t]*[:：]?[ \t]*$"
+)
+_SECTION_LABELS = {
+    "概览", "概述", "总结", "小结", "结论", "核心结论", "简要回答", "回答", "背景", "研究背景",
+    "任务", "研究任务", "研究问题", "方法", "研究方法", "核心方法", "方法设计", "模型架构", "工作原理", "核心思想",
+    "数据", "数据集", "评估", "实验设置", "结果", "实验结果", "主要发现", "研究贡献",
+    "比较", "异同", "主要区别", "共同点", "相同点", "不同点", "差异", "局限", "局限性", "证据", "原文证据",
+    "overview", "summary", "background", "method", "methods", "datasets", "results",
+    "comparison", "limitations", "conclusion", "conclusions", "evidence",
+}
 NUMBER = re.compile(r"(?<![\w.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%)?(?!\d)", re.ASCII)
 METRICS = {"accuracy": r"accuracy|准确率|\bacc\b", "f1": r"f[ -]?1(?:[ -]?score)?",
            "auroc": r"auroc|roc[ -]?auc", "precision": r"precision|精确率", "recall": r"recall|召回率",
@@ -19,16 +36,36 @@ def _numbers(text):
     return {(Decimal(value), unit) for value, unit in NUMBER.findall(unicodedata.normalize("NFKC", text))}
 
 
-def _substantive_lines(answer):
-    body = re.split(r"(?im)^#{0,6}\s*(?:sources|来源|参考文献)\s*[:：]?\s*$", answer, maxsplit=1)[0]
-    for line in body.splitlines():
-        line = line.strip().lstrip("-* ").strip()
-        if not line or line.startswith("#") or line.endswith(("：", ":")):
+def normalize_answer_citations(text):
+    """Render explicit citation lists canonically, preserving every supplied index."""
+    def expand(match):
+        content = next(group for group in match.groups() if group is not None)
+        numbers = re.findall(r"[0-9]+", unicodedata.normalize("NFKC", content))
+        return "".join(f"[{number}]" for number in numbers)
+
+    return _CITATION_GROUP.sub(expand, text)
+
+
+def answer_body(text):
+    """A bibliography cannot establish the presence of an inline citation."""
+    return _SOURCES_HEADING.split(text, maxsplit=1)[0]
+
+
+def _answer_lines(answer):
+    for line in answer_body(normalize_answer_citations(answer)).splitlines():
+        line = re.sub(r"^\s*(?:#{1,6}|[-*+>])\s+", "", line).strip()
+        # Strip paired presentation markup without dropping a bold assertion.
+        line = re.sub(r"(\*\*|__)(.+?)\1", r"\2", line)
+        line = re.sub(r"^\d{1,3}(?:[.)][ \t]+|、[ \t]*)(?=\S)", "", line)
+        parts = re.split(r"[:：]", line, maxsplit=1)
+        if parts[0].strip().casefold() in _SECTION_LABELS:
+            line = parts[1].strip() if len(parts) > 1 else ""
+        if not re.search(r"\w", line):
             continue
+        # Move a citation immediately after punctuation onto its sentence.
         line = re.sub(r"([。！？.!?])\s*((?:\[\d+\]\s*)+)", r" \2\1 ", line)
-        for sentence in re.split(r"(?<=[。！？])(?!(?:\s*\[))|(?<=[.!?])\s+(?=[A-Z\u4e00-\u9fff])", line):
-            if sentence.strip() and (CITATION.search(sentence) or len(sentence.strip()) >= 4):
-                yield sentence.strip()
+        sentences = re.split(r"(?<=[。！？])(?!(?:\s*\[))|(?<=[.!?])\s+(?=[A-Z\u4e00-\u9fff])", line)
+        yield [sentence.strip() for sentence in sentences if re.search(r"\w", sentence)]
 
 
 SENTENCE_BREAK = re.compile(r"\n\s*\n|[。！？；;]+|(?<=[.!?])\s+(?=[A-Z\u3400-\u9fff])")
@@ -42,6 +79,27 @@ NEGATION = re.compile(
 
 def _normalized(text):
     return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).strip(' 。.!！?？"“”')
+
+
+def _statements_with_refs(answer, by_id):
+    for sentences in _answer_lines(answer):
+        # A terminal citation may cover several sentences in one paragraph.
+        # Carry it backwards only for a complete, verbatim evidence sentence.
+        # A loose paraphrase cannot borrow the citation of an adjoining claim.
+        terminal = []
+        if (len(sentences) > 1 and not any(CITATION.search(s) for s in sentences[:-1])
+                and re.search(r"(?:\[\d+\]\s*)+[。！？.!?]?$", sentences[-1])):
+            terminal = list(dict.fromkeys(map(int, CITATION.findall(sentences[-1]))))
+        for line in sentences:
+            refs = list(dict.fromkeys(map(int, CITATION.findall(line))))
+            statement = CITATION.sub("", line).strip(" 。.!！")
+            if not refs and terminal:
+                refs = [i for i in terminal if i in by_id and any(
+                    _normalized(statement) == _normalized(part)
+                    for span in by_id[i].get("provenance", [])
+                    for part in SENTENCE_BREAK.split(span.get("evidence_text") or "") if part.strip()
+                )]
+            yield statement, refs
 
 
 def _number_clauses(sentence):
@@ -144,13 +202,12 @@ def _lost_negation(statement, sentences):
 def verify_answer(answer, sources, *, semantic_model=None):
     by_id = {s["citation_index"]: s for s in sources}
     verdicts, pending = [], []
-    for line in _substantive_lines(answer):
-        refs = list(dict.fromkeys(map(int, CITATION.findall(line))))
-        statement = CITATION.sub("", line).strip(" 。.!！")
+    for statement, refs in _statements_with_refs(answer, by_id):
         present = bool(refs) and all(i in by_id for i in refs)
         spans = [p for i in refs if i in by_id for p in by_id[i].get("provenance", [])]
-        located = present and bool(spans) and all(p.get("source_hash_verified") and p.get("page_number")
-                      and p.get("char_end", 0) > p.get("char_start", 0) for p in spans)
+        located = (bool(statement) and present and all(by_id[i].get("provenance") for i in refs)
+                   and all(p.get("source_hash_verified") and p.get("page_number") and p.get("evidence_text")
+                           and p.get("char_end", 0) > p.get("char_start", 0) for p in spans))
         quotes = [p["evidence_text"] for p in spans if p.get("evidence_text")]
         sentences = [part.strip() for quote in quotes for part in SENTENCE_BREAK.split(quote) if part.strip()]
         exact = bool(statement) and any(_normalized(statement) == _normalized(part) for part in sentences)

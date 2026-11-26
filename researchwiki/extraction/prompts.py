@@ -92,11 +92,11 @@ def paper_extraction_prompt(text: str, analysis: str = "", purpose: str = "") ->
     return "\n\n".join(blocks)
 
 
-QA_SYSTEM = """You answer questions using only the supplied ResearchWiki pages.
-Be explicit when evidence is insufficient. Preserve disagreements between papers.
-Use inline numbered citations in the form [1], [2], matching the supplied SOURCE numbers,
-and finish with a Sources section. Never cite a source number that was not supplied.
-Do not fabricate page numbers or claims."""
+QA_SYSTEM = """Answer the question directly using the supplied evidence. Explain what the
+papers did, found or disagreed about, in your own words. Put the matching SOURCE number
+after each factual sentence, e.g. "… [1]." or "… [1][2]." Only use the supplied numbers.
+Use short paragraphs and finish with a Sources section. Keep numerical results with
+their original metric and setting. Make clear when the evidence cannot answer the question."""
 
 
 

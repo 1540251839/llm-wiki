@@ -1187,12 +1187,28 @@ function rankingMarkup(source) {
   return `<details class="ranking-detail"><summary>检索依据${expansion ? ` · ${escapeHTML(expansion)}` : ""}</summary><p>${escapeHTML(signalText || "关键词检索")} · 排序得分 ${scores.composite.toFixed(3)}${escapeHTML(fallback)}</p><small>得分表示相关性，不表示结论正确的概率。事实审核状态见证据标记。</small></details>`;
 }
 
-function renderAnswer(value, result, mode) {
-  const modeLabels = { llm: `${value.provider} · ${value.model}`, local_evidence: "本地证据降级", no_evidence: "无证据拒答" };
-  mode.textContent = modeLabels[value.mode] || value.mode;
+function answerPresentation(value) {
+  if (value.mode === "llm") {
+    const mode = [value.provider, value.model].filter(Boolean).join(" · ") || "模型回答";
+    return {mode, badge: "回答已完成", tone: "ok"};
+  }
+  const fallback = value.fallback_reason ? (value.fallback_message ||
+    "本次模型回答未能通过生成或引用检查。") : "";
+  if (value.mode === "local_evidence") {
+    if (fallback) return {mode: "本地证据摘录", badge: "已切换为证据摘录", tone: "warning", notice: fallback};
+    return {mode: "本地证据摘录", badge: "离线摘录", tone: "", notice: "当前使用离线问答。可在「系统设置」配置模型后重新提问。"};
+  }
+  if (value.mode === "clarification") return {mode: "问题澄清", badge: "请补充问题", tone: ""};
+  return {mode: "本轮未生成回答", badge: "没有足够证据", tone: "warning", notice: fallback};
+}
+
+function renderAnswer(value, result, mode, historical = false) {
+  const presentation = answerPresentation(value);
+  mode.textContent = presentation.mode;
+  $("#ask-phases").innerHTML = `<span class="badge ${presentation.tone}">${historical ? "历史记录 · " : ""}${presentation.badge}</span>`;
   result.className = "answer ready";
   const context = value.context || {};
-  result.innerHTML = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>${value.fallback_reason ? `<div class="notice">模型生成未完成或引用无效，已切换为可核对的本地证据：${escapeHTML(value.fallback_reason)}</div>` : ""}<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  result.innerHTML = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>${presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : ""}<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
   if (value.retrieval_trace?.length) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p></details>`);
@@ -1316,8 +1332,7 @@ function renderAskHistory() {
     drawPaperScope();
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
     $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
-    $("#ask-phases").innerHTML = '<span class="badge ok">历史回答</span>';
-    renderAnswer(item.result, $("#ask-result"), $("#ask-mode"));
+    renderAnswer(item.result, $("#ask-result"), $("#ask-mode"), true);
   }));
 }
 
@@ -1408,7 +1423,7 @@ async function submitQuestion(event) {
       if (eventName === "reset") { streamedText = ""; result.textContent = "正在切换回答方式…"; }
       if (eventName === "delta") { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
-      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; $("#ask-phases").innerHTML = `<span class="badge ${payload.mode === "no_evidence" ? "warning" : "ok"}">${payload.mode === "no_evidence" ? "没有足够证据" : "回答已完成"}</span>`; }
+      if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; }
     };
     while (true) {
       const { value, done } = await reader.read();
