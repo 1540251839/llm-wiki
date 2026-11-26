@@ -80,7 +80,9 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
                 available = provenance_limit - provenance_used - len(line) - len(quote_prefix) - 1
                 if available < minimum_quote:
                     continue
-                line += quote_prefix + quote[:min(900, available)]
+                shown_quote = quote[:min(900, available)]
+                line += quote_prefix + shown_quote
+                source = {**source, "context_quote": shown_quote}
             if provenance_used + len(line) + 1 > provenance_limit:
                 continue
             source_lines.append(line)

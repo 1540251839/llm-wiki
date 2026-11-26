@@ -57,6 +57,7 @@ class ResearchWikiV0Test(unittest.TestCase):
                 "Authors: Alice; Bob\n"
                 "Year: 2024\n"
                 "Abstract\nThis paper studies label noise in legal retrieval.\n"
+                "We use evidential learning to correct noisy labels.\n"
                 "Methods: Evidential Learning\n"
                 "Datasets: LeCaRD\n"
                 "Topics: Label Noise; Legal Case Retrieval\n"

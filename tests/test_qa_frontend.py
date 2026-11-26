@@ -42,8 +42,53 @@ sandbox.fetch = async()=>({ok:true,body:new ReadableStream({start(c){
   assert.equal(saved.length,1);
   assert.match(phase.innerHTML,/已切换为证据摘录/);
   assert.match(result.innerHTML,/模型连接中断。&lt;private>/);
+  assert.ok(result.innerHTML.indexOf("模型连接中断") < result.innerHTML.indexOf("本地摘录 [1]"));
   assert.doesNotMatch(result.innerHTML,/未完成的模型回答|internal_detail|<private>/);
   assert.equal(mode.textContent,"本地证据摘录");
+
+  const retry = [["delta",{text:"缺引首稿"}],
+    ["reset",{reason:"citation_repair",message:"正在修订正文引用…"}],
+    ["status",{stage:"citation_repair",message:"正在核对修订引用"}],
+    ["delta",{text:"未核验修订稿"}]];
+  async function runRepair(finalEvents) {
+    const snapshots = [], rows = [...retry, ...finalEvents];
+    let index = 0;
+    sandbox.fetch = async()=>({ok:true,body:{getReader:()=>({read:async()=>{
+      snapshots.push({phase:phase.innerHTML, text:result.textContent, html:result.innerHTML, saved:saved.length});
+      if (index === rows.length) return {done:true};
+      const [name,data] = rows[index++];
+      return {done:false,value:new TextEncoder().encode("event: "+name+"\ndata: "+JSON.stringify(data)+"\n\n")};
+    }})}});
+    $("#ask-input").value = "继续提问";
+    await sandbox.submitQuestion({preventDefault(){}});
+    return snapshots;
+  }
+  const corrected = {mode:"llm", answer:"有原文依据的结论 [1]。",
+    citation_repair:{attempts:1,status:"accepted"}};
+  const observed = await runRepair([["result",corrected]]);
+  assert.equal(observed[2].text,"正在修订正文引用…");
+  assert.match(observed[3].phase,/正在核对修订引用/);
+  assert.doesNotMatch(observed[4].html,/未核验修订稿/);
+  assert.equal(observed[4].saved,1);
+  assert.equal(saved.length,2);
+  assert.equal(saved[1].answer,corrected.answer);
+  assert.match(phase.innerHTML,/回答已完成 · 引用已修订/);
+  assert.doesNotMatch(result.innerHTML,/缺引首稿|未核验修订稿/);
+  sandbox.renderAnswer(saved[1],result,mode,true);
+  assert.match(phase.innerHTML,/历史记录 · 回答已完成 · 引用已修订/);
+
+  const failed = {...fallback, fallback_reason:"missing_citations", fallback_message:"修订后的陈述仍然缺少引用。",
+    citation_repair:{attempts:1,status:"failed"}};
+  await runRepair([["reset",{reason:"missing_citations",message:failed.fallback_message}],
+                   ["delta",{text:failed.answer}],["result",failed]]);
+  assert.equal(saved.length,3);
+  assert.equal(saved[2].answer,fallback.answer);
+  assert.match(phase.innerHTML,/引用修订未通过 · 已切换为证据摘录/);
+  assert.match(result.innerHTML,/修订后的陈述仍然缺少引用/);
+  assert.doesNotMatch(result.innerHTML,/缺引首稿|未核验修订稿/);
+  await runRepair([]);
+  assert.equal(saved.length,3);
+  assert.match(result.textContent,/已清除未完成回答/);
 
   const old = {...fallback, fallback_message:undefined, fallback_reason:"generation_incomplete_or_invalid_citations"};
   sandbox.renderAnswer(old,result,mode,true);

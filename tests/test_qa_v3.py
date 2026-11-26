@@ -78,7 +78,9 @@ class TraceableQATest(unittest.TestCase):
             ("HateCheck test accuracy reached 97% [1].", "insufficient_support"),
         ]:
             events = list(answer_events(question, [source], StreamLLM([answer])))
-            reset, = (item["data"] for item in events if item["event"] == "reset")
+            resets = [item["data"] for item in events if item["event"] == "reset"]
+            self.assertEqual([item["reason"] for item in resets[:-1]], ["citation_repair"] if reason == "missing_citations" else [])
+            reset = resets[-1]
             result = events[-1]["data"]
             self.assertEqual((reset["reason"], result["fallback_reason"]), (reason, reason))
             self.assertEqual(reset["message"], result["fallback_message"])
@@ -97,6 +99,31 @@ class TraceableQATest(unittest.TestCase):
         self.assertEqual(result["mode"], "no_evidence")
         self.assertEqual(result["fallback_reason"], "provider_timeout")
         self.assertNotIn("private-provider-response", str(events))
+
+    def test_citation_gaps_prompt_framing_and_explicit_abstention(self):
+        quote = "The model uses a filter to remove noise."
+        source = page("Example", quote)
+        source.update(content=quote, evidence_type="raw_excerpt")
+        source["sources"][0]["source_hash_verified"] = True
+
+        def answer(text):
+            return answer_with_metadata("How is noise removed?", [source], StreamLLM([text]))
+
+        good = answer("根据现有证据，可以归纳如下：\n模型使用过滤器去噪 [1]。当前证据不足以概括其他论文。")
+        self.assertEqual((good["mode"], len(good["checks"])), ("llm", 1))
+        for text, issue in [
+            ("模型使用过滤器去噪。\n\n来源\n[1] 论文", "no_inline_citations"),
+            ("模型使用过滤器去噪 [1]。其他方法都没有效果。", "uncited_statements"),
+            ("模型使用过滤器去噪 [1]。当前证据不足以概括其他论文，但所有论文的准确率均达到 99%。", "uncited_statements"),
+        ]:
+            result = answer(text)
+            self.assertEqual(result["fallback_reason"], "missing_citations")
+            self.assertEqual(result["citation_issue"], issue)
+            self.assertNotIn("所有论文", result["answer"])
+        gap = answer("现有证据不足以回答这个问题。")
+        self.assertEqual((gap["mode"], gap["reason"]), ("no_evidence", "model_evidence_gap"))
+        self.assertFalse(gap["fallback_reason"])
+        self.assertEqual(gap["citations"]["used"], [])
 
     def test_unknown_named_entity_does_not_return_generic_dataset_evidence(self):
         self.assertEqual(answer_with_metadata("QuantumVolcano7391 数据集有多少查询？", [page()])["mode"], "no_evidence")

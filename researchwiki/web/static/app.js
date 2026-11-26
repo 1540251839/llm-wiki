@@ -1182,7 +1182,8 @@ const ragStageLabels = {
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
   evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
-  generation: "根据证据组织回答", evidence: "整理本地证据摘录",
+  question_relevance: "核对原文是否说明处理方法", generation: "根据证据组织回答", evidence: "整理本地证据摘录",
+  citation_repair: "正在修订正文引用",
 };
 
 function rankingMarkup(source) {
@@ -1190,25 +1191,28 @@ function rankingMarkup(source) {
   if (!scores || !Number.isFinite(scores.composite)) return "";
   const signals = {weighted_lexical: "词项", fts: "BM25", vector: "语义", graph: "图谱邻居", original_text: "原文", raw_fts: "原文关键词", raw_vector: "原文语义"};
   const signalText = (source.retrieval_signals || []).map(value => signals[value] || value).join("、");
-  const expansions = {parent: "已补充所在段落", neighbors: "已补充邻近片段", matched_child: "按预算保留命中片段"};
+  const expansions = {parent: "已补充所在段落", neighbors: "已补充邻近片段", matched_child: "按预算保留命中片段", answer_passage: "已定位到相关原句"};
   const expansion = expansions[source.expansion?.kind] || "";
   const fallback = ["unavailable_fallback", "not_configured"].includes(scores.rerank_status) ? " · 模型重排未使用，采用检索与多样性排序" : "";
   return `<details class="ranking-detail"><summary>检索依据${expansion ? ` · ${escapeHTML(expansion)}` : ""}</summary><p>${escapeHTML(signalText || "关键词检索")} · 排序得分 ${scores.composite.toFixed(3)}${escapeHTML(fallback)}</p><small>得分表示相关性，不表示结论正确的概率。事实审核状态见证据标记。</small></details>`;
 }
 
 function answerPresentation(value) {
+  const repair = value.citation_repair?.status;
   if (value.mode === "llm") {
     const mode = [value.provider, value.model].filter(Boolean).join(" · ") || "模型回答";
-    return {mode, badge: "回答已完成", tone: "ok"};
+    return {mode, badge: repair === "accepted" ? "回答已完成 · 引用已修订" : "回答已完成", tone: "ok"};
   }
+  const repairPrefix = repair === "failed" ? "引用修订未通过 · " : "";
   const fallback = value.fallback_reason ? (value.fallback_message ||
     "本次模型回答未能通过生成或引用检查。") : "";
   if (value.mode === "local_evidence") {
-    if (fallback) return {mode: "本地证据摘录", badge: "已切换为证据摘录", tone: "warning", notice: fallback};
+    if (fallback) return {mode: "本地证据摘录", badge: repairPrefix + "已切换为证据摘录", tone: "warning", notice: fallback};
     return {mode: "本地证据摘录", badge: "离线摘录", tone: "", notice: "当前使用离线问答。可在「系统设置」配置模型后重新提问。"};
   }
   if (value.mode === "clarification") return {mode: "问题澄清", badge: "请补充问题", tone: ""};
-  return {mode: "本轮未生成回答", badge: "没有足够证据", tone: "warning", notice: fallback};
+  if (value.reason === "model_evidence_gap") return {mode: "证据不足", badge: "模型未找到作答依据", tone: "warning"};
+  return {mode: "本轮未生成回答", badge: repairPrefix + "没有足够证据", tone: "warning", notice: fallback};
 }
 
 function renderAnswer(value, result, mode, historical = false) {
@@ -1217,7 +1221,7 @@ function renderAnswer(value, result, mode, historical = false) {
   $("#ask-phases").innerHTML = `<span class="badge ${presentation.tone}">${historical ? "历史记录 · " : ""}${presentation.badge}</span>`;
   result.className = "answer ready";
   const context = value.context || {};
-  result.innerHTML = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>${presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : ""}<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  result.innerHTML = `${presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : ""}<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div><div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
   if (value.retrieval_trace?.length) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
@@ -1310,9 +1314,16 @@ function askPayload(question) {
 
 function verificationMarkup(value) {
   const labels = {supported: "有原文支持", partial: "部分支持", insufficient: "证据不足", conflict: "存在冲突"};
-  const checks = (value.checks || []).map(row => '<li><strong>' + escapeHTML(labels[row.status] || row.status) +
-    '</strong> ' + escapeHTML(row.statement) + ' ' + row.citation_indices.map(i =>
-      '<button type="button" class="text-button" data-citation="' + Number(i) + '">[' + Number(i) + ']</button>').join(' ') + '</li>').join("");
+  const checks = (value.checks || []).map(row => {
+    const refs = row.citation_indices.map(i => '<button type="button" class="text-button" data-citation="' +
+      Number(i) + '">[' + Number(i) + ']</button>').join(' ');
+    const attribution = row.citation_attribution;
+    const quotes = attribution?.quotes?.map(q => '<blockquote>' + escapeHTML(q) + '</blockquote>').join('') || '';
+    const label = attribution?.basis === 'verbatim' ? '补引原句 · 逐字匹配' : '补引原句 · 模型核对转述';
+    const detail = quotes ? '<details><summary>' + label + '</summary>' + quotes + '</details>' : '';
+    return '<li><strong>' + escapeHTML(labels[row.status] || row.status) + '</strong> ' +
+      escapeHTML(row.statement) + ' ' + refs + detail + '</li>';
+  }).join("");
   const missing = (value.source_coverage || []).filter(r => !(r.cited ?? r.included)).map(r => {
     const title = state.askPapers.find(p => p.id === r.source_id)?.title || r.source_id.slice(0,12);
     const status = r.in_context ? '已入上下文，正文未引用' : r.has_candidate ?
@@ -1421,6 +1432,7 @@ async function submitQuestion(event) {
     const decoder = new TextDecoder();
     let buffer = "";
     let streamedText = "";
+    let awaitingRepair = false;
     let completed = false;
     const consumeBlock = (block) => {
       const eventName = block.match(/^event:\s*(.+)$/m)?.[1]?.trim();
@@ -1433,8 +1445,13 @@ async function submitQuestion(event) {
         $("#ask-phases").innerHTML = `<span class="badge processing">${escapeHTML(label)}</span>`;
       }
       if (eventName === "sources") renderEvidence(Array.isArray(payload) ? payload : payload.sources || payload.items || []);
-      if (eventName === "reset") { streamedText = ""; result.textContent = "正在切换回答方式…"; }
-      if (eventName === "delta") { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
+      if (eventName === "reset") {
+        streamedText = "";
+        awaitingRepair = payload.reason === "citation_repair";
+        result.className = "answer empty-state";
+        result.textContent = payload.message || (awaitingRepair ? "正在修订正文引用…" : "正在切换回答方式…");
+      }
+      if (eventName === "delta" && !awaitingRepair) { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
       if (eventName === "result") { completed = true; renderAnswer(payload, result, mode); saveAnswer(question, payload, request); input.value = ""; input.placeholder = "继续追问论文、实验或研究局限…"; }
     };

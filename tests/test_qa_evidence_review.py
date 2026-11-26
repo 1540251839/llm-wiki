@@ -67,6 +67,7 @@ def test_extractive_check_preserves_whole_values_units_and_negation():
     wrapped = "We found no evidence that\nBiGCN improves accuracy on Weibo."
     assert verdict("BiGCN improves accuracy on Weibo", wrapped)["status"] == "conflict"
     assert verdict(wrapped.replace("\n", " ").rstrip("."), wrapped)["status"] == "supported"
+    assert verdict("We capture interactions", "We capture interac-\ntions.")["status"] == "supported"
     assert verdict("模型在测试集上的召回率为 90%", "Test recall was 90%.")["numerical_check"] == "matched"
 
 

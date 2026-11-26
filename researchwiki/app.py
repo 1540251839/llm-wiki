@@ -894,10 +894,13 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     yield {"event": "status", "data": {"stage": "context_assembly", "message": "正在按预算整理证据与引用"}}
     plan = next((stage["query_plan"] for stage in trace if "query_plan" in stage), {})
     coverage = next((stage["coverage"] for stage in trace if "coverage" in stage), [])
+    no_method_evidence = any(stage.get("stage") == "question_relevance" and
+                             stage.get("reason") == "no_method_evidence" for stage in trace)
     context_sources = []
     for item in answer_events(plan.get("standalone_question", question), results, LLMClient(config.llm),
                               context_config={**config.retrieval, "top_k": top_k or config.top_k,
                                               "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
+                                              "no_method_evidence": no_method_evidence,
                                               "semantic_verification": semantic_verification}):
         if item["event"] == "sources":
             context_sources = item["data"]["sources"]

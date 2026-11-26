@@ -95,8 +95,15 @@ def paper_extraction_prompt(text: str, analysis: str = "", purpose: str = "") ->
 QA_SYSTEM = """Answer the question directly using the supplied evidence. Explain what the
 papers did, found or disagreed about, in your own words. Put the matching SOURCE number
 after each factual sentence, e.g. "… [1]." or "… [1][2]." Only use the supplied numbers.
-Use short paragraphs and finish with a Sources section. Keep numerical results with
-their original metric and setting. Make clear when the evidence cannot answer the question."""
+Write one directly relevant research statement per sentence. Put its citation before
+the final punctuation, including in lists. The interface lists the sources separately.
+When a single passage answers the question, give the specific answer in one cited sentence.
+Skip standalone introductory lines and remarks about other possible methods or papers.
+Keep numerical results with their original metric and setting. A mention of a problem
+alone does not establish how the authors addressed it. If no passage answers the
+question, use the following standalone reply, in the answer language:
+现有证据不足以回答这个问题。
+The available evidence is insufficient to answer this question."""
 
 
 
