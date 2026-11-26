@@ -376,6 +376,7 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             continue
         expanded_keys.add(item["retrieval_key"])
         expanded.append(item)
+    expanded = _merge_raw_windows(config, database, expanded, documents)
     selected = expanded[:candidate_limit or top_k]
     if top_k >= 2 and selected:
         for kind in ("supported_claim", "raw_excerpt"):
@@ -385,6 +386,43 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     selected[-1] = alternate
     emit("context_expansion", selected=len(selected), expanded=sum(bool(item.get("expansion")) for item in selected))
     return selected
+
+
+def _merge_raw_windows(config, database, ranked, documents):
+    """Keep the first rank, joining only strongly overlapping, compatible original coordinates."""
+    from ..retrieval.ranking import finite_number
+    settings = config.retrieval.get("expansion") or {}
+    maximum = int(finite_number(settings.get("max_chars"), 2400, 512, 16000))
+    merged, buckets = [], {}
+    for item in ranked:
+        if item.get("evidence_type") == "raw_excerpt" and len(item.get("sources", [])) == 1:
+            span = item["sources"][0]
+            group = tuple(span.get(k) for k in ("source_id","page_number","parser_id","parser_version","section"))
+            indices = buckets.setdefault(group, [])
+            for i in indices:
+                prior = merged[i]["sources"][0]
+                a, b = prior["char_start"], prior["char_end"]
+                c, d = span["char_start"], span["char_end"]
+                if min(b,d)-max(a,c) < .8 * min(b-a,d-c):
+                    continue
+                if a <= c and d <= b:
+                    break
+                first, last = min(a,c), max(b,d)
+                if last-first > maximum:
+                    continue
+                left, right = (prior,span) if a <= c else (span,prior)
+                quote = left["evidence_text"] + right["evidence_text"][left["char_end"]-right["char_start"]:]
+                joined = _validated_span(config, database, {**prior,"char_start":first,"char_end":last,"evidence_text":quote}, documents)
+                if joined:
+                    key = f"raw:{group[0]}:{group[1]}:{first}:{last}"
+                    merged[i] = {**merged[i], "sources":[joined], "content":quote, "retrieval_key":key}
+                    break
+            else:
+                indices.append(len(merged))
+                merged.append(item)
+            continue
+        merged.append(item)
+    return merged
 
 
 def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
@@ -428,11 +466,25 @@ def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
         parent = {**child, "char_start": context.get("parent_char_start"),
                   "char_end": context.get("parent_char_end"), "evidence_text": context["parent_content"]}
         valid = _validated_span(config, database, parent, documents)
-        if valid and valid["char_start"] <= start and end <= valid["char_end"] and len(valid["evidence_text"]) <= maximum:
-            start, end, kind = valid["char_start"], valid["char_end"], "parent"
+        if valid and valid["char_start"] <= start and end <= valid["char_end"]:
+            from ..index.source_text import _sections
+            from .windows import sentence_window
+            document = documents[(source_id, str(child.get("parser_id") or ""))][0]
+            page = next(p for p in document.pages if p.number == page_number)
+            bounds = next(((a,b) for a,b,_ in _sections(page.text, document.blocks, page_number, "")
+                           if a <= start < end <= b), (start, end))
+            offset, stop = bounds
+            if valid["char_end"]-valid["char_start"] <= maximum:
+                # Preserve small parents, completing their boundary sentences where possible.
+                first, last = max(offset, valid["char_start"]), min(stop, valid["char_end"])
+                lo, hi = sentence_window(page.text[offset:stop], first-offset, last-offset, maximum, neighbors=False)
+            else:
+                lo, hi = sentence_window(page.text[offset:stop], start-offset, end-offset, maximum)
+            if offset+lo <= start and end <= offset+hi:
+                start, end, kind = offset+lo, offset+hi, "parent"
     for adjacent in list(context.get("neighbors") or [])[:neighbor_count * 2]:
         neighbor = _validated_span(config, database, {**adjacent, "source_id": source_id}, documents)
-        if not neighbor or neighbor["page_number"] != page_number:
+        if not neighbor or neighbor["page_number"] != page_number or adjacent.get("section") != context.get("section"):
             continue
         first, last = min(start, neighbor["char_start"]), max(end, neighbor["char_end"])
         if last - first <= maximum:

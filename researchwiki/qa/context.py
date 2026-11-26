@@ -48,14 +48,6 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             break
         remaining = min(capacity, (budget - used) // slots - 8)
         child = item.get("matched_child")
-        if kind == "raw_excerpt" and isinstance(child, dict) and child.get("sources"):
-            child_content = str(child.get("content") or "")
-            # Keep the actual match when a large parent would consume the last
-            # available budget before reaching the matching sentence.
-            if child_content and len(content) > remaining - 1000 and len(child_content) < len(content):
-                content = child_content
-                item = {**item, "content": content, "sources": child["sources"],
-                        "expansion": {"kind": "matched_child", "reason": "context_budget"}}
         number = next_number
         label = "SUPPORTED CLAIM" if kind == "supported_claim" else "RAW EXCERPT — original-text location only, NOT independently supported" if kind == "raw_excerpt" else "WIKI EXCERPT"
         header = "SOURCE [" + str(number) + "]: [[" + str(item.get("title") or "")[:180] + "]]\n"
@@ -100,21 +92,30 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             continue
         if source_lines:
             header += "PROVENANCE:\n" + "\n".join(source_lines) + "\n"
-        excerpt = content[:max(0, remaining - len(header))]
+        allowance = max(0, remaining - len(header))
+        lo, hi = 0, min(len(content), allowance)
+        if kind == "raw_excerpt" and len(selected) == 1 and allowance < len(content):
+            from .windows import sentence_window
+            original = selected[0]
+            if original.get("evidence_text") == content and allowance:
+                origin = original["char_start"]
+                matched = (child.get("sources") or [{}])[0] if isinstance(child, dict) else {}
+                first = matched.get("char_start", origin) - origin
+                last = matched.get("char_end", origin + 1) - origin
+                if not 0 <= first < last <= len(content):
+                    first, last = 0, 1
+                lo, hi = sentence_window(content, first, last, allowance, neighbors=not bool(matched))
+                if matched:
+                    item = {**item, "expansion": {**item.get("expansion", {}), "reason":"context_budget"}}
+                first, last = origin+lo, origin+hi
+                locator = f"page:{original.get('page_number')}#chars={first}-{last}"
+                selected = [{**original, "evidence_text": content[lo:hi], "quote":content[lo:hi],
+                             "char_start":first, "char_end":last, "locator":locator}]
+                if original.get("locator"):
+                    header = header.replace(original["locator"], locator, 1)
+        excerpt = content[lo:hi]
         if not excerpt.strip():
             continue
-        if kind == "raw_excerpt" and len(selected) == 1 and excerpt != content:
-            original = selected[0]
-            # The displayed evidence must describe exactly what the model saw,
-            # including when a valid source/parent is clipped by the budget.
-            if str(original.get("evidence_text") or original.get("quote") or "") == content:
-                start = int(original.get("char_start") or 0)
-                end = start + len(excerpt)
-                selected = [{**original, "evidence_text": excerpt, "quote": excerpt,
-                             "char_end": end,
-                             "locator": f"page:{original.get('page_number')}#chars={start}-{end}"}]
-                if original.get("locator"):
-                    header = header.replace(str(original["locator"]), selected[0]["locator"], 1)
         if len(selected) == 1 and existing_numbers:
             span = selected[0]
             anchor = (span.get("source_id"), span.get("page_number"), span.get("char_start"), span.get("char_end"))

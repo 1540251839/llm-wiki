@@ -60,6 +60,14 @@ def _fallback_search_terms(query: str) -> List[str]:
     return terms
 
 
+def _source_terms(query):
+    # Keep symbols that identify technologies. Treat outer question punctuation as syntax.
+    text = re.sub(r"\s+", " ", query).strip(" \t\r\n，。！？、；：,.!?;:()（）[]【】“”‘’")
+    exact = re.findall(r"[A-Za-z][A-Za-z0-9_-]*(?:\+\+|#)|[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text)
+    terms = list(dict.fromkeys([*(t.lower() for t in exact), *_fallback_search_terms(text)]))
+    return text, [t for t in terms if t not in {"c"} or not exact]
+
+
 def _fts_quote(term: str) -> str:
     return '"' + term.replace('"', '""') + '"'
 
@@ -607,7 +615,7 @@ class Database:
 
     def search_source_chunks(self, query: str, limit: int = 8, source_id: str = "") -> List[Dict[str, Any]]:
         """Retrieve immutable source excerpts independently of Wiki generation."""
-        text = query.strip()
+        text, terms = _source_terms(query)
         if not text:
             return []
         limit = max(1, min(40, limit))
@@ -625,7 +633,6 @@ class Database:
         )
         rows = []
         if self.source_fts_available:
-            terms = _fallback_search_terms(text)
             if terms:
                 expression = " OR ".join(_fts_quote(t) for t in terms[:24])
                 try:
@@ -640,10 +647,13 @@ class Database:
         # CJK queries can be substrings of tokens created by unicode61. A LIKE
         # fallback also works on SQLite builds without the FTS5 extension.
         if not rows:
+            needles = list(dict.fromkeys([text.lower(), *terms[:24]]))
+            hits = " + ".join("CASE WHEN instr(lower(c.content), ?) > 0 THEN 1 ELSE 0 END" for _ in needles)
             rows = self.conn.execute(
-                prefix + "WHERE " + where + " AND c.content LIKE ? "
-                "ORDER BY c.source_id,c.page_number,c.chunk_index LIMIT ?",
-                [*params, "%" + text + "%", min(limit * 4, 160)],
+                "SELECT * FROM (" + prefix.replace("SELECT c.*", "SELECT (" + hits + ") AS term_hits,c.*")
+                + "WHERE " + where + ") WHERE term_hits > 0 "
+                "ORDER BY term_hits DESC,source_id,page_number,chunk_index LIMIT ?",
+                [*needles, *params, min(limit * 4, 160)],
             ).fetchall()
         result: List[Dict[str, Any]] = []
         validated: Dict[str, Any] = {}
@@ -655,7 +665,7 @@ class Database:
             source_key = str(item["source_id"])
             at = content.casefold().find(text.casefold())
             if at < 0:
-                at = next((content.casefold().find(t.casefold()) for t in _fallback_search_terms(text)
+                at = next((content.casefold().find(t.casefold()) for t in terms
                            if t and content.casefold().find(t.casefold()) >= 0), 0)
             begin = max(0, at - 120)
             end = min(len(content), begin + 600)
