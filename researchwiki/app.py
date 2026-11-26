@@ -520,8 +520,10 @@ def ingest(
         if mode in {"standard","high"} and getattr(llm,"enabled",False) and callable(getattr(llm,"generate",None)):
             from .compilation import CompilationService
             try:
-                article = CompilationService(config, db).refresh_article("paper:" + file_hash, llm)
-                article_status = {"status":article["status"], "items":len(article["items"])}
+                compiler = CompilationService(config, db)
+                article = compiler.refresh_article("paper:" + file_hash, llm)
+                article_status = {"status":article["status"], "items":len(article["items"]),
+                                  "related_pages":compiler.refresh_related_articles(file_hash,llm)}
             except (OSError, ValueError, TypeError, RuntimeError, KeyError, AttributeError) as exc:
                 article_status = {"status":"failed","reason":type(exc).__name__}
                 _log(config, {"event":"wiki_refinement_failed","source_id":file_hash,**article_status})

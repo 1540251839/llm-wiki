@@ -288,6 +288,15 @@ class CompilationService:
     def _specs(self, sources: List[_Source]) -> List[Dict[str, Any]]:
         """Route facts to their Paper and publish selected shared entity views."""
         specs: Dict[str, Dict[str, Any]] = {}
+        shared = Counter()
+        for source in sources:
+            ids=set()
+            for kind, mentions in (("method",source.paper.methods),("dataset",source.paper.datasets),("topic",source.paper.topics)):
+                for item in mentions:
+                    name=item if isinstance(item,str) else item.name
+                    if str(name).strip():
+                        ids.add(self.entities.resolve(kind,name)["canonical_id"])
+            shared.update(ids)
         for source in sources:
             paper = source.paper
             claims = self._verified_claims(source)
@@ -298,7 +307,7 @@ class CompilationService:
             # Page density only controls the navigation/aggregation projection.
             # All verified facts remain on their originating Paper page.
             selected = select_wiki_entities(
-                paper, claims, self.entities.resolve, self.config.wiki_granularity
+                paper, claims, self.entities.resolve, self.config.wiki_granularity, shared
             )
             if paper.extraction_mode != "basic" or source.has_catalog_headings:
                 for kind, values in (("method", paper.methods), ("dataset", paper.datasets), ("topic", paper.topics)):
@@ -730,11 +739,35 @@ class CompilationService:
 
     def refresh_article(self, page_id, model):
         scope = {page_id[6:]} if page_id.startswith("paper:") else None
-        sources, _, _ = self._sources(source_ids=scope)
+        sources, _, diagnostics = self._sources(source_ids=scope)
+        if any(issue["severity"]=="error" for issue in diagnostics):
+            raise ValueError("来源完整性检查失败，请检查编译诊断。")
         spec = next((s for s in self._specs(sources) if s["id"] == page_id), None)
         if not spec or spec["type"] not in refine.FIELDS:
             raise ValueError("找不到当前可综合的 Wiki 页面。")
         return refine.generate(self.config, spec, model)
+
+    def refresh_related_articles(self, source_id, model):
+        """Only revisit previously generated entity articles affected by this deep read."""
+        previous=self.manifest().get("pages",[])
+        if not any(p["type"]!="paper" and refine.has_snapshot(self.config,p["id"]) for p in previous):
+            return []
+        affected_before={p["id"] for p in previous if source_id in p["sources"]}
+        sources,_,diagnostics=self._sources()
+        if any(issue["severity"]=="error" for issue in diagnostics):
+            return [{"status":"pending","reason":"source_integrity"}]
+        updated=[]
+        for spec in self._specs(sources):
+            if spec["type"]=="paper" or not refine.has_snapshot(self.config,spec["id"]):
+                continue
+            if spec["id"] not in affected_before and not any(s.source_id==source_id for s,_,_ in spec["contributors"]):
+                continue
+            try:
+                result=refine.generate(self.config,spec,model)
+                updated.append({"id":spec["id"],"status":result["status"]})
+            except (ValueError,RuntimeError,OSError) as exc:
+                updated.append({"id":spec["id"],"status":"failed","reason":type(exc).__name__})
+        return updated
 
     def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
         sources, _, diagnostics = self._sources()
@@ -796,6 +829,8 @@ class CompilationService:
             changes["created" if old is None else "unchanged" if old == content else "updated"].append(relative)
             planned[path] = content
             pages.append({"id": spec["id"], "title": spec["title"], "display_title": self._display_title(spec), "type": spec["type"], "path": relative,
+                          "refinement_status":("current" if spec.get("article") else
+                                               "outdated" if refine.has_snapshot(self.config,spec["id"]) else "not_generated"),
                           "aliases": list(spec.get("aliases") or []),
                           "sources": [item[0].source_id for item in spec["contributors"]], "links": wiki_links(generated),
                           "generated_sha256": _digest(self.wiki._generated_part(content)), "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(), "evidence": evidence,

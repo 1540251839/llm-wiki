@@ -1098,9 +1098,13 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         sources = sorted(page.get("sources") or [], key=citation_order)
         numbered = []
         fallback_index = max(claim_order.values(), default=0)
+        source_names={s.get("source_id"):s for s in sources}
         for ref in compiled_page.get("refined_evidence", []):
+            owner=source_names.get(ref["source_id"],{})
+            ref={**{k:owner[k] for k in ("original_name","source_path","paper_title") if k in owner},**ref}
             fallback_index += 1
             numbered.append({**_public_evidence(config, ref), "citation_index":fallback_index})
+        page["refinement_status"] = compiled_page.get("refinement_status","not_generated")
         page["refined_items"] = compiled_page.get("refined_items", 0)
         for source in sources:
             citation_index = claim_order.get(str(source.get("claim_id")))
@@ -1109,7 +1113,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 citation_index = fallback_index
             numbered.append({**_public_evidence(config, source), "citation_index": citation_index})
         page["extraction_granularity"] = config.wiki_granularity
-        page["sources"] = numbered
+        page["sources"] = sorted(numbered,key=lambda item:item["citation_index"])
         page["backlinks"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in backlinks]
         page["outgoing"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in outgoing]
         page["related"] = [

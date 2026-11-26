@@ -237,3 +237,12 @@ Do not enumerate paper abstracts or claim to cover the field. Separate author-st
 from open questions, which must be phrased as tentative questions motivated by cited observations.
 Do not infer a chronology, advantage or a shared experimental protocol. Skip unsupported fields.
 Prefer six to ten distinct points total. On a comparison pass report only new cross-batch comparisons."""
+
+
+WIKI_ENTITY_INSTRUCTIONS["dataset"] = """Write a compact dataset entry. Distinguish origin and task from
+the actual use in each study. Name the specific paper and dataset variant or sample when reporting
+numbers, modalities, subsets, splits, metrics or evaluation protocols. One owner and one setting
+per item. Never treat a paper's counts as universal or infer an official split from a study.
+Require exact original text explicitly connecting the named dataset to quantities; unrelated
+nearby table cells and extraction hints cannot establish that connection. Prefer usable qualitative
+coverage when table or subset evidence is ambiguous. Omit empty fields and repeated descriptions."""
