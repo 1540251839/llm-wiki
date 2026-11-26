@@ -38,6 +38,27 @@ def _reject_constant(value: str) -> None:
     raise ValueError("Non-finite numbers are not valid JSON")
 
 
+def _stream_error(reason: str, status: Optional[int] = None) -> StructuredOutputError:
+    message = ("LLM stream disconnected before completion" if reason == "stream_disconnected"
+               else "LLM streaming request failed (" + reason + ")")
+    return StructuredOutputError(message, reason=reason,
+                                 retryable=reason in {"provider_rate_limit", "provider_unavailable", "provider_timeout",
+                                                      "stream_disconnected", "invalid_response", "empty", "truncated"},
+                                 metadata={"http_status": status} if status is not None else {})
+
+
+def _stream_http_reason(status: int) -> str:
+    if status in (401, 403):
+        return "provider_auth"
+    if status == 402:
+        return "provider_billing"
+    if status in (408, 504):
+        return "provider_timeout"
+    if status == 429:
+        return "provider_rate_limit"
+    return "provider_configuration" if 400 <= status < 500 else "provider_unavailable"
+
+
 class LLMClient:
     """Small OpenAI-compatible client with no hard dependency on the SDK."""
 
@@ -305,13 +326,17 @@ class LLMClient:
     def stream_generate(self, system: str, user: str, temperature: float = 0.1) -> Iterator[str]:
         """Yield provider deltas. Never retry a partly emitted response."""
         if not self.enabled:
-            raise RuntimeError("LLM is disabled; configure the provider API key")
+            raise _stream_error("provider_auth")
         body = {"model": self.model, "temperature": self._effective_temperature(temperature),
+                "max_tokens": self.max_output_tokens,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "stream": True}
-        request = urllib.request.Request(
-            self.base_url + "/chat/completions", data=json.dumps(body).encode("utf-8"),
-            headers={"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json", "Accept": "text/event-stream"}, method="POST",
-        )
+        try:
+            request = urllib.request.Request(
+                self.base_url + "/chat/completions", data=json.dumps(body).encode("utf-8"),
+                headers={"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json",
+                         "Accept": "text/event-stream"}, method="POST")
+        except ValueError:
+            raise _stream_error("provider_configuration") from None
         emitted = False
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
@@ -322,20 +347,49 @@ class LLMClient:
                     data = line[5:].strip()
                     if data == "[DONE]":
                         if not emitted:
-                            raise RuntimeError("LLM stream contained no answer content")
+                            raise _stream_error("empty")
                         return
                     if not data:
                         continue
                     payload = json.loads(data)
+                    if not isinstance(payload, dict):
+                        raise _stream_error("invalid_response")
                     if payload.get("error"):
-                        raise RuntimeError("LLM provider reported a streaming error")
-                    for choice in payload.get("choices") or []:
-                        delta = (choice.get("delta") or {}).get("content")
-                        if isinstance(delta, str) and delta:
-                            emitted = True
-                            yield delta
+                        raise _stream_error("provider_unavailable")
+                    choices = payload.get("choices")
+                    if not isinstance(choices, list):
+                        raise _stream_error("invalid_response")
+                    for choice in choices:
+                        if not isinstance(choice, dict):
+                            raise _stream_error("invalid_response")
+                        finish = choice.get("finish_reason")
+                        if finish in ("length", "max_tokens", "token_limit", "truncated"):
+                            raise _stream_error("truncated")
+                        if finish == "content_filter":
+                            raise _stream_error("content_filtered")
+                        if finish not in (None, "stop"):
+                            raise _stream_error("incomplete_response")
+                        delta = choice.get("delta", {})
+                        if not isinstance(delta, dict):
+                            raise _stream_error("invalid_response")
+                        content = delta.get("content")
+                        if content is not None and not isinstance(content, str):
+                            raise _stream_error("invalid_response")
+                        if content:
+                            emitted = emitted or bool(content.strip())
+                            yield content
         except urllib.error.HTTPError as exc:
-            raise RuntimeError("LLM streaming request failed (HTTP " + str(exc.code) + ")") from exc
-        except (urllib.error.URLError, TimeoutError, socket.timeout, UnicodeError, ValueError) as exc:
-            raise RuntimeError("LLM stream disconnected or returned invalid data") from exc
-        raise RuntimeError("LLM stream disconnected before completion")
+            exc.close()
+            raise _stream_error(_stream_http_reason(exc.code), exc.code) from None
+        except TimeoutError:
+            raise _stream_error("provider_timeout") from None
+        except urllib.error.URLError as exc:
+            reason = "provider_timeout" if isinstance(exc.reason, TimeoutError) else "stream_disconnected"
+            raise _stream_error(reason) from None
+        except http.client.InvalidURL:
+            raise _stream_error("provider_configuration") from None
+        except (ConnectionError, http.client.HTTPException, OSError):
+            raise _stream_error("stream_disconnected") from None
+        except (UnicodeError, ValueError):
+            raise _stream_error("invalid_response") from None
+        raise _stream_error("stream_disconnected")
