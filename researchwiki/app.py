@@ -516,6 +516,17 @@ def ingest(
         _create_quality_reviews(db, file_hash, paper)
         mark_stage("VERIFY_EVIDENCE")
         ClaimsService(config).prepare(file_hash, paper, document)
+        article_status = {"status":"not_requested"}
+        if mode in {"standard","high"} and getattr(llm,"enabled",False) and callable(getattr(llm,"generate",None)):
+            from .compilation import CompilationService
+            try:
+                compiler = CompilationService(config, db)
+                article = compiler.refresh_article("paper:" + file_hash, llm)
+                article_status = {"status":article["status"], "items":len(article["items"]),
+                                  "related_pages":compiler.refresh_related_articles(file_hash,llm)}
+            except (OSError, ValueError, TypeError, RuntimeError, KeyError, AttributeError) as exc:
+                article_status = {"status":"failed","reason":type(exc).__name__}
+                _log(config, {"event":"wiki_refinement_failed","source_id":file_hash,**article_status})
         publication = {p: p.read_bytes() for p in config.wiki_root.rglob("*") if p.is_file()}
         mark_stage("COMMIT_WIKI")
         wiki = WikiManager(config.wiki_root)
@@ -541,7 +552,7 @@ def ingest(
         if job_id is not None:
             db.update_ingest_job(job_id, status="SUCCEEDED", stage="DONE", error_message="", stage_timings=timings_snapshot())
         _log(config, {"event": "ingest", "title": paper.title, "source": str(source_path), "paper": str(paper_path), "entities": [str(p) for p in entity_paths], "quality_mode": mode, "index": stats, "vectors": vector_stats, "stage_timings": timings_snapshot(), "model_totals": model_totals, "original_text_chunks": indexed_source_chunks})
-        return {"status": "indexed", "title": paper.title, "paper_path": str(paper_path), "entity_paths": [str(p) for p in entity_paths], "quality_mode": mode, "index": stats, "vectors": vector_stats, "stage_timings": timings_snapshot(), "model_totals": model_totals}
+        return {"status": "indexed", "wiki_refinement":article_status, "title": paper.title, "paper_path": str(paper_path), "entity_paths": [str(p) for p in entity_paths], "quality_mode": mode, "index": stats, "vectors": vector_stats, "stage_timings": timings_snapshot(), "model_totals": model_totals}
     except Exception as exc:
         # Successful chunks remain resumable; active publication is all-or-nothing.
         for cached, content in previous_cache.items():

@@ -309,3 +309,156 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
             raise
     os.replace(temporary, folder / (topic_key(title) + ".json"))
     return result
+
+
+def refine_topic_batches(config, spec, model, run, trace=None):
+    """Map source pairs, resume verified batches, then compare their cited originals."""
+    from ..wiki import refine
+
+    owners = spec["contributors"]
+    checkpoint = ChunkCheckpoints(refine.cache_dir(config, spec["id"]) / "batches")
+    traces, calls, rejected = [], [], 0
+
+    def sample(part, inputs, phase):
+        nonlocal rejected
+        payload, refs = inputs
+        key = {
+            "stage": "analysis",
+            "phase": phase,
+            "input": checkpoint_digest(payload),
+            "spans": checkpoint_digest(refs),
+            "context": refine.identity(config, part),
+        }
+        entry, _ = checkpoint.read(
+            "analysis",
+            key,
+            lambda e: isinstance(e.get("items"), list) and bool(e["items"]),
+        )
+        if entry is None:
+            details = {} if trace is not None else None
+            entry = run(config, part, model, inputs, details)
+            calls.extend(entry["calls"])
+            checkpoint.write(
+                "analysis",
+                key,
+                {
+                    "type": "result",
+                    "items": entry["items"],
+                    "rejected": entry["rejected"],
+                },
+            )
+            if details is not None:
+                traces.append(details)
+        rejected += entry["rejected"]
+        return entry["items"]
+
+    maps = []
+    for start in range(0, len(owners), 2):
+        subset = owners[start : start + 2]
+        ids = {s.source_id for s, _, _ in subset}
+        part = {
+            **spec,
+            "contributors": subset,
+            "claims": [(s, c) for s, c in spec["claims"] if s.source_id in ids],
+        }
+        try:
+            maps.append(sample(part, refine.material(config, part), "map"))
+        except refine.NoSupportedItems:
+            maps.append([])
+    if not any(maps):
+        raise refine.NoSupportedItems("主题的所有批次都缺少可核对的综述要点。")
+
+    comparisons = []
+    titles = {s.source_id: s.paper.title for s, _, _ in owners}
+    groups = {src.source_id: n // 2 for n, (src, _, _) in enumerate(owners)}
+    route_maps = [
+        [p for p in batch if p["field"] in {"routes", "differences"}] for batch in maps
+    ]
+    for window in _comparison_windows(route_maps, refine.BUDGET // 2):
+        refs, numbers, guides = [], {}, []
+        for batch_id, point in window:
+            ids = []
+            for r in point["refs"]:
+                key = refine.ref_key(r)
+                if key not in numbers:
+                    refs.append(r)
+                    numbers[key] = len(refs)
+                ids.append(numbers[key])
+            guides.append({"group": batch_id + 1, "text": point["text"], "refs": ids})
+        data = {
+            "title": spec["title"],
+            "type": "topic",
+            "language": config.wiki_language,
+            "fields": ["differences"],
+            "phase": "Return at most three direct two-study contrasts. EVERY item MUST compare one route from "
+            "group 1 with a route from another group (or any two DIFFERENT group numbers), "
+            "naming both studies or models. Cite at least one original from EACH group in each item.",
+            "guides": guides,
+            "originals": [
+                {
+                    "id": i,
+                    "group": groups[r["source_id"]] + 1,
+                    "paper": titles[r["source_id"]],
+                    "section": r["section"],
+                    "text": r["evidence_text"],
+                }
+                for i, r in enumerate(refs, 1)
+            ],
+        }
+        if len(refine.wire(data)) > refine.BUDGET:
+            continue
+        # A legitimate comparison may find no cross-paper difference.
+        try:
+            cross = sample(spec, (data, refs), "compare")
+        except refine.NoSupportedItems:
+            continue
+        comparisons.extend(
+            p
+            for p in cross
+            if p["field"] == "differences"
+            and len({groups[s] for s in p["source_ids"]}) > 1
+        )
+
+    seen = set()
+    reviewed = []
+    for p in [*comparisons, *(p for batch in maps for p in batch)]:
+        key = (p["field"], p["text"], tuple(sorted(p["source_ids"])))
+        if key not in seen:
+            reviewed.append(p)
+            seen.add(key)
+    if trace is not None:
+        trace.update(batches=traces)
+    return {
+        "items": reviewed,
+        "rejected": rejected,
+        "calls": calls,
+        "source_batches": len(maps),
+        "cross_items": len(comparisons),
+    }
+
+
+def synthesize_compiled_topic(config, title):
+    """Use the same verified article and cache as the interactive Wiki reader."""
+    from ..compilation import CompilationService
+
+    service = CompilationService(config)
+    page = next(
+        (
+            p
+            for p in service.manifest().get("pages", [])
+            if p["type"] == "topic"
+            and normalize_name(p["title"]) == normalize_name(title)
+        ),
+        None,
+    )
+    if page is None:
+        raise ValueError("找不到当前主题页面，请先编译 Wiki。")
+    article = service.refresh_article(page["id"], LLMClient(config.llm))
+    return {
+        "claims": [p for p in article["items"] if p["field"] != "open_questions"],
+        "open_questions": [
+            p for p in article["items"] if p["field"] == "open_questions"
+        ],
+        "review_status": "derived_attribution",
+        "status": article["status"],
+    }

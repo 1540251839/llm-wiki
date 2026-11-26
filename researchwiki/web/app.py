@@ -913,10 +913,39 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    @app.post("/api/wiki/pages/{page_id}/refine")
+    def refine_wiki_page(page_id: int):
+        model = LLMClient(config.llm)
+        if not model.enabled:
+            raise HTTPException(409, "生成知识综合需要配置模型。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "资料库正在更新，请稍后重试。")
+        try:
+            db = Database(config.db_path)
+            try:
+                page = db.get_wiki_page(page_id)
+            finally:
+                db.close()
+            if not page:
+                raise HTTPException(404, "页面不存在")
+            service = CompilationService(config)
+            article = service.refresh_article(parse_frontmatter(page["content"]).get("id", ""), model)
+            report = service.run()
+            if report["status"] != "succeeded":
+                raise HTTPException(409, "综合已缓存，请检查编译诊断。")
+            rebuild(config)
+            return {"status":article["status"],"items":len(article["items"]),"rejected":article["rejected"]}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (RuntimeError, OSError) as exc:
+            raise HTTPException(502, "综合服务暂时不可用，可重试。") from exc
+        finally:
+            _INGEST_LOCK.release()
+
     @app.post("/api/wiki/topics/{page_id}/synthesize")
     def synthesize_wiki_topic(page_id: int) -> Dict[str, Any]:
         """Optional LLM-only synthesis; never runs during the normal compiler."""
-        from ..extraction.synthesis import synthesize_topic
+        from ..extraction.synthesis import synthesize_compiled_topic
         if not LLMClient(config.llm).enabled:
             raise HTTPException(status_code=409, detail="跨论文深度汇总需要配置模型 API Key")
         if not _INGEST_LOCK.acquire(blocking=False):
@@ -930,7 +959,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             if not page or page.get("type") != "topic":
                 raise HTTPException(status_code=404, detail="未找到研究主题 Wiki 页面")
             try:
-                summary = synthesize_topic(config, str(page["title"]))
+                summary = synthesize_compiled_topic(config, str(page["title"]))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             except RuntimeError as exc:
@@ -1069,6 +1098,14 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         sources = sorted(page.get("sources") or [], key=citation_order)
         numbered = []
         fallback_index = max(claim_order.values(), default=0)
+        source_names={s.get("source_id"):s for s in sources}
+        for ref in compiled_page.get("refined_evidence", []):
+            owner=source_names.get(ref["source_id"],{})
+            ref={**{k:owner[k] for k in ("original_name","source_path","paper_title") if k in owner},**ref}
+            fallback_index += 1
+            numbered.append({**_public_evidence(config, ref), "citation_index":fallback_index})
+        page["refinement_status"] = compiled_page.get("refinement_status","not_generated")
+        page["refined_items"] = compiled_page.get("refined_items", 0)
         for source in sources:
             citation_index = claim_order.get(str(source.get("claim_id")))
             if citation_index is None:
@@ -1076,7 +1113,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 citation_index = fallback_index
             numbered.append({**_public_evidence(config, source), "citation_index": citation_index})
         page["extraction_granularity"] = config.wiki_granularity
-        page["sources"] = numbered
+        page["sources"] = sorted(numbered,key=lambda item:item["citation_index"])
         page["backlinks"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in backlinks]
         page["outgoing"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in outgoing]
         page["related"] = [

@@ -29,6 +29,7 @@ from .models import ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.routing import catalog_headings, select_wiki_entities
+from .wiki import refine
 from .wiki import synthesis as knowledge
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
@@ -120,10 +121,12 @@ class CompilationService:
         finally:
             db.close()
 
-    def _sources(self, *, claim_report: bool = False) -> Tuple[List[_Source], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _sources(self, *, claim_report: bool = False, source_ids=None) -> Tuple[List[_Source], List[Dict[str, Any]], List[Dict[str, Any]]]:
         sources, inventory, diagnostics = [], [], []
         for record in sorted(self._records(), key=lambda item: str(item["id"])):
             source_id = str(record["id"])
+            if source_ids is not None and source_id not in source_ids:
+                continue
             item = {"source_id": source_id, "title": str(record["title"]), "ready": False}
             inventory.append(item)
             extraction = self.config.root / "data" / "extractions" / (source_id + ".json")
@@ -285,6 +288,15 @@ class CompilationService:
     def _specs(self, sources: List[_Source]) -> List[Dict[str, Any]]:
         """Route facts to their Paper and publish selected shared entity views."""
         specs: Dict[str, Dict[str, Any]] = {}
+        shared = Counter()
+        for source in sources:
+            ids=set()
+            for kind, mentions in (("method",source.paper.methods),("dataset",source.paper.datasets),("topic",source.paper.topics)):
+                for item in mentions:
+                    name=item if isinstance(item,str) else item.name
+                    if str(name).strip():
+                        ids.add(self.entities.resolve(kind,name)["canonical_id"])
+            shared.update(ids)
         for source in sources:
             paper = source.paper
             claims = self._verified_claims(source)
@@ -295,7 +307,7 @@ class CompilationService:
             # Page density only controls the navigation/aggregation projection.
             # All verified facts remain on their originating Paper page.
             selected = select_wiki_entities(
-                paper, claims, self.entities.resolve, self.config.wiki_granularity
+                paper, claims, self.entities.resolve, self.config.wiki_granularity, shared
             )
             if paper.extraction_mode != "basic" or source.has_catalog_headings:
                 for kind, values in (("method", paper.methods), ("dataset", paper.datasets), ("topic", paper.topics)):
@@ -506,7 +518,13 @@ class CompilationService:
                      "<!-- pending-reading:start -->", "## 中文摘要", "",
                      literal(paper.abstract_zh) if paper.abstract_zh else
                      "暂无中文摘要。基础模式不调用翻译模型；可查看原文。", ""]
-            if paper.extraction_mode == "basic":
+            if spec.get("article"):
+                lines = lines[:lines.index("<!-- pending-reading:start -->")] + ["<!-- pending-reading:start -->",
+                         "综合知识 · 已逐项核对所引原文。", ""]
+                article_lines, spec["refined_evidence"] = refine.render(spec["article"], "paper", len(claims), literal)
+                lines.extend(article_lines)
+                lines.extend(["## 实验信息", "", literal(paper.experiment_info or "暂无实验记录。"), ""])
+            elif paper.extraction_mode == "basic":
                 lines.extend(["当前为基础资料卡；全文已入库，深度解读需主动启动。", ""])
             else:
                 for heading, value in (
@@ -568,7 +586,12 @@ class CompilationService:
                      "<!-- pending-reading:start -->", "## 知识概览", "",
                      f"聚合 {len(source_ids)} 篇已上传论文的相关记录。以下概览为待核验解读，详细结论请进入来源论文。", ""]
             kind = spec["type"]
-            if kind == "method":
+            if spec.get("article"):
+                article_lines, spec["refined_evidence"] = refine.render(spec["article"], kind, len(claims), literal,
+                    {source.source_id:source.paper.title for source,_,_ in contributors})
+                lines = ["# " + name, "", "<!-- pending-reading:start -->", "本库文献综合 · 已逐项核对所引原文。", "", *article_lines,
+                         "## 代表论文", "", *["- [["+source.paper.title+"]]" for source,_,_ in contributors], ""]
+            elif kind == "method":
                 lines.extend(["## 方法定义", "",
                               (first_entity_field(kind, "description") or "尚无可核对的简明定义。"), "",
                               "## 基本原理", "",
@@ -714,6 +737,38 @@ class CompilationService:
             content = content.replace(NOTE_END, addition + NOTE_END, 1)
         return content
 
+    def refresh_article(self, page_id, model):
+        scope = {page_id[6:]} if page_id.startswith("paper:") else None
+        sources, _, diagnostics = self._sources(source_ids=scope)
+        if any(issue["severity"]=="error" for issue in diagnostics):
+            raise ValueError("来源完整性检查失败，请检查编译诊断。")
+        spec = next((s for s in self._specs(sources) if s["id"] == page_id), None)
+        if not spec or spec["type"] not in refine.FIELDS:
+            raise ValueError("找不到当前可综合的 Wiki 页面。")
+        return refine.generate(self.config, spec, model)
+
+    def refresh_related_articles(self, source_id, model):
+        """Only revisit previously generated entity articles affected by this deep read."""
+        previous=self.manifest().get("pages",[])
+        if not any(p["type"]!="paper" and refine.has_snapshot(self.config,p["id"]) for p in previous):
+            return []
+        affected_before={p["id"] for p in previous if source_id in p["sources"]}
+        sources,_,diagnostics=self._sources()
+        if any(issue["severity"]=="error" for issue in diagnostics):
+            return [{"status":"pending","reason":"source_integrity"}]
+        updated=[]
+        for spec in self._specs(sources):
+            if spec["type"]=="paper" or not refine.has_snapshot(self.config,spec["id"]):
+                continue
+            if spec["id"] not in affected_before and not any(s.source_id==source_id for s,_,_ in spec["contributors"]):
+                continue
+            try:
+                result=refine.generate(self.config,spec,model)
+                updated.append({"id":spec["id"],"status":result["status"]})
+            except (ValueError,RuntimeError,OSError) as exc:
+                updated.append({"id":spec["id"],"status":"failed","reason":type(exc).__name__})
+        return updated
+
     def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
         sources, _, diagnostics = self._sources()
         if any(item["severity"] == "error" for item in diagnostics):
@@ -761,6 +816,10 @@ class CompilationService:
                 spec["knowledge_record"] = record
                 if record["revision"]:
                     reviewed[key] = _digest(record)
+            if spec["type"] in refine.FIELDS:
+                spec["article"] = refine.current(self.config, spec)
+                if spec["article"]:
+                    reviewed[spec["id"] + ":refine"] = _digest(spec["article"]["items"])
             path = spec["path"]
             relative = self._relative(path)
             generated, evidence = self._render(spec, title_by_id)
@@ -770,9 +829,12 @@ class CompilationService:
             changes["created" if old is None else "unchanged" if old == content else "updated"].append(relative)
             planned[path] = content
             pages.append({"id": spec["id"], "title": spec["title"], "display_title": self._display_title(spec), "type": spec["type"], "path": relative,
+                          "refinement_status":("current" if spec.get("article") else
+                                               "outdated" if refine.has_snapshot(self.config,spec["id"]) else "not_generated"),
                           "aliases": list(spec.get("aliases") or []),
                           "sources": [item[0].source_id for item in spec["contributors"]], "links": wiki_links(generated),
                           "generated_sha256": _digest(self.wiki._generated_part(content)), "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(), "evidence": evidence,
+                          **({"refined_evidence":spec["refined_evidence"], "refined_items":len(spec["article"]["items"])} if spec.get("article") else {}),
                           "claim_ids": [claim["claim_id"] for _, claim in spec["claims"]],
                           "claims": [{"source_id": source.source_id, "claim_id": claim["claim_id"],
                                       "statement": claim["statement"], "claim_type": claim.get("claim_type"),

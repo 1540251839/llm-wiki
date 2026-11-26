@@ -829,10 +829,10 @@ const wikiQuestions = {
 
 function renderWikiReading(markdown, type, granularity = "standard") {
   const primary = {
-    paper: /^(研究问题|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
-    method: /^(知识概览|核心知识点?|方法定义|基本原理|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
-    dataset: /^(知识概览|核心知识点?|数据集简介|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
-    topic: /^(知识概览|核心知识点?|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
+    paper: /^(研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
+    method: /^(知识概览|核心知识点?|方法定义|基本原理|方法来源|论文应用|改进与变体|评价与适用条件|文献分歧|经确认的跨论文知识|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
+    dataset: /^(知识概览|核心知识点?|数据集简介|来源与任务|版本与子集|规模、类别与模态|各研究的数据划分|评价指标|论文中的实际用途|文献记录的局限|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
+    topic: /^(知识概览|核心知识点?|本库研究概述|核心研究问题|技术路线与代表论文|路线对照|文献明确指出的局限|待验证的开放问题|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
   };
   const compact = ["standard", "focused"].includes(granularity) && primary[type];
   const body = String(markdown || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
@@ -934,18 +934,20 @@ async function openWikiPage(button, expectedKey) {
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
     const displayTitle = page.display_title || page.title;
     const sourceCount = wikiSourceCount(page.sources || []);
+    const refineLabel = page.type === "topic" && state.modelConfigured && sourceCount >= 2
+      ? "生成或更新跨论文综述" : "生成或更新知识综合";
     const nativeTitle = displayTitle !== page.title ? `<p class="wiki-original-title">原始名称：${escapeHTML(page.title)}</p>` : "";
-    const synthesisControl = page.type === "topic" && state.modelConfigured && sourceCount >= 2
-      ? '<button class="secondary" id="synthesize-topic" type="button">生成跨论文综合（需复核）</button>' : "";
     root.innerHTML = `
       <header class="wiki-reading-header">
         <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
+        ${page.refined_items ? '<p class="wiki-original-title">文献综合解读 · 引用编号可定位到原文</p>' : ""}
+        ${page.refinement_status === "outdated" ? '<p class="wiki-original-title">来源或综合配置已变化，可重新生成本页综合。</p>' : ""}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
-        ${synthesisControl}
+        ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
@@ -1018,15 +1020,16 @@ async function openWikiPage(button, expectedKey) {
       } catch (err) { toast(err.message); }
       finally { control.disabled = false; }
     });
-    $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
-      const control = event.currentTarget;
-      control.disabled = true;
-      control.textContent = "正在比较已提取的论文…";
+    $("#wiki-refine", root)?.addEventListener("click", async event => {
+      const buttonRef = event.currentTarget;
+      buttonRef.disabled = true;
+      buttonRef.textContent = "正在综合并核对原文…";
       try {
-        await api(`/api/wiki/topics/${encodeURIComponent(page.id)}/synthesize`, { method: "POST" });
-        toast("跨论文综合已缓存为待核验解读，请核对原始证据");
+        const result = await api(`/api/wiki/pages/${encodeURIComponent(page.id)}/refine`, {method:"POST"});
+        toast(`${result.status === "cached" ? "已复用综合" : "已更新综合"} · ${result.items} 项已核对`);
         if (request === state.wiki.detailRequest) await openWikiPage(button);
-      } catch (error) { toast(`跨论文综合失败：${error.message}`); control.disabled = false; control.textContent = "用模型生成跨论文综合（需复核）"; }
+      } catch (err) { toast(err.message); }
+      finally { buttonRef.disabled = false; buttonRef.textContent = refineLabel; }
     });
     $$('[data-wiki-citation]', root).forEach((citation) => citation.addEventListener("click", () => {
       const card = $(`#wiki-source-${citation.dataset.wikiCitation}`, root);

@@ -78,6 +78,7 @@ def select_wiki_entities(
     claims: Iterable[Dict[str, Any]],
     resolve: Callable[[str, str], Dict[str, Any]],
     granularity: str = "standard",
+    shared_counts=None,
 ) -> Set[str]:
     """Select canonical entity IDs without changing or discarding Paper claims.
 
@@ -90,6 +91,7 @@ def select_wiki_entities(
         raise ValueError("Unsupported Wiki extraction granularity")
     entries: Dict[str, Dict[str, Any]] = {}
     claim_pairs = set()
+    shared_counts = shared_counts or {}
     context = " ".join(str(getattr(paper, name, "") or "") for name in
                        ("research_problem", "methodology", "experiment_info")).casefold()
 
@@ -99,14 +101,14 @@ def select_wiki_entities(
         entity = resolve(kind, str(name).strip())
         identity = str(entity["canonical_id"])
         row = entries.setdefault(identity, {
-            "id": identity, "kind": kind, "title": str(entity["name"]), "score": 0,
+            "id": identity, "kind": kind, "title": str(entity["name"]), "score": 0, "claim_count": 0,
         })
         if claim_id:
             pair = (identity, claim_id)
             if pair in claim_pairs:
                 return
             claim_pairs.add(pair)
-            row["score"] += score
+            row["claim_count"] += 1
         else:
             # Repeated aliases in one extraction are not stronger evidence.
             row["score"] = max(row["score"], score)
@@ -125,7 +127,15 @@ def select_wiki_entities(
                 score += 2 if str(getattr(item, "statistics", "") or "").strip() else 0
                 score += 1 if str(getattr(item, "role", "") or "").strip() else 0
                 if str(getattr(item, "usage_status", "") or "") in {"training", "testing", "validation", "benchmark"}:
-                    score += 1
+                    score += 12 if kind == "dataset" else 1
+                role = str(getattr(item, "role", "") or "").casefold()
+                if kind=="method" and re.search(r"we propose|proposed (?:here|model|method)|our (?:model|method)|本文提出|核心方法|本研究提出",role):
+                    score += 14
+                if re.search(r"related work|prior work|background only|相关工作|仅作背景",role):
+                    score = 1
+            title=str(getattr(paper,"title","")).casefold()
+            if str(name).casefold() in title:
+                score += 7
             if str(name).casefold() in context:
                 score += 1
             add(kind, name, score)
@@ -145,6 +155,10 @@ def select_wiki_entities(
     selected: Set[str] = set()
     counts = {kind: 0 for kind in KINDS}
     caps, total = PER_KIND_LIMITS[granularity], TOTAL_LIMITS[granularity]
+    for row in entries.values():
+        if row["claim_count"]:
+            row["score"] += 10 + min(2,row["claim_count"]-1)
+        row["score"] += min(3,max(0,shared_counts.get(row["id"],1)-1))
     ranked = sorted(entries.values(), key=lambda row: (
         -row["score"], _KIND_ORDER[row["kind"]], row["title"].casefold(), row["id"]
     ))

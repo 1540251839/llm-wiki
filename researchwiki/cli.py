@@ -41,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
     ask_cmd.add_argument("--top-k", type=int, default=None)
     ask_cmd.add_argument("--evidence-scope", choices=("hybrid", "wiki", "raw"), default="hybrid")
     ask_cmd.add_argument("--answer-policy", choices=("augmented", "grounded"), help="override qa.answer_policy for this question")
-    synth_cmd = sub.add_parser("synthesize", help="optional LLM synthesis of at least two deep-extracted papers on a topic")
+    synth_cmd = sub.add_parser("synthesize", help="generate or reuse a source-verified review of the papers on a compiled topic")
     synth_cmd.add_argument("topic", help="exact research topic page title")
     sub.add_parser("build", help="rebuild the Wiki index and page links")
     compile_cmd = sub.add_parser("compile", help="compile cached paper extractions into traceable Wiki pages")
@@ -129,9 +129,9 @@ def main(argv: Any = None) -> None:
         elif args.command == "ask":
             print(do_ask(config, args.question, args.top_k, evidence_scope=args.evidence_scope, answer_policy=args.answer_policy))
         elif args.command == "synthesize":
-            from .extraction.synthesis import synthesize_topic
+            from .extraction.synthesis import synthesize_compiled_topic
             from .compilation import CompilationService
-            value = synthesize_topic(config, args.topic)
+            value = synthesize_compiled_topic(config, args.topic)
             report = CompilationService(config).run()
             if report["status"] != "succeeded":
                 raise RuntimeError("Topic synthesis was cached but compilation failed: " + str(report.get("diagnostics")))
