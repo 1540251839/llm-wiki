@@ -214,3 +214,17 @@ subsection with substantive evidence, give a separate short method_components it
 one operation, and its purpose if stated. Keep bibliographic details and incidental baseline limitations out.
 Do not present competing approaches as the authors' innovations. Write an overview and method_overview
 with different roles (problem/insight versus architecture); avoid repeating their content."""
+
+WIKI_ENTITY_INSTRUCTIONS = {
+    "method": """Write a short article about the NAMED method only. Distinguish its documented original
+definition from uses, extensions and criticism in individual papers. Never infer original authorship from
+use. Group paraphrases with independent sources as equivalent; add complementary detail, present
+improvements and variants separately, retain alternatives with different conditions or disagreement,
+and omit unrelated claims. For applications, variants or numbers use one paper per item and explicitly
+name the study or its model. Do not turn an application into a general principle. Each item also needs
+relation: equivalent, complementary, improvement, conditional or disagreement. Related-work mentions
+are not proof the authors used the method. Aim for 6–10 useful points; omit filler. A numeric result
+needs its named dataset and condition in both text and originals. A disagreement requires two sources
+making incompatible claims in comparable settings. Never re-label ordinary results as disagreements.
+Original authorship needs a direct attribution. Preserve confirmed points; earlier text is a guide only.""",
+}

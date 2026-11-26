@@ -75,3 +75,18 @@ def test_corrupt_source_does_not_publish_derived_article(tmp_path):
     src=next((tmp_path/"raw/papers").glob("*"))
     src.write_text("altered")
     assert service.run()["status"] == "failed"
+
+
+def test_equivalence_cannot_join_variants_numbers_or_conflicting_conditions():
+    from researchwiki.wiki.synthesis import fuse_paraphrases
+    refs = [{"source_id":"a","claim_id":"one"},{"source_id":"b","claim_id":"two"}]
+    points=[{"field":"principle","relation":"complementary","text":text,"refs":[i]} for i,text in
+            enumerate(["The encoder reads both ways.","Information flows in both directions."],1)]
+    group=lambda *_:{"groups":[[1,2]]}
+    assert fuse_paraphrases(points,refs,group,{})[0]["refs"] == [1,2]
+    claims={k:{"attributes":{"split":v},"evidence":{"quote":"Used the "+v+" split."}}
+            for k,v in [("one","train"),("two","test")]}
+    assert fuse_paraphrases(points,refs,group,claims)==points
+    for field,value in [("relation","improvement"),("text","Accuracy reached 90%."),("field","variants")]:
+        changed=[{**p,field:value} for p in points]
+        assert fuse_paraphrases(changed,refs,group,{})==changed

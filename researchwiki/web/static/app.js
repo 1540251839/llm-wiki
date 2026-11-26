@@ -830,7 +830,7 @@ const wikiQuestions = {
 function renderWikiReading(markdown, type, granularity = "standard") {
   const primary = {
     paper: /^(研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
-    method: /^(知识概览|核心知识点?|方法定义|基本原理|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
+    method: /^(知识概览|核心知识点?|方法定义|基本原理|方法来源|论文应用|改进与变体|评价与适用条件|文献分歧|经确认的跨论文知识|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
     dataset: /^(知识概览|核心知识点?|数据集简介|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
     topic: /^(知识概览|核心知识点?|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
   };
@@ -946,7 +946,7 @@ async function openWikiPage(button, expectedKey) {
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
         ${synthesisControl}
-        ${page.type === "paper" && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">生成或更新知识综合</button>' : ""}
+        ${["paper","method"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">生成或更新知识综合</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
