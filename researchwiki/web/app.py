@@ -913,6 +913,35 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    @app.post("/api/wiki/pages/{page_id}/refine")
+    def refine_wiki_page(page_id: int):
+        model = LLMClient(config.llm)
+        if not model.enabled:
+            raise HTTPException(409, "生成知识综合需要配置模型。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "资料库正在更新，请稍后重试。")
+        try:
+            db = Database(config.db_path)
+            try:
+                page = db.get_wiki_page(page_id)
+            finally:
+                db.close()
+            if not page:
+                raise HTTPException(404, "页面不存在")
+            service = CompilationService(config)
+            article = service.refresh_article(parse_frontmatter(page["content"]).get("id", ""), model)
+            report = service.run()
+            if report["status"] != "succeeded":
+                raise HTTPException(409, "综合已缓存，请检查编译诊断。")
+            rebuild(config)
+            return {"status":article["status"],"items":len(article["items"]),"rejected":article["rejected"]}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (RuntimeError, OSError) as exc:
+            raise HTTPException(502, "综合服务暂时不可用，可重试。") from exc
+        finally:
+            _INGEST_LOCK.release()
+
     @app.post("/api/wiki/topics/{page_id}/synthesize")
     def synthesize_wiki_topic(page_id: int) -> Dict[str, Any]:
         """Optional LLM-only synthesis; never runs during the normal compiler."""
@@ -1069,6 +1098,10 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         sources = sorted(page.get("sources") or [], key=citation_order)
         numbered = []
         fallback_index = max(claim_order.values(), default=0)
+        for ref in compiled_page.get("refined_evidence", []):
+            fallback_index += 1
+            numbered.append({**_public_evidence(config, ref), "citation_index":fallback_index})
+        page["refined_items"] = compiled_page.get("refined_items", 0)
         for source in sources:
             citation_index = claim_order.get(str(source.get("claim_id")))
             if citation_index is None:

@@ -829,7 +829,7 @@ const wikiQuestions = {
 
 function renderWikiReading(markdown, type, granularity = "standard") {
   const primary = {
-    paper: /^(研究问题|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
+    paper: /^(研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
     method: /^(知识概览|核心知识点?|方法定义|基本原理|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
     dataset: /^(知识概览|核心知识点?|数据集简介|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
     topic: /^(知识概览|核心知识点?|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
@@ -946,6 +946,7 @@ async function openWikiPage(button, expectedKey) {
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
         ${synthesisControl}
+        ${page.type === "paper" && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">生成或更新知识综合</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
       </header>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
@@ -1017,6 +1018,17 @@ async function openWikiPage(button, expectedKey) {
         });
       } catch (err) { toast(err.message); }
       finally { control.disabled = false; }
+    });
+    $("#wiki-refine", root)?.addEventListener("click", async event => {
+      const buttonRef = event.currentTarget;
+      buttonRef.disabled = true;
+      buttonRef.textContent = "正在综合并核对原文…";
+      try {
+        const result = await api(`/api/wiki/pages/${encodeURIComponent(page.id)}/refine`, {method:"POST"});
+        toast(`${result.status === "cached" ? "已复用综合" : "已更新综合"} · ${result.items} 项已核对`);
+        if (request === state.wiki.detailRequest) await openWikiPage(button);
+      } catch (err) { toast(err.message); }
+      finally { buttonRef.disabled = false; buttonRef.textContent = "生成或更新知识综合"; }
     });
     $("#synthesize-topic", root)?.addEventListener("click", async (event) => {
       const control = event.currentTarget;
