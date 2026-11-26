@@ -39,12 +39,12 @@ def classify_research_intent(question):
 
 
 def reading_depth(question, intent):
-    if re.search(r"多少|数值|准确率|哪一年|几小时|哪个数据集|\b(?:how many|how much|what accuracy|what year)\b", question, re.I):
+    if re.search(r"多少|数值|准确率|哪一年|几小时|哪(?:个|种)数据集|作者(?:是谁|是哪些)|发表于|发表年份|样本量|\b(?:how many|how much|who (?:wrote|authored)|what accuracy|what year)\b", question, re.I):
         return "sentence"
     if re.search(r"模块|具体机制|损失函数|编码器|什么是|定义|\b(?:module|encoder|definition)\b", question, re.I):
         return "passage"
     if intent in {"literature_comparison", "research_ideation"} or re.search(
-        r"方法|架构|模型框架|怎么做|如何利用|综述|局限|不足|创新|详细|实验分析|主要贡献|"
+        r"方法|架构|模型(?:框架|结构)|怎么做|如何利用|综述|总结这篇|全面解读|局限|不足|创新|详细|实验分析|主要贡献|"
         r"\b(?:architecture|methods?|survey|overview|limitations?|framework|in detail)\b", question, re.I
     ):
         return "section"

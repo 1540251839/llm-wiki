@@ -3,7 +3,9 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import hashlib
 import json
+import shutil
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -23,6 +25,76 @@ CASES = {
 }
 
 
+def raw_only_fixture(config, directory):
+    """Create the Bian paper's original index in an isolated database, without compilation."""
+    from researchwiki.app import initialize
+    from researchwiki.config import load_config
+    from researchwiki.index.database import Database
+    from researchwiki.parsing.pdf import parse_file
+
+    fixture = load_config(directory)
+    if (
+        fixture.root == config.root
+        or fixture.db_path.resolve() == config.db_path.resolve()
+    ):
+        raise ValueError("Choose an isolated directory for the original-only fixture")
+    original = next((config.root / "raw/papers").glob("8dee*.pdf"))
+    sid = hashlib.sha256(original.read_bytes()).hexdigest()
+    exists = fixture.db_path.exists()
+    initialize(fixture)
+    db = Database(fixture.db_path)
+    try:
+        if exists:
+            if (
+                not db.count_source_chunks(sid)
+                or db.conn.execute("SELECT count(*) FROM papers").fetchone()[0] != 1
+                or any(
+                    db.conn.execute("SELECT count(*) FROM " + t).fetchone()[0]
+                    for t in ("wiki_pages", "links", "graph_nodes", "graph_edges")
+                )
+            ):
+                raise ValueError(
+                    "Existing fixture does not match the single original with empty Wiki and graph"
+                )
+        else:
+            main = Database(config.db_path)
+            try:
+                paper = main.get_paper(sid)
+                source = main.get_source(sid)
+            finally:
+                main.close()
+            target = fixture.root / "raw/papers" / (sid + ".pdf")
+            shutil.copyfile(original, target)
+            doc = parse_file(target)
+            db.register_source(
+                sid,
+                source["original_name"],
+                str(target),
+                "application/pdf",
+                target.stat().st_size,
+            )
+            db.upsert_paper(
+                sid,
+                paper["title"],
+                paper["authors"],
+                paper["year"],
+                source["original_name"],
+                str(target),
+                "INDEXED",
+            )
+            db.index_source_chunks(
+                sid,
+                doc.pages,
+                doc.parser_version,
+                config.retrieval.get("chunking", {}),
+                doc.blocks,
+                doc.parser_id,
+            )
+    finally:
+        db.close()
+    return replace(fixture, llm=config.llm, retrieval=config.retrieval, qa=config.qa)
+
+
 def run(args):
     sys.path.insert(0, str(args.code.resolve()))
     from benchmarks.answer_policies import Originals, RecordedModel, write_json
@@ -33,10 +105,7 @@ def run(args):
     config = load_config(args.root)
     library = config.root
     if args.case == "raw_library":
-        fixture = load_config(args.raw_library)
-        config = replace(
-            fixture, llm=config.llm, retrieval=config.retrieval, qa=config.qa
-        )
+        config = raw_only_fixture(config, args.raw_library)
     retrieval = dict(config.retrieval, evidence_strategy="A2")
     if args.case == "no_graph":
         # Exercise the normal graph-enabled path on a private SQLite copy with zero edges and nodes.

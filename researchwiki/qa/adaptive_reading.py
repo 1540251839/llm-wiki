@@ -136,7 +136,20 @@ def _timed_sentences(config, db, rows, plan, cache):
     return _original_candidates(config, db, ordered[:6], set(first_hits), cache)
 
 
-def expand_plan(config, db, rows, plan, scope, selected, target, limit, cache, emit):
+def expand_plan(
+    config,
+    db,
+    rows,
+    plan,
+    scope,
+    selected,
+    target,
+    limit,
+    cache,
+    emit,
+    *,
+    explicit_limit=False,
+):
     depth = plan["reading_depth"]
     if scope == "wiki" or not rows and not (selected or target):
         return rows[:limit]
@@ -180,7 +193,9 @@ def expand_plan(config, db, rows, plan, scope, selected, target, limit, cache, e
     applied = re.search(r"如何利用|如何使用|how (?:can|do).*use", question, re.I)
     if applied:
         intent = "module"
-        subject = re.split(r"进行|开展|实现|解决|来", question[applied.end():], maxsplit=1)[0]
+        subject = re.split(
+            r"进行|开展|实现|解决|来", question[applied.end() :], maxsplit=1
+        )[0]
         focus_terms += [
             term
             for term in plan.get("keywords_en", [])
@@ -228,10 +243,15 @@ def expand_plan(config, db, rows, plan, scope, selected, target, limit, cache, e
             request,
             scope,
             documents=cache,
-            limit=limit if target else max(3, limit // max(1, len(owners)) + 2),
+            limit=(limit if explicit_limit else None)
+            if target
+            else max(3, limit // max(1, len(owners)) + 2),
         )
         if detail:
             extras, outline = detail
+            if target and not explicit_limit and len(outline["required"]) <= limit:
+                extras = extras[:limit]
+                outline = {**outline, "selected": len(extras)}
             outlines[sid] = outline
         else:
             sections = plan.get("target_sections") or ["method", "approach", "abstract"]
@@ -239,8 +259,8 @@ def expand_plan(config, db, rows, plan, scope, selected, target, limit, cache, e
             extras = _original_candidates(config, db, found, {sid}, cache)
         branches.append(_merge_raw_windows(config, db, [*extras, *groups[sid]], cache))
     seats = max(limit, len(explicit))
-    if target and limit == config.top_k and outlines:
-        seats = max(seats, min(32, len(outlines[owners[0]]["required"]) + 3))
+    if target and not explicit_limit and outlines:
+        seats = max(seats, outlines[owners[0]]["selected"])
     fused = [row for turn in zip_longest(*branches) for row in turn if row is not None][
         :seats
     ]

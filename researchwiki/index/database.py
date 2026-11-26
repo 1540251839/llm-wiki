@@ -65,7 +65,7 @@ def _source_terms(query):
     text = re.sub(r"\s+", " ", query).strip(" \t\r\n，。！？、；：,.!?;:()（）[]【】“”‘’")
     exact = re.findall(r"[A-Za-z][A-Za-z0-9_-]*(?:\+\+|#)|[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text)
     terms = list(dict.fromkeys([*(t.lower() for t in exact), *_fallback_search_terms(text)]))
-    return text, [t for t in terms if t not in {"c"} or not exact]
+    return text, [t for t in terms if t != "c" or not any(term.lower() in {"c++", "c#"} for term in exact)]
 
 
 def _fts_quote(term: str) -> str:
@@ -646,6 +646,10 @@ class Database:
         if source_id:
             conditions.append("c.source_id=?")
             params.append(source_id)
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\+\+|#)|[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+", text):
+            # unicode61 indexes C++ as C and Bi-GCN as two words.
+            conditions.append("instr(lower(c.content), ?) > 0")
+            params.append(text.lower())
         where = " AND ".join(conditions)
         prefix = (
             "SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256 "

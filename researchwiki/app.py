@@ -826,7 +826,8 @@ def _answer_evidence(config: Config, question: str, top_k: Optional[int], eviden
                 prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]
                 if prior_scope:
                     scope = prior_scope
-            rows = expand_plan(config, db, rows, plan, evidence_scope, scope, target, limit, cache, on_stage)
+            rows = expand_plan(config, db, rows, plan, evidence_scope, scope, target, limit, cache, on_stage,
+                               explicit_limit=top_k is not None)
         if on_stage:
             owners = {row["sources"][0]["source_id"] for row in rows}
             coverage = ([{"source_id": sid, "has_candidate": sid in owners} for sid in source_ids]
@@ -1027,6 +1028,10 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     if variant == "B3" and (adaptive_stage or any("time_condition" in r.get("retrieval_signals", []) for r in results)):
         from .qa.query import answer_profile
         options["reading_profile"] = answer_profile(question, plan)
+        if options["reading_profile"] == "innovation":
+            options["reading_background"] = not any(
+                paper_only(q, {}) for q in (question, *(turn["question"] for turn in history or ()))
+            )
         if adaptive_stage and not source_ids:
             options["source_ids"] = adaptive_stage["papers"]
     if outline and config.qa["paper_reading"] in {"planned", "complete"}:
