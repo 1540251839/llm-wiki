@@ -100,3 +100,10 @@ def test_supported_quote_does_not_promote_negated_or_planned_graph_use(tmp_path,
         assert edges[0]["verification_status"] == "supported"
         assert edges[0]["trust_level"] == "verified"
         assert edges[0]["evidence"] == statement
+
+
+def test_dataset_use_excludes_external_attribution_and_distinct_variants():
+    assert not _dataset_role("Prior work trained on DemoSet.", "DemoSet")
+    assert not _dataset_role("Smith et al. (2020) tested on DemoSet.", "DemoSet")
+    assert not _dataset_role("The method trained on DemoSet-v2.", "DemoSet")
+    assert _dataset_role("The method trained on DemoSet-v2.", "DemoSet-v2") == "TRAINED_ON"

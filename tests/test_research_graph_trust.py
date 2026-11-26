@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from researchwiki.verification.claims import VERIFIER_VERSION
 from researchwiki.graph.research import project_research_graph
 from researchwiki.index.database import Database
 
@@ -44,7 +45,8 @@ def library(tmp_path):
     database.conn.commit()
     quote = text.splitlines()[0]
     claim = {"source_id": source_id, "claim_id": "claim:testing",
-             "verification": {"status": "supported"},
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"},
              "entities": [{"type": "dataset", "name": "DemoSet"}],
              "evidence": {"source_id": source_id, "page_number": 1,
                           "char_start": 0, "char_end": len(quote), "quote": quote}}
@@ -180,3 +182,10 @@ def test_manifest_fallback_is_pending_and_has_no_fabricated_evidence(library):
     assert edge["trust_level"] == "extracted" and edge["relation_origin"] == "compiler_manifest"
     assert edge["verification_status"] == "pending_review"
     assert edge["claim_ids"] == edge["evidence_refs"] == edge["evidence_items"] == []
+
+
+def test_graph_declines_supported_claim_until_it_is_reverified(library):
+    claim = copy.deepcopy(library["claim"])
+    claim["verification"]["verifier_version"] = "source-claims-v2"
+    library["manifest"]["pages"][0]["claims"] = [claim]
+    assert all(edge["trust_level"] != "verified" for edge in dataset_edges(project(library)))

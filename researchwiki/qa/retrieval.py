@@ -166,13 +166,36 @@ def _validated_span(config: Any, database: Any, span: Dict[str, Any], documents:
             "locator": f"page:{page_number}#chars={start}-{end}", "source_hash_verified": True}
 
 
-def _manifest_claims(config):
+def _manifest_pages(config):
     try:
         manifest = json.loads((config.wiki_root / "manifest.json").read_text(encoding="utf-8"))
-        return {str((config.root / page["path"]).resolve()): page.get("claims", [])
-                          for page in manifest.get("pages", []) if isinstance(page, dict)}
+        return {str((config.root / page["path"]).resolve()): page
+                for page in manifest.get("pages", []) if isinstance(page, dict)}
     except (OSError, ValueError, TypeError, KeyError):
         return {}
+
+
+def _original_candidates(config, database, rows, scope, documents):
+    """Every original channel, including Wiki routes, uses the same immutable-file checks."""
+    result, seen = [], set()
+    for row in rows:
+        if scope is not None and row.get("source_id") not in scope:
+            continue
+        span = _validated_span(config, database, row, documents)
+        if not span:
+            continue
+        key = f"raw:{span['source_id']}:{span['page_number']}:{span['char_start']}:{span['char_end']}"
+        if key in seen:
+            continue
+        seen.add(key)
+        span.update(confidence="raw_excerpt", verification_status="raw_excerpt", evidence_type="raw_excerpt")
+        candidate = {k: v for k, v in row.items() if k not in {"id", "page_id"}}
+        result.append({**candidate, "retrieval_key": key, "evidence_type": "raw_excerpt", "verification_status": "raw_excerpt",
+                       "title": str(row.get("title") or span["original_name"]), "type": "source",
+                       "path": span["raw_path"], "content": span["evidence_text"], "sources": [span],
+                       "retrieval_signals": row.get("retrieval_signals") or ["original_text"],
+                       "score": float(row.get("score") or 0)})
+    return result
 
 
 def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
@@ -180,18 +203,19 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     on_stage: Optional[Callable[[Dict[str, Any]], None]] = None,
                     source_id: str = "", validated_documents: Optional[dict] = None,
                     query_vectors: Optional[dict] = None, local_rank_only: bool = False,
-                    claims_by_path: Optional[dict] = None, candidate_limit: Optional[int] = None) -> List[Dict[str, Any]]:
+                    claims_by_path: Optional[dict] = None, candidate_limit: Optional[int] = None,
+                    manifest_pages: Optional[dict] = None, strategy_run=None) -> List[Dict[str, Any]]:
     """Recall supported Wiki claims and exact original-text spans in one pass.
 
     A retrieval identity names an evidence object, never a shared SQLite integer
     or just its source document. This list is already ranked for QA consumption.
     """
-    if evidence_scope not in {"hybrid", "wiki"}:
-        raise ValueError("evidence_scope must be hybrid or wiki")
+    if evidence_scope not in {"hybrid", "wiki", "raw"}:
+        raise ValueError("evidence_scope must be hybrid, wiki or raw")
     if not question.strip() or top_k <= 0:
         return []
     from ..retrieval.search import search, fusion_settings
-    from ..retrieval.vector import source_vector_search
+    from ..retrieval.vector import query_embedding, source_vector_search
     from ..retrieval.ranking import fuse_rankings, rank_evidence
     def emit(stage: str, status: str = "completed", **detail: Any) -> None:
         if on_stage:
@@ -200,6 +224,18 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
     recall_k = min(100, max(top_k * 4, 24))
     named_ids, residual_question = named_paper_scope(database, question)
     source_scope = {source_id} if source_id else named_ids
+    if named_ids is not None and source_id and source_id not in named_ids:
+        return []
+    from .evidence_strategy import (StrategyRun, calibrate_channel_ranks, candidate_budget, claim_score,
+                                    navigation_queries, rank_navigation_rows)
+    from ..verification.claims import is_current_support
+    run = strategy_run
+    if run is None:
+        name = config.retrieval.get("evidence_strategy", "A2")
+        run = StrategyRun(name, residual_question, (), candidate_budget(config.retrieval, name, top_k))
+    wiki_enabled = evidence_scope != "raw" and run.name != "A0"
+    raw_enabled = evidence_scope != "wiki" and run.name != "A1"
+    independent = raw_enabled and run.name != "A5-no-independent"
     emit("query_understanding", terms=len(query_terms(question)), scoped_sources=len(source_scope or []))
     emit("parallel_retrieval", "running")
     vector_context: Dict[str, Any] = {}
@@ -210,19 +246,41 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
     wiki_pages = search(database, question, top_k=recall_k,
                         vector_config=config.retrieval.get("vector", {}),
                         graph_expansion=bool(config.retrieval.get("graph_expansion", True)),
-                        fusion_config=fusion, embedding_context=vector_context, **scope_args)
+                        fusion_config=fusion, embedding_context=vector_context, **scope_args) if wiki_enabled else []
+    if wiki_enabled:
+        run.record("wiki", len(wiki_pages))
+    vector_options = config.retrieval.get("vector", {})
+    if independent and not wiki_enabled and "query_vector" not in vector_context and (
+            fusion["vector_weight"] > 0 and vector_options.get("enabled") is True
+            and vector_options.get("include_sources", True) is True):
+        vector_context["query_vector"] = query_embedding(question, vector_options)
+        vector_context["vector_status"] = "available" if vector_context["query_vector"] else "unavailable_fallback"
     if query_vectors is not None:
         query_vectors[question] = dict(vector_context)
+    if manifest_pages is None:
+        manifest_pages = _manifest_pages(config) if wiki_enabled else {}
     if claims_by_path is None:
-        claims_by_path = _manifest_claims(config)
+        claims_by_path = {path: p.get("claims", []) for path, p in manifest_pages.items()}
+    wiki_hits = []
+    paper_priors = {}
     documents = validated_documents if validated_documents is not None else {}
     supported, seen = [], set()
+    ranked_pages = []
     for page in wiki_pages:
         path = Path(str(page.get("path") or ""))
         if not path.is_absolute():
             path = config.root / path
-        for claim in claims_by_path.get(str(path.resolve()), []):
-            if not isinstance(claim, dict) or (claim.get("verification") or {}).get("status") != "supported":
+        path_key = str(path.resolve())
+        ranked_pages.append((page, path_key))
+        if path_key in manifest_pages:
+            compiled = manifest_pages[path_key]
+            wiki_hits.append((page, compiled))
+            if compiled.get("type") == "paper":
+                for sid in compiled.get("sources") or []:
+                    paper_priors[sid] = page.get("normalized_retrieval_score", 0)
+    for page, path_key in ranked_pages:
+        for claim in claims_by_path.get(path_key, []):
+            if not isinstance(claim, dict) or not is_current_support(claim):
                 continue
             source_id, claim_id = str(claim.get("source_id") or ""), str(claim.get("claim_id") or "")
             if source_scope is not None and source_id not in source_scope:
@@ -238,54 +296,74 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                 continue
             candidate = {**page, "retrieval_key": key, "evidence_type": "supported_claim", "claim_id": claim_id,
                          "verification_status": "supported", "content": str(claim["statement"]), "sources": [span]}
-            # A match elsewhere in the page cannot make an unrelated claim relevant.
-            matched = weighted_rank(question, [candidate], top_k=1)
-            if not matched and not any(signal in page.get("retrieval_signals", []) for signal in ("vector", "graph")):
-                continue
+            if run.independent_scores:
+                if not span.get("section"):
+                    document = documents[(source_id, str(span.get("parser_id") or ""))][0]
+                    labels = {b.section for b in document.blocks if b.page == span["page_number"]
+                              and b.char_start < span["char_end"] and span["char_start"] < b.char_end and b.section}
+                    if len(labels) == 1:
+                        span["section"] = labels.pop()
+                score, details = claim_score(claim, paper_priors.get(source_id, 0), run, str(span.get("section") or ""),
+                                             config.retrieval.get("claim_weights", {}))
+                # A title or a generic section by itself establishes only a search scope.
+                if run.subject_terms and not details["subject_match"]:
+                    continue
+                if run.content_question.strip() and not (details["body_hits"] or details["entity"]):
+                    continue
+                candidate.update(normalized_retrieval_score=score, hybrid_score=score, claim_score=details)
+            else:
+                matched = weighted_rank(question, [candidate], top_k=1)
+                if not matched and not any(signal in page.get("retrieval_signals", []) for signal in ("vector", "graph")):
+                    continue
             seen.add(key)
             supported.append(candidate)
-    supported.sort(key=lambda value: (-float(value.get("hybrid_score") or 0),
-                   -float(next(iter(weighted_rank(question, [value], top_k=1)), {}).get("score") or 0), value["retrieval_key"]))
-    original = []
-    if evidence_scope == "hybrid":
+    if run.independent_scores:
+        supported.sort(key=lambda item: (-item["hybrid_score"], item["retrieval_key"]))
+    else:
+        supported.sort(key=lambda item: (-float(item.get("hybrid_score") or 0),
+                       -float(next(iter(weighted_rank(question, [item], top_k=1)), {}).get("score") or 0), item["retrieval_key"]))
+    channels = []
+    if independent:
         if source_scope is None:
             raw_rows = database.search_source_chunks(question, limit=min(40, recall_k))
+            run.record("raw", len(raw_rows))
         else:
-            raw_rows = [row for source_id in sorted(source_scope)
-                        for row in database.search_source_chunks(residual_question or question,
-                                   limit=min(40, recall_k), source_id=source_id)]
-        vectors = source_vector_search(database, question, config.retrieval.get("vector", {}), recall_k,
+            raw_rows = []
+            for sid in sorted(source_scope):
+                found = database.search_source_chunks(residual_question or question, limit=min(40, recall_k), source_id=sid)
+                run.record("raw", len(found))
+                raw_rows.extend(found)
+        vectors = source_vector_search(database, question, vector_options, recall_k,
                                        query_vector=vector_context.get("query_vector", []), source_scope=source_scope)
-        raw_rows = fuse_rankings([("original_text", raw_rows, fusion["keyword_weight"]),
-                                  ("source_vector", vectors, fusion["vector_weight"])], fusion["rank_constant"])
-        for row in raw_rows:
-            if source_scope is not None and str(row.get("source_id") or "") not in source_scope:
-                continue
-            span = _validated_span(config, database, row, documents)
-            if not span:
-                continue
-            key = "raw:" + span["source_id"] + ":" + str(span["page_number"]) + ":" + str(span["char_start"]) + ":" + str(span["char_end"])
-            if key in seen:
-                continue
-            seen.add(key)
-            span.update(confidence="raw_excerpt", verification_status="raw_excerpt", evidence_type="raw_excerpt")
-            row.pop("id", None)
-            row.pop("page_id", None)
-            original.append({**row, "retrieval_key": key, "evidence_type": "raw_excerpt", "verification_status": "raw_excerpt",
-                             "title": str(row.get("title") or span["original_name"]), "type": "source",
-                             "path": span["raw_path"], "content": span["evidence_text"], "sources": [span],
-                             "retrieval_signals": row.get("retrieval_signals") or ["original_text"],
-                             "score": float(row.get("score") or 0)})
+        if vectors:
+            run.record("source_vector", len(vectors))
+        channels.extend([("original_text", raw_rows, fusion["keyword_weight"]),
+                         ("source_vector", vectors, fusion["vector_weight"])])
+    if run.guided and wiki_enabled and raw_enabled:
+        guided = []
+        for sid, query in navigation_queries(wiki_hits, source_scope, run):
+            found = database.search_source_chunks(query, limit=min(12, recall_k), source_id=sid)
+            run.record("wiki_guided", len(found))
+            guided.extend(rank_navigation_rows(found, run.content_question, run.sections, run.guides[sid]))
+        channels.append(("wiki_guided", guided, max(fusion["keyword_weight"], 0.3)))
+    raw_rows = fuse_rankings(channels, fusion["rank_constant"])
+    original = _original_candidates(config, database, raw_rows, source_scope, documents)
     emit("parallel_retrieval", wiki_pages=len(wiki_pages), raw_candidates=len(original),
          vector_status=vector_context.get("vector_status", "disabled"),
          parallel_embedding=bool(vector_context.get("parallel_embedding")))
     emit("evidence_validation", supported_claims=len(supported), valid_raw_excerpts=len(original))
     # Bound both channels before expensive reranking/MMR, and retain both kinds.
+    if run.independent_scores:
+        calibrate_channel_ranks(supported, fusion["rank_constant"])
+        calibrate_channel_ranks(original, fusion["rank_constant"])
     candidates = supported[:recall_k] + original[:recall_k]
     candidates.sort(key=lambda item: -float(item.get("normalized_retrieval_score") or 0))
     emit("rerank", "running", candidates=len(candidates))
     rank_options = {**config.retrieval, "rerank": {"enabled": False}} if local_rank_only else config.retrieval
+    if run.budget:
+        candidates = candidates[:run.budget]
     ranked, ranking_stats = rank_evidence(question, candidates, recall_k, rank_options)
+    run.counts["rerank_candidates_total"] += ranking_stats["candidates"]
     emit("rerank", **ranking_stats)
     expanded, expanded_keys = [], set()
     for item in ranked:
@@ -372,30 +450,62 @@ def _expand_raw_context(config: Any, database: Any, item: Dict[str, Any],
             "expansion": {"kind": kind, "original_chars": len(item["content"]), "expanded_chars": len(quote)}}
 
 
-def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_stage=None):
+def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_stage=None, *,
+                  strategy=None, validated_documents=None):
     """Fuse each paper's query variants before allocating seats in one final context."""
     from ..retrieval.ranking import rank_evidence
     from ..retrieval.search import fusion_settings
     from .method_relevance import distinct_method_hits, handling_target, method_hits, requested_subjects
+    from .dataset_relevance import (DATASET_RECALL_QUERY, best_dataset_declarations, dataset_hits, dataset_identity_question,
+                                    dataset_scope)
     queries = plan["queries"]
-    named, _ = named_paper_scope(database, plan["standalone_question"])
+    from .evidence_strategy import StrategyRun, candidate_budget
+    original = plan["standalone_question"]
+    named, residual = named_paper_scope(database, original)
+    strategy_name = strategy if strategy is not None else config.retrieval.get("evidence_strategy", "A2")
+    budget = candidate_budget(config.retrieval, strategy_name, top_k)
+    run = StrategyRun(strategy_name, residual, tuple(plan.get("target_sections", [])), budget)
+    plan["evidence_question"] = residual
     target = handling_target(plan["standalone_question"])
     subjects = requested_subjects(plan["standalone_question"]) if target else []
+    manifest_pages = _manifest_pages(config) if run.name != "A0" and evidence_scope != "raw" else {}
+    datasets = dataset_identity_question(original)
+    dataset_names = {}
+    if datasets:
+        active_entities = {}
+        if manifest_pages:
+            paths = database.conn.execute("SELECT path FROM wiki_pages WHERE type IN ('topic','dataset')")
+            for (path,) in paths:
+                key = str((config.root / path).resolve())
+                if key in manifest_pages:
+                    active_entities[key] = manifest_pages[key]
+        topic_ids = dataset_scope(database, residual, active_entities)
+        if topic_ids is not None:
+            source_ids = sorted(topic_ids) if source_ids is None else [sid for sid in source_ids if sid in topic_ids]
+        queries = list(dict.fromkeys([*queries, DATASET_RECALL_QUERY]))
+        for page in active_entities.values():
+            if page.get("type") == "dataset":
+                for sid in page.get("sources") or []:
+                    dataset_names.setdefault(sid, []).append(page["title"])
     if named:
         # A selected library subset is a hard upper bound. Explicitly named
         # papers (including resolved follow-ups) may narrow it further.
         source_ids = sorted(named) if source_ids is None else [sid for sid in source_ids if sid in named]
-    scopes = source_ids if source_ids is not None else [""]
+    # Large topic communities use shared recall. Enforce the resolved scope
+    # before admitting any passage, without a full retrieval for every paper.
+    batched_scope = set(source_ids) if datasets and source_ids and len(source_ids) > max(12, top_k * 2) else None
+    scopes = [""] if batched_scope is not None or source_ids is None else source_ids
     focused = config.retrieval.get("evidence_selection") is True
-    pool_size = min(100, top_k * 3) if focused else top_k
-    candidate_limit = pool_size if focused else None
-    if target:
+    pool_size = run.budget or (min(100, top_k * 3) if focused or run.covers_needs else top_k)
+    candidate_limit = pool_size if focused or run.budget or run.covers_needs else None
+    if target or datasets:
         candidate_limit = max(32, pool_size)
-    documents, vectors, pools = {}, {}, {}
+    documents = {} if validated_documents is None else validated_documents
+    vectors, pools = {}, {}
     checked = {}
     multiple = len(scopes) * len(queries) > 1
     constant = fusion_settings(config.retrieval.get("fusion"))["rank_constant"]
-    claims_by_path = _manifest_claims(config)
+    claims_by_path = {path: p.get("claims", []) for path, p in manifest_pages.items()}
     for sid in scopes:
         if sid:
             source = database.get_source(sid)
@@ -407,14 +517,20 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
             rows = retrieve_hybrid(config, database, query, max(top_k, 8) if multiple else top_k,
                                    evidence_scope, on_stage, source_id=sid, validated_documents=documents,
                                    query_vectors=vectors, local_rank_only=multiple, claims_by_path=claims_by_path,
-                                   candidate_limit=candidate_limit)
+                                   candidate_limit=candidate_limit, manifest_pages=manifest_pages, strategy_run=run)
             seen_in_query = set()
             for rank, candidate in enumerate(rows, 1):
+                if batched_scope is not None and candidate["sources"][0]["source_id"] not in batched_scope:
+                    continue
                 key = candidate["retrieval_key"]
                 matches = [candidate]
                 if target:
                     if key not in checked:
                         checked[key] = method_hits(candidate, target, subjects)
+                    matches = checked[key]
+                elif datasets:
+                    if key not in checked:
+                        checked[key] = dataset_hits(candidate, dataset_names.get(candidate["sources"][0]["source_id"], []))
                     matches = checked[key]
                 for row in matches:
                     key = row["retrieval_key"]
@@ -428,13 +544,18 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
         pools[sid] = [items[k] for k in sorted(items, key=lambda k: -scores[k])]
         if target:
             pools[sid] = distinct_method_hits(pools[sid])
+        elif datasets:
+            pools[sid] = best_dataset_declarations(pools[sid])
     if not multiple:
         selected = next(iter(pools.values()), [])[:pool_size]
     else:
         # Interleave candidates before the bounded reranker so a prolific paper cannot starve others.
         from itertools import zip_longest
         candidates = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None]
-        ranked, _ = rank_evidence(plan["standalone_question"], candidates, max(pool_size, len(scopes)), config.retrieval)
+        if run.budget:
+            candidates = candidates[:run.budget]
+        ranked, rerank = rank_evidence(plan["standalone_question"], candidates, max(pool_size, len(scopes)), config.retrieval)
+        run.counts["cross_query_rerank_candidates"] += rerank["candidates"]
         if source_ids is None:
             selected = ranked[:pool_size]
         else:
@@ -443,7 +564,21 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
                 pool.sort(key=lambda r: ranked_keys.get(r["retrieval_key"], len(ranked)))
             selected = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None][:pool_size]
     plan["coverage"] = [{"source_id": sid, "has_candidate": bool(pool)} for sid,pool in pools.items() if sid]
-    if focused:
+    if batched_scope is not None:
+        seen = {r["sources"][0]["source_id"] for r in selected}
+        plan["coverage"] = [{"source_id": sid, "has_candidate": sid in seen} for sid in source_ids]
+    run.candidates_ranked = len(selected)
+    if run.covers_needs:
+        selected, needs = _cover_requirements(config, database, run, plan, selected, top_k, pool_size,
+                                             source_ids, evidence_scope, documents, target, subjects,
+                                             dataset_names if datasets else None)
+        plan["evidence_needs"] = needs
+        selected_sources = {s["source_id"] for row in selected for s in row["sources"]}
+        for item in plan["coverage"]:
+            item["has_candidate"] |= item["source_id"] in selected_sources
+        if on_stage:
+            on_stage({"stage": "evidence_needs", "items": needs, "retry_count": run.extra_queries, "status": "completed"})
+    elif focused:
         from .evidence_selection import select_evidence
         try:
             selected, selection_trace = select_evidence(plan, selected, top_k, source_ids)
@@ -454,8 +589,71 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
             selected = selected[:top_k]
         if on_stage:
             on_stage(selection_trace)
+    else:
+        selected = selected[:top_k]
+    for row in selected:
+        if row.get("claim_score"):
+            row.setdefault("ranking_details", {})["claim_features"] = row["claim_score"]
+    if on_stage:
+        on_stage(run.snapshot())
+    if datasets and on_stage:
+        on_stage({"stage": "question_relevance", "status": "completed" if selected else "insufficient",
+                  "facet": "dataset_usage", "checked": len(checked), "selected": len(selected),
+                  "reason": None if selected else "no_dataset_usage_evidence"})
     if target and on_stage:
         on_stage({"stage": "question_relevance", "status": "completed" if selected else "insufficient",
                   "checked": len(checked), "selected": len(selected),
                   "reason": None if selected else "no_method_evidence"})
     return selected
+
+
+def _cover_requirements(config, database, run, plan, pool, top_k, pool_size, source_ids,
+                        evidence_scope, documents, target, subjects, dataset_names=None):
+    from .evidence_needs import coverage_selection, need_query
+    from .method_relevance import method_hits
+    chosen, needs = coverage_selection(plan, pool, top_k, source_ids)
+    gap = next((item for item in needs if item["status"] != "direct"), None)
+    if gap is None or run.name == "A5-no-retry" or evidence_scope == "wiki":
+        return chosen, needs
+    sid = gap["source_id"] or ""
+    if run.name == "A5-no-independent":
+        sid = sid or next(iter(run.guides), "")
+        if sid not in run.guides:
+            return chosen, needs
+    query = run.content_question
+    if run.name != "A5-untargeted":
+        query = " ".join([need_query(gap), *plan.get("entities", [])[:3], query])[:800]
+    run.extra_queries += 1
+    found = database.search_source_chunks(query, source_id=sid, limit=min(12, pool_size))
+    run.record("need_retry", len(found))
+    scope = {sid} if sid else (set(source_ids) if source_ids is not None else None)
+    raw = _original_candidates(config, database, found, scope, documents)
+    if target:
+        raw = [match for row in raw for match in method_hits(row, target, subjects)]
+    if dataset_names is not None:
+        from .dataset_relevance import best_dataset_declarations, dataset_hits
+        raw = best_dataset_declarations([hit for row in raw for hit in dataset_hits(row, dataset_names.get(row["sources"][0]["source_id"], []))])
+    known = {r["retrieval_key"] for r in pool}
+    novel = []
+    for row in raw:
+        key = row["retrieval_key"]
+        if key not in known:
+            novel.append({**row, "retrieval_signals": ["need_retry"]})
+            known.add(key)
+    if not novel:
+        return chosen, needs
+    # Put current coverage first when reserving a few slots for new candidates.
+    # The final selector never sees more candidates than the specified budget.
+    fresh = novel[:max(1, pool_size // 3)]
+    run.counts["need_retry_novel_considered"] += len(fresh)
+    old_keys = {r["retrieval_key"] for r in chosen}
+    incumbents = [*chosen, *(r for r in pool if r["retrieval_key"] not in old_keys)]
+    combined = incumbents[:pool_size - len(fresh)] + fresh
+    improved, revised = coverage_selection(plan, combined, top_k, source_ids)
+    before = {(item["source_id"], item["need"]) for item in needs if item["status"] == "direct"}
+    after = {(item["source_id"], item["need"]) for item in revised if item["status"] == "direct"}
+    run.candidates_ranked = max(run.candidates_ranked, len(combined))
+    if after > before:
+        run.counts["need_retry_direct_gained"] += len(after - before)
+        return improved, revised
+    return chosen, needs

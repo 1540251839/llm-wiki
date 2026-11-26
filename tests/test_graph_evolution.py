@@ -4,6 +4,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from researchwiki.verification.claims import VERIFIER_VERSION
 from researchwiki.graph.community import PaperKnowledge
 from researchwiki.graph.lineage import community_cache, read_state, stable_partition
 from researchwiki.web import create_app
@@ -77,7 +78,8 @@ def test_timeline_locates_originals_and_dates_the_witness_not_the_technology(lib
     quote = "NewModel extends OldModel."
     start = content.index(quote)
     claim = {"claim_id": "variant-claim", "source_id": sha, "statement": quote,
-             "verification": {"status": "supported"}, "entities": [{"type": "method", "name": x}
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"}, "entities": [{"type": "method", "name": x}
                 for x in ("NewModel", "OldModel")],
              "evidence": {"page_number": 1, "char_start": start, "char_end": start+len(quote), "quote": quote}}
     (wiki/"manifest.json").write_text(json.dumps({"pages":[{"type":"paper","sources":[sha],"claims":[claim]}]}))

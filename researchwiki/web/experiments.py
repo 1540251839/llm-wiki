@@ -40,8 +40,8 @@ def register_experiment_routes(app, config, ingest_lock):
     @app.get("/api/documents/{source_id}/experiments")
     def document_experiments(source_id: str):
         _, path = read_paper(source_id)
-        snapshot(path, source_id)
-        return {**read_cache(config.root, source_id), "is_pdf": path.suffix.lower() == ".pdf"}
+        content = snapshot(path, source_id)
+        return {**read_cache(config.root, source_id, pdf_content=content), "is_pdf": path.suffix.lower() == ".pdf"}
 
     @app.post("/api/documents/{source_id}/experiments")
     def supplement_experiments(source_id: str):
@@ -59,7 +59,7 @@ def register_experiment_routes(app, config, ingest_lock):
                      column: int = Query(default=-1, ge=-1)):
         _, path = read_paper(source_id)
         content = snapshot(path, source_id)
-        table = next((t for t in read_cache(config.root, source_id)["tables"] if t["table_id"] == table_id), None)
+        table = next((t for t in read_cache(config.root, source_id, pdf_content=content)["tables"] if t["table_id"] == table_id), None)
         if not table:
             raise HTTPException(404, "未找到对应的原文表格")
         cell = None
@@ -92,11 +92,11 @@ def register_experiment_routes(app, config, ingest_lock):
                     raise HTTPException(404, "找不到论文 Wiki 页")
                 sid = str(parse_frontmatter(page["content"]).get("source_hash") or "")
                 paper, path = source(db, sid)
-                snapshot(path, sid)
+                content = snapshot(path, sid)
                 selected[sid] = choice
                 extraction = config.root / "data" / "extractions" / (sid + ".json")
                 info = json.loads(extraction.read_bytes()) if extraction.is_file() else {}
-                cached = read_cache(config.root, sid)
+                cached = read_cache(config.root, sid, pdf_content=content)
                 papers.append({"source_id": sid, "title": paper["title"], "page_id": pk,
                                "available": cached["available"], "records": cached["records"],
                                "interpretation": {key: info.get(key) for key in ("research_problem", "methodology", "contributions")}

@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
-from decimal import Decimal
 
+from .counts import inventory_support
+from .reference_values import dataset_reference_statement, reference_value_support
 from .excerpts import display_excerpt
+from ..verification.text import context_condition, contextual_lead, contextual_tail, directions, numeric_matches, quantities
 
 CITATION = re.compile(r"\[(\d+)\]")
 _CITATION_CONTENT = r"[ \t]*[0-9０-９]+(?:[ \t]*[,，、][ \t]*[0-9０-９]+)*[ \t]*"
@@ -34,7 +36,6 @@ _FRAMING = {"根据现有证据，可以归纳如下", "根据现有证据", "�
 _EVIDENCE_GAPS = {"现有证据不足以回答这个问题", "当前证据不足以回答这个问题",
                   "当前证据不足以概括其他论文", "现有证据不足以概括其他论文",
                   "the available evidence is insufficient to answer this question"}
-NUMBER = re.compile(r"(?<![\w.])([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%)?(?!\d)", re.ASCII)
 METRICS = {"accuracy": r"accuracy|准确率|\bacc\b", "f1": r"f[ -]?1(?:[ -]?score)?",
            "auroc": r"auroc|roc[ -]?auc", "precision": r"precision|精确率", "recall": r"recall|召回率",
            "macro": r"macro|宏平均", "micro": r"micro|微平均"}
@@ -43,7 +44,7 @@ CONDITIONS = {"weibo":r"weibo|微博", "twitter":r"twitter|推特", "pheme":r"ph
 
 
 def _numbers(text):
-    return {(Decimal(value), unit) for value, unit in NUMBER.findall(unicodedata.normalize("NFKC", text))}
+    return set(quantities(text))
 
 
 def normalize_answer_citations(text):
@@ -112,7 +113,7 @@ def _answer_lines(answer):
 SENTENCE_BREAK = re.compile(r"\n\s*\n|[。！？；;]+|(?<=[.!?])\s+(?=[A-Z\u3400-\u9fff])")
 PAIR_BREAK = re.compile(r"\s+\b(?:and|but|whereas|while|versus|vs\.?)\s+|[,，、]|而|分别为|分别是", re.I)
 NEGATION = re.compile(
-    r"\b(?:no|not|never|without|cannot|failed to|fails to|lack(?:s|ed)?(?: of)?)\b|n't\b|"
+    r"\b(?:no|not(?! only)|never|without|cannot|failed to|fails to|lack(?:s|ed)?(?: of)?)\b|n't\b|"
     r"未(?=能|发现|显著|观察到|提高|提升)|没有|并非|无证据|不能|不(?=显著|支持|提高|提升)",
     re.I,
 )
@@ -147,7 +148,7 @@ def _statements_with_refs(answer, by_id):
 
 def _number_clauses(sentence):
     """Separate parallel measurements, preserving IDs/conditions with their value."""
-    if len(list(NUMBER.finditer(sentence))) < 2:
+    if len(numeric_matches(sentence)) < 2:
         return [sentence]
     # Keep context joined across delimiters when no value precedes them:
     # "on Weibo, test accuracy reached 90%" is one measurement.
@@ -188,7 +189,7 @@ def _measurements(sentence):
         if names:
             identifiers = names
         labels = set().union(*previous, identifiers)
-        yield labels, values, len(list(NUMBER.finditer(clause))) == 1
+        yield labels, values, len(numeric_matches(clause)) == 1
 
 
 def _numeric_support(statement, sentences):
@@ -244,13 +245,35 @@ def _lost_negation(statement, sentences):
 
 def statement_support(statement, quotes):
     """Check literal support, numerical qualifiers and polarity in the given original sentences."""
-    sentences = [part.strip() for quote in quotes for part in SENTENCE_BREAK.split(quote) if part.strip()]
-    exact = bool(statement) and any(_normalized(statement) == _normalized(part) for part in sentences)
-    numeric = _numeric_support(statement, sentences)
-    if exact:
-        return "supported", "matched" if _numbers(statement) else numeric, True
-    if numeric == "conflict" or _lost_negation(statement, sentences):
+    quotes = tuple(quotes)
+    inventory_numeric = inventory_support(statement, quotes)
+    if inventory_numeric in {"unconfirmed", "conflict"}:
+        return ("conflict" if inventory_numeric == "conflict" else "insufficient"), inventory_numeric, False
+    sentences, omissions = [], []
+    target, expected_values = _normalized(statement), quantities(statement)
+    for quote in quotes:
+        parts = [p.strip() for p in SENTENCE_BREAK.split(quote) if p.strip()]
+        sentences.extend(parts)
+        for index, part in enumerate(parts):
+            if not target or target != _normalized(part) or expected_values != quantities(part):
+                continue
+            before = parts[index - 1] if index else ""
+            after = parts[index + 1] if index + 1 < len(parts) else ""
+            omission = contextual_lead(before, statement) or contextual_tail(part, after)
+            if not omission:
+                return "supported", "matched" if expected_values else "not_applicable", True
+            omissions.append(omission)
+    numeric = inventory_numeric or reference_value_support(statement, quotes) or _numeric_support(statement, sentences)
+    if omissions:
+        return "conflict" if "omitted_negation" in omissions else "insufficient", numeric, False
+    direction = directions(statement)
+    observed = [directions(s) for s in sentences]
+    opposite = bool(direction and observed and all(v and not direction & v for v in observed))
+    if numeric == "conflict" or _lost_negation(statement, sentences) or opposite:
         return "conflict", numeric, False
+    contexts = [context_condition(statement, s) for s in sentences]
+    if any(c in {"omitted_condition", "omitted_attribution"} for c in contexts):
+        return "insufficient", numeric, False
     return ("partial" if numeric in ("matched", "not_applicable") else "insufficient"), numeric, False
 
 
@@ -264,7 +287,23 @@ def verify_answer(answer, sources, *, semantic_model=None):
                    and all(p.get("source_hash_verified") and p.get("page_number") and p.get("evidence_text")
                            and p.get("char_end", 0) > p.get("char_start", 0) for p in spans))
         quotes = [p["evidence_text"] for p in spans if p.get("evidence_text")]
-        status, numeric, exact = statement_support(statement, quotes)
+        claim, reference, check_quotes = statement, None, quotes
+        if present and all("dataset_usage" in by_id[i].get("retrieval_signals", []) for i in refs):
+            claim, reference, check_quotes = dataset_reference_statement(statement, quotes,
+                [by_id[i].get("title", "") for i in refs], [s.get("title", "") for i, s in by_id.items() if i not in refs])
+        status, numeric, exact = statement_support(claim, check_quotes)
+        if exact and check_quotes is not quotes:
+            # Stripping a parenthetical citation to verify numbers does not
+            # turn a shortened sentence into a verbatim quotation.
+            exact = statement_support(statement, quotes)[2]
+            if not exact:
+                status = "partial"
+        if reference == "wrong_source":
+            status, exact = "insufficient", False
+        elif reference == "unconfirmed":
+            status, numeric, exact = "insufficient", "unconfirmed", False
+        elif reference and numeric == "not_applicable":
+            numeric = reference
         if not located:
             status = "insufficient"
         verdicts.append({"statement": statement, "citation_indices": refs, "citation_exists": present,

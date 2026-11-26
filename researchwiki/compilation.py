@@ -120,7 +120,7 @@ class CompilationService:
         finally:
             db.close()
 
-    def _sources(self) -> Tuple[List[_Source], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _sources(self, *, claim_report: bool = False) -> Tuple[List[_Source], List[Dict[str, Any]], List[Dict[str, Any]]]:
         sources, inventory, diagnostics = [], [], []
         for record in sorted(self._records(), key=lambda item: str(item["id"])):
             source_id = str(record["id"])
@@ -168,15 +168,20 @@ class CompilationService:
                 if claims_path.is_file():
                     try:
                         existing = json.loads(claims_path.read_text(encoding="utf-8"))
-                        if not isinstance(existing, dict) or not isinstance(existing.get("claims", []), list):
+                        if (not isinstance(existing, dict) or existing.get("source_id") != source_id or
+                                not isinstance(existing.get("claims", []), list)):
                             raise ValueError("无效 Claim bundle")
                     except (OSError, ValueError):
+                        existing = None
                         diagnostics.append({"severity": "warning", "code": "claims_cache_invalid", "source_id": source_id,
                                             "message": "Claim 缓存无法读取，已从抽取记录重新核验。"})
                 # Cached status is not trust: verify again against the immutable
                 # source, with human decisions bound by the verifier to digests.
                 from .verification import verify_paper
                 bundle = verify_paper(paper, document, source_id, existing=existing)
+                if existing and (claim_report or existing.get("verifier_version") != bundle["verifier_version"]):
+                    from .verification.revalidation import revalidation_report
+                    item["claim_revalidation"] = revalidation_report(existing, bundle)
                 headings = {}
                 record = load_catalog(self.config.root, source_id, paper.title)
                 bibliography = paper.extraction_meta.get("bibliographic")
@@ -718,11 +723,11 @@ class CompilationService:
             raise ValueError("此知识页已失效，请刷新 Wiki。")
         return knowledge.preview(spec, knowledge.read_record(self.config.root, entity_id))
 
-    def _prepare(self, fusion: Optional[Tuple[str, str]] = None) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
+    def _prepare(self, fusion: Optional[Tuple[str, str]] = None, *, claim_report: bool = False) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
         # A service may be reused after inputs change. Seen identities only belong
         # to this preparation, not earlier previews.
         self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
-        sources, inventory, diagnostics = self._sources()
+        sources, inventory, diagnostics = self._sources(claim_report=claim_report)
         previous = self.manifest()
         if self.manifest_path.exists() and previous.get("compiler") not in {COMPILER, LEGACY_COMPILER}:
             diagnostics.append({"severity": "error", "code": "manifest_conflict", "message": "已有 manifest.json 不是当前编译器的清单，不能覆盖。", "path": self._relative(self.manifest_path)})
@@ -847,8 +852,8 @@ class CompilationService:
                   "wiki_granularity": self.config.wiki_granularity}
         return report, planned, manifest, sources
 
-    def inventory(self) -> Dict[str, Any]:
-        return self._prepare()[0]
+    def inventory(self, *, claim_report: bool = False) -> Dict[str, Any]:
+        return self._prepare(claim_report=claim_report)[0]
 
     def _index(self, manifest: Dict[str, Any]) -> str:
         lines = ["---", "compiler_auxiliary: true", "generated_by: " + COMPILER, "---", "", "# 论文知识导航", "", "按稳定研究对象浏览；每页均保留来源证据与个人笔记。", ""]
@@ -861,7 +866,7 @@ class CompilationService:
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"
 
-    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
+    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, str]] = None, claim_report: bool = False) -> Dict[str, Any]:
         """Compile the corpus once for both ingestion and explicit rebuilds.
 
         ``source_id`` selects the returned paper path, not a partial aggregation:
@@ -872,7 +877,7 @@ class CompilationService:
         report_path = self.state_dir / "runs" / (run_id + ".json")
         report: Dict[str, Any] = {"id": run_id, "started_at": started, "status": "failed", "raw_unchanged": False}
         try:
-            inventory, planned, manifest, sources = self._prepare(fusion)
+            inventory, planned, manifest, sources = self._prepare(fusion, claim_report=claim_report)
             report.update(inventory, id=run_id, started_at=started)
             if inventory["status"] != "ready":
                 raise ValueError("没有可编译的资料，或检测到完整性/文件归属冲突；请查看诊断。")

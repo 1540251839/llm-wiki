@@ -21,8 +21,9 @@ from .lineage import read_state, stable_partition
 from ..wiki.manager import parse_frontmatter
 from ..wiki.entities import load_entity_registry
 from ..qa.retrieval import _validated_span
+from ..verification.claims import is_current_support
 from .citations import uploaded_citations
-from .roles import entity_relation, paper_roles
+from .roles import _term, entity_relation, paper_roles
 
 LABELS = {
     "STUDIES_TOPIC": "研究主题",
@@ -65,11 +66,12 @@ def _dataset_role(quote: str, name: str) -> str:
     Such text proves a mention, not a completed experimental use. These guards
     are deliberately conservative lexical filters, not semantic entailment.
     """
-    term = re.escape(name)
+    term = _term(name)
     # PDF soft line wraps do not end the scope of a negation or future plan.
     text = re.sub(r"(?<!\n)\n(?!\n)", " ", quote.replace("\r\n", "\n").replace("’", "'"))
     # Keep conjunctions such as "not train on A and test on B" together: the
     # negation may govern both. Explicit contrast starts a separate clause.
+    text = re.sub(r"\bet al\.(?=\s)", "et al", text, flags=re.I)
     clauses = re.split(r"[.;。；\n]|\b(?:but|however|whereas|instead)\b|(?:但是|然而|而是|不过|，但|，而)",
                        text, flags=re.I)
     non_assertive = (
@@ -87,7 +89,9 @@ def _dataset_role(quote: str, name: str) -> str:
         r"|[?？]"
     )
     for clause in clauses:
-        if re.search(non_assertive, clause, re.I):
+        attributed = re.search(r"\b(?:earlier|prior|previous|other) (?:work|studies|research)|"
+                               r"\b(?:according to|et al|cited work)\b|先前研究|此前研究|已有研究|据报道", clause, re.I)
+        if attributed or re.search(non_assertive, clause, re.I):
             continue
         for relation, verb in (("TRAINED_ON", r"train(?:ed|ing|s)?"),
                                ("TESTED_ON", r"(?:test(?:ed|ing|s)?|evaluat(?:e|ed|es|ion))"),
@@ -122,8 +126,8 @@ def _claim_relations(workspace, database, source_hash, claims, linked, registry,
     for claim in claims:
         if not isinstance(claim, dict):
             continue
-        verification, evidence = claim.get("verification"), claim.get("evidence")
-        if (not isinstance(verification, dict) or verification.get("status") != "supported"
+        evidence = claim.get("evidence")
+        if (not is_current_support(claim)
                 or not isinstance(claim.get("claim_id"), str) or not claim["claim_id"].strip()
                 or not isinstance(claim.get("entities"), list) or not isinstance(evidence, dict)
                 or claim.get("source_id") not in (None, "", source_hash)
@@ -160,7 +164,7 @@ def _claim_relations(workspace, database, source_hash, claims, linked, registry,
             text = compact if compact in " ".join(text.split()) else ""
         for pk, kind, name in bound:
             if kind == "dataset":
-                role = _dataset_role(span["evidence_text"], name)
+                role = _dataset_role(text, name)
                 if role:
                     yield None, pk, role, support
                 continue

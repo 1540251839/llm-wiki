@@ -1,7 +1,8 @@
 /* Indexed chunks and answer-level retrieval diagnostics. All views are read-only. */
 window.ResearchDiagnostics = (() => {
   const channels = {fts:"BM25", raw_fts:"原文 BM25", weighted_lexical:"词项", lexical:"词项",
-    vector:"向量", raw_vector:"原文向量", source_vector:"原文向量", graph:"图邻居", original_text:"原文关键词", source:"原文"};
+    vector:"向量", raw_vector:"原文向量", source_vector:"原文向量", graph:"图邻居", original_text:"原文关键词", source:"原文",
+    dataset_usage:"论文说明了所用数据集"};
   const expansions = {parent:"已扩展父块", neighbors:"已扩展相邻块", matched_child:"按预算保留子块", answer_passage:"已定位到相关原句"};
 
   function chunkMarkup(item, parent, sourceId, pageLabel) {
@@ -65,9 +66,18 @@ window.ResearchDiagnostics = (() => {
     const flow = stages.find(stage => stage.stage === "evidence_flow");
     const selection = stages.find(stage => stage.stage === "evidence_selection");
     const relevance = stages.find(stage => stage.stage === "question_relevance");
+    const needs = stages.find(s => s.stage === "evidence_needs");
+    const labels = {direct: "有直接证据", background: "仅有背景材料", missing: "缺少依据"};
     let html = "";
+    if (needs?.items?.length) {
+      html += '<p>研究要点 · 补查 ' + Number(needs.retry_count || 0) + ' 次</p><ul>' +
+        needs.items.map(r => '<li>' + escapeHTML(r.label || r.need) + ' · ' +
+          escapeHTML(labels[r.status] || r.status) + (r.source_id ? ' · ' + escapeHTML(r.source_id.slice(0, 10)) : '') +
+          '</li>').join("") + '</ul>';
+    }
     if (relevance && Number.isInteger(relevance.selected)) {
-      html += '<p>直接说明处理方法的证据 · ' + relevance.selected + ' 条</p>';
+      const label = relevance.facet === "dataset_usage" ? "直接说明所用数据集的证据" : "直接说明处理方法的证据";
+      html += '<p>' + label + ' · ' + relevance.selected + ' 条</p>';
     }
     if (selection?.status === "fallback") {
       html += '<p>研究要点筛选暂不可用，本轮沿用已核对证据的候选顺序。</p>';

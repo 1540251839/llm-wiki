@@ -63,3 +63,28 @@ python -m pytest -qs tests/test_graph_path_retrieval.py
 | 加入两段已核验关系 | 1.0 | 1.0 |
 
 对当前资料库（10 个论文页）的 Weibo 测试、HateCheck 测试和 BERT 情感分析三道题，三种策略均各返回 5 条文本证据，分别覆盖 3、3、2 篇论文。三道题的已核验双边路径均为 0。受控实验验证了完整区间的召回；在实际库中，路径收益仍受已审核关系的覆盖限制。数值比较另测了划分不同的实验，接口返回不可比并省略排名。
+
+## 固定论文库的可信证据评测
+
+`fixtures/research-evidence-v1.json` 包含 10 篇论文、100 道中文问题、参考答案和 120 个原文或单元格锚点。开发组和保留组按论文分开，共 51 题和 49 题。标注由开发助手对照原件整理，尚待独立人工复核。Ma 的 RNN 输入问题在本轮用作公开诊断案例，保留组不宜解释为盲测。
+
+在含有这 10 份相同 PDF、抽取结果和 Wiki 索引的副本上运行。工作目录为仓库根目录。
+
+```bash
+source .venv/bin/activate
+python benchmarks/research_evidence.py --workspace /path/to/library --verify-fixture
+python benchmarks/research_evidence.py --workspace /path/to/library --top-k 5 --candidate-budget 40 --output /tmp/research-evidence.json
+```
+
+- A0 只搜原文，A1 只搜 Wiki，A2 保留并行检索。A3 单独为论断排序，A4 增加 Wiki 定向召回并保留全库原文，A5 检查要点并最多补查一次。`A5-no-independent`、`A5-no-retry`、`A5-untargeted` 分别考察独立通道、补查和补查方向。
+- 75 道有原文片段的题用于文本 Recall@5 和 MRR。同一论文、页码和经原件核验的区间覆盖参考片段至少一半才计命中。跨论文题逐锚点评分并先在题内平均。原文缺口题按旧库已支持论断的区间选取，可能存在措辞不同的同义 Wiki 记录。
+- 15 道数值题保留原表行列及单元格 ID，其中 4 道为跨论文比较。另有 10 道无答案题。两类题各自验收。回放逐项报告候选数、补查次数与打包预算，额外原文查询会产生额外本地计算。
+- 各策略固定最终候选池上限，`channel_totals` 记录各召回通道的实际查询次数和原始候选量。`retrieved` 按最终检索结果计分，`packed` 按字符预算内进入模型上下文的证据计分。回放校验运行前后的原件、索引及检索代码指纹。
+- 线上抽检通过现有 HTTP/SSE 服务调用已配置的模型。以下命令会使用 DeepSeek API 额度。`original_locations` 逐个回查正文引用；数字或结论是否完整正确，还需对照参考答案。
+
+```bash
+python benchmarks/research_evidence_online.py --base-url http://127.0.0.1:8765 \
+  --strategy A5 --ids RW-005 RW-021 RW-042 RW-081 --output /tmp/research-evidence-online.json
+```
+
+本轮实测包含九组离线对照、真实 DeepSeek 问答、历史论断迁移与跨论文表格验收。[2026 年 11 月 26 日验收报告](results/trustworthy-evidence-20261126.md)

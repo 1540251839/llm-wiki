@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 
+from ..verification.claims import is_current_support
 from .. import __version__
 from ..app import delete_source, do_ask_with_metadata, do_answer_events, do_search, ingest, initialize, rebuild
 from ..compilation import CompilationService, compilation_status
@@ -54,18 +55,23 @@ class AskTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
-    evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki)$")
+    evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki|raw)$")
     source_ids: Optional[List[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]] = Field(default=None, max_length=20)
     conversation_id: Optional[str] = Field(default=None, max_length=100)
     history: List[AskTurn] = Field(default_factory=list, max_length=6)
     semantic_verification: bool = False
     evidence_selection: Optional[bool] = None
+    evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-5]|5-(?:no-independent|no-retry|untargeted))$")
+    experiment_ids: Optional[Dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
+                                  Annotated[str, Field(min_length=1, max_length=180)]]] = Field(default=None, max_length=20)
 
     def options(self):
         return {"top_k": self.top_k, "evidence_scope": self.evidence_scope,
                 "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
                 "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
-                "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection}
+                "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection,
+                **({"evidence_strategy": self.evidence_strategy} if self.evidence_strategy is not None else {}),
+                **({"experiment_ids": self.experiment_ids} if self.experiment_ids is not None else {})}
 
 
 class ClaimReviewRequest(BaseModel):
@@ -294,6 +300,10 @@ def _public_evidence(config: Config, evidence: Dict[str, Any]) -> Dict[str, Any]
     if source_id:
         page = max(1, int(value.get("page_number") or 1))
         value["file_url"] = f"/api/documents/{source_id}/file?inline=true#page={page}"
+        if value.get("table_id") and value.get("row") is not None and value.get("column") is not None:
+            query = urlencode({"row": value["row"], "column": value["column"]})
+            value["evidence_url"] = f"/api/documents/{source_id}/experiments/{value['table_id']}/region?{query}"
+            return value
         value["evidence_url"] = f"/api/documents/{source_id}/evidence?page={page}&start={int(value.get('char_start') or 0)}&end={int(value.get('char_end') or 0)}"
         parser = {key: value[key] for key in ("parser_id", "parser_version") if value.get(key)}
         if parser:
@@ -378,6 +388,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "type": "hybrid",
                 "lexical": "sqlite-fts5",
                 "evidence_selection": config.retrieval.get("evidence_selection") is True,
+                "evidence_strategy": config.retrieval.get("evidence_strategy", "A2"),
                 "vector_enabled": config.vector_config.get("enabled") is True,
                 "graph_expansion": bool(config.retrieval.get("graph_expansion", True)),
                 "max_context_chars": int(config.retrieval.get("max_context_chars", 48000)),
@@ -744,6 +755,10 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 continue
             for claim in bundle.get("claims", []):
                 state = str(claim.get("verification", {}).get("status") or "insufficient")
+                if state == "supported" and not is_current_support(claim):
+                    state = "pending_review"
+                    claim = {**claim, "verification": {**claim["verification"], "status": state,
+                             "reason": "验证规则已更新，请重新编译 Wiki 以核验这条历史论断。"}}
                 summary[state] = summary.get(state, 0) + 1
                 if not status or state == status:
                     evidence = _public_evidence(config, {**claim.get("evidence", {}), "source_id": paper["id"]})
@@ -1042,6 +1057,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         if not isinstance(declared_sources, list):
             declared_sources = []
         compiled_page = next((item for item in CompilationService(config).manifest().get("pages", []) if item["path"] == page["path"]), {})
+        if any(not is_current_support(c) for c in compiled_page.get("claims", []) if isinstance(c, dict)):
+            raise HTTPException(409, "本页含旧验证规则发布的论断，请运行 rw compile 重新核验论文后阅读。")
         claim_order = {item["claim_id"]: index for index, item in enumerate(compiled_page.get("evidence", []), 1) if item.get("claim_id")}
         order = {str(value): index for index, value in enumerate(declared_sources, 1)}
         def citation_order(source: Dict[str, Any]) -> int:
@@ -1204,7 +1221,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             return "event: " + name + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
 
         def generate() -> Iterator[str]:
-            yield event("status", {"stage": "retrieval", "message": "正在检索 Wiki 与原文证据" if request.evidence_scope == "hybrid" else "正在检索 Wiki 证据"})
+            yield event("status", {"stage": "retrieval", "message": {"hybrid": "正在检索 Wiki 与原文证据", "wiki": "正在检索 Wiki 证据", "raw": "正在检索论文原文"}[request.evidence_scope]})
             try:
                 for item in do_answer_events(config, request.question, **request.options()):
                     payload = item["data"]

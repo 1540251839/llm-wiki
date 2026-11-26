@@ -783,8 +783,8 @@ def do_search(config: Config, query: str, top_k: Optional[int] = None) -> List[D
 
 def _answer_evidence(config: Config, question: str, top_k: Optional[int], evidence_scope: str,
                      on_stage=None, *, source_ids=None, history=()) -> List[Dict[str, Any]]:
-    if evidence_scope not in {"hybrid", "wiki"}:
-        raise ValueError("evidence_scope must be hybrid or wiki")
+    if evidence_scope not in {"hybrid", "wiki", "raw"}:
+        raise ValueError("evidence_scope must be hybrid, wiki or raw")
     initialize(config)
     db = Database(config.db_path)
     try:
@@ -855,15 +855,39 @@ def _evidence_flow(results, context_sources, answer):
 
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
                      *, source_ids=None, history=(), conversation_id=None, semantic_verification=False,
-                     evidence_selection=None):
-    if evidence_scope not in {"hybrid", "wiki"}:
-        raise ValueError("evidence_scope must be hybrid or wiki")
+                     evidence_selection=None, evidence_strategy=None, experiment_ids=None):
+    if evidence_scope not in {"hybrid", "wiki", "raw"}:
+        raise ValueError("evidence_scope must be hybrid, wiki or raw")
+    from .qa.evidence_strategy import EVIDENCE_STRATEGIES
+    from .qa.experiment_qa import experiment_answer, is_experiment_question
+
+    overrides = {}
+    if evidence_strategy is not None:
+        if evidence_strategy not in EVIDENCE_STRATEGIES:
+            raise ValueError("Unknown evidence strategy")
+        overrides["evidence_strategy"] = evidence_strategy
     if evidence_selection is not None:
-        config = replace(config, retrieval={**config.retrieval, "evidence_selection": evidence_selection})
+        overrides["evidence_selection"] = evidence_selection
+    if overrides:
+        config = replace(config, retrieval={**config.retrieval, **overrides})
     trace = []
     results = []
     guard = classify_question(question)
     can_resolve = guard and guard["mode"] == "clarification" and (history or source_ids)
+    if (not guard and evidence_scope == "hybrid" and config.retrieval.get("experiment_qa", True)
+            and config.retrieval.get("evidence_strategy") not in {"A0", "A1"}
+            and is_experiment_question(question, experiment_ids)):
+        stage = {"stage": "experiment_comparison", "message": "正在核对实验行、指标和可比条件"}
+        yield {"event": "status", "data": stage}
+        comparison = experiment_answer(config, question, source_ids=source_ids,
+                                       experiment_ids=experiment_ids, history=history)
+        if comparison is not None:
+            comparison.update(conversation_id=conversation_id, retrieval_trace=[stage])
+            yield {"event": "sources", "data": {"sources": comparison.get("sources", []),
+                                                 "context": comparison.get("context", {})}}
+            yield {"event": "delta", "data": {"text": comparison["answer"]}}
+            yield {"event": "result", "data": comparison}
+            return
     if not guard or can_resolve:
         # The worker owns its SQLite connection. The request thread consumes
         # progress immediately instead of withholding SSE until retrieval ends.
@@ -894,13 +918,16 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     yield {"event": "status", "data": {"stage": "context_assembly", "message": "正在按预算整理证据与引用"}}
     plan = next((stage["query_plan"] for stage in trace if "query_plan" in stage), {})
     coverage = next((stage["coverage"] for stage in trace if "coverage" in stage), [])
-    no_method_evidence = any(stage.get("stage") == "question_relevance" and
-                             stage.get("reason") == "no_method_evidence" for stage in trace)
+    relevance_reason = next((stage["reason"] for stage in trace
+                             if stage.get("stage") == "question_relevance" and stage.get("reason")), None)
+    needs = next((stage for stage in reversed(trace) if stage.get("stage") == "evidence_needs"), {})
     context_sources = []
     for item in answer_events(plan.get("standalone_question", question), results, LLMClient(config.llm),
                               context_config={**config.retrieval, "top_k": top_k or config.top_k,
                                               "wiki_language": config.wiki_language, "source_ids": [r["source_id"] for r in coverage],
-                                              "no_method_evidence": no_method_evidence,
+                                              "no_method_evidence": relevance_reason == "no_method_evidence",
+                                              "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
+                                              "evidence_needs": needs.get("items", []),
                                               "semantic_verification": semantic_verification}):
         if item["event"] == "sources":
             context_sources = item["data"]["sources"]
@@ -911,6 +938,11 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
                 trace.append(stage)
                 yield {"event": "status", "data": stage}
             answer["source_coverage"] = _source_coverage(coverage, context_sources, answer)
+            if needs:
+                answer.setdefault("evidence_needs", needs["items"])
+                # Present the coverage actually available after the context budget
+                # was applied. The retrieval-only stage remains available in plan.
+                needs["items"] = answer["evidence_needs"]
             item["data"]["query_plan"] = plan
             item["data"]["conversation_id"] = conversation_id
             item["data"]["retrieval_trace"] = trace
