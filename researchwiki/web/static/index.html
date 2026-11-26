@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261126-evidence" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261126-answer-policy" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261125-graph-evolution" />
   </head>
   <body>
@@ -156,21 +156,26 @@
                 <p class="aside-note">笔记只用于个人研究沉淀，不会自动成为已核验的论文事实。</p>
               </details></aside>
             <article class="panel ask-console">
-              <div class="section-head"><div><p class="eyebrow">EVIDENCE FIRST</p><h3>论文问答</h3></div><span class="truth-label">依据当前资料库作答</span></div>
+              <div class="section-head"><h3>科研问答</h3></div>
               <div id="ask-question" class="question-bubble hidden"></div>
               <div id="ask-phases" class="ask-phases" aria-live="polite"></div>
               <div id="ask-result" class="answer empty-state"><strong>从一个研究问题开始</strong><p>比较方法、寻找数据集，或检查一条研究结论。<br>引用编号会带你定位到右侧原文证据。</p><button class="suggested-question" data-question="这些论文使用了哪些数据集？">这些论文使用了哪些数据集？ ↗</button><button class="suggested-question" data-question="这些研究有哪些局限性？">这些研究有哪些局限性？ ↗</button></div>
               <form id="ask-form">
+                <label class="ask-policy" for="ask-policy">回答方式
+                  <select id="ask-policy"><option value="augmented">智能科研问答</option><option value="grounded">严格文献问答</option></select>
+                </label>
                 <details class="ask-scope"><summary>论文范围 · <strong id="ask-source-caption">全库论文</strong></summary>
                   <div class="toolbar"><input type="search" id="ask-source-filter" placeholder="筛选论文题名" aria-label="筛选问答论文"><button type="button" class="text-button" id="ask-source-clear">选用全库</button></div>
                   <div id="ask-source-list"></div>
                 </details>
+                <details class="ask-scope ask-advanced"><summary>高级检索设置</summary>
                 <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option><option value="raw">仅论文原文</option></select></label>
                 <label for="ask-strategy">混合检索策略 <select id="ask-strategy"><option value="">跟随系统设置</option><option value="A2">并行检索</option><option value="A3">按论断内容排序</option><option value="A4">Wiki 引导原文检索</option><option value="A5">Wiki 引导并补查缺失要点</option></select></label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-semantic"> 使用模型复核语义支持（额外请求）</label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-evidence-selection"> 按研究要点筛选证据（本地）</label>
+                </details>
                 <textarea id="ask-input" rows="3" minlength="2" maxlength="4000" placeholder="提问，例如：这些论文如何处理标签噪声？" required></textarea>
-                <div class="ask-actions"><span id="ask-mode">没有证据时将明确拒答</span><div class="top-actions"><button class="secondary hidden" id="ask-stop" type="button">停止</button><button class="primary" id="ask-submit" type="submit">检索并回答 ↗</button></div></div>
+                <div class="ask-actions"><span id="ask-mode" aria-live="polite"></span><div class="top-actions"><button class="secondary hidden" id="ask-stop" type="button">停止</button><button class="primary" id="ask-submit" type="submit">提问 ↗</button></div></div>
               </form>
             </article>
             <aside class="panel ask-evidence"><div class="section-head"><div><p class="eyebrow">SOURCE LOCATOR</p><h3>证据与引用</h3></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
@@ -439,7 +444,7 @@
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261125-note-links" defer></script>
-  <script src="/assets/app.js?v=20261126-qa-reanswer" defer></script>
+  <script src="/assets/research-notes.js?v=20261126-answer-policy" defer></script>
+  <script src="/assets/app.js?v=20261126-answer-policy" defer></script>
   </body>
 </html>

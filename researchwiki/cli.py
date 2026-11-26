@@ -36,10 +36,11 @@ def _parser() -> argparse.ArgumentParser:
     search_cmd = sub.add_parser("search", help="search indexed Wiki pages")
     search_cmd.add_argument("query")
     search_cmd.add_argument("--top-k", type=int, default=None)
-    ask_cmd = sub.add_parser("ask", help="answer a question from retrieved Wiki pages")
+    ask_cmd = sub.add_parser("ask", help="answer a research question")
     ask_cmd.add_argument("question")
     ask_cmd.add_argument("--top-k", type=int, default=None)
-    ask_cmd.add_argument("--evidence-scope", choices=("hybrid", "wiki"), default="hybrid")
+    ask_cmd.add_argument("--evidence-scope", choices=("hybrid", "wiki", "raw"), default="hybrid")
+    ask_cmd.add_argument("--answer-policy", choices=("augmented", "grounded"), help="override qa.answer_policy for this question")
     synth_cmd = sub.add_parser("synthesize", help="optional LLM synthesis of at least two deep-extracted papers on a topic")
     synth_cmd.add_argument("topic", help="exact research topic page title")
     sub.add_parser("build", help="rebuild the Wiki index and page links")
@@ -126,7 +127,7 @@ def main(argv: Any = None) -> None:
             for index, result in enumerate(results, 1):
                 print(f"{index}. [{result['type']}] {result['title']} — {result['path']}")
         elif args.command == "ask":
-            print(do_ask(config, args.question, args.top_k, evidence_scope=args.evidence_scope))
+            print(do_ask(config, args.question, args.top_k, evidence_scope=args.evidence_scope, answer_policy=args.answer_policy))
         elif args.command == "synthesize":
             from .extraction.synthesis import synthesize_topic
             from .compilation import CompilationService

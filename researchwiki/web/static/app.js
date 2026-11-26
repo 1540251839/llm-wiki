@@ -123,6 +123,8 @@ async function loadHealth() {
   try {
     const health = await api("/api/health");
     state.health = health;
+    const policy = $("#ask-policy");
+    if (policy && !policy.dataset.changed) policy.value = health.qa?.answer_policy || "augmented";
     const selector = $("#ask-evidence-selection");
     if (selector && !selector.dataset.changed) selector.checked = health.retrieval?.evidence_selection === true;
     syncLibraryIdentity(health.storage?.library_id);
@@ -1185,6 +1187,8 @@ const ragStageLabels = {
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
   evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
+  wiki_navigation: "定位相关 Wiki 页面", evidence_refinement: "筛选与问题相关的原文",
+  citation_review: "核验陈述与引文",
   question_relevance: "核对原文能否回答问题", generation: "根据证据组织回答", evidence: "整理本地证据摘录",
   citation_repair: "正在修订正文引用", retrieval_strategy: "选择检索路径", evidence_needs: "检查要点覆盖",
 };
@@ -1202,6 +1206,10 @@ function rankingMarkup(source) {
 
 function answerPresentation(value) {
   const repair = value.citation_repair?.status;
+  if (value.reason === "retrieval_error") return {mode: "检索失败", badge: "资料库暂不可用", tone: "warning"};
+  if (value.mode === "model_knowledge") return {mode: "通用学术知识", badge: "通用学术知识", tone: ""};
+  if (value.mode === "augmented_answer") return {mode: "智能科研问答", badge: "科研回答已完成", tone: "ok"};
+  if (value.mode === "partial_answer") return {mode: "智能科研问答", badge: "部分陈述缺少支持", tone: "warning"};
   if (value.mode === "llm") {
     const mode = [value.provider, value.model].filter(Boolean).join(" · ") || "模型回答";
     return {mode, badge: repair === "accepted" ? "回答已完成 · 引用已修订" : "回答已完成", tone: "ok"};
@@ -1249,10 +1257,10 @@ function renderAnswer(value, result, mode, historical = false, turn = null) {
   $("#ask-phases").innerHTML = `<span class="badge ${presentation.tone}">${historical ? "历史记录 · " : ""}${presentation.badge}</span>`;
   result.className = "answer ready";
   const context = value.context || {};
-  const meter = value.experiment_comparison ? "" : `<div class="context-meter">使用 ${escapeHTML(value.sources?.length ?? context.pages_included ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars || 0)} / ${escapeHTML(context.page_budget_chars || 0)} 字符</div>`;
+  const meter = value.experiment_comparison || !context.used_chars ? "" : `<div class="context-meter">模型收到 ${escapeHTML(context.pages_included ?? value.sources?.length ?? 0)} 个证据对象 · 上下文 ${escapeHTML(context.used_chars)} 字符</div>`;
   const excerpts = value.mode === "local_evidence" && Boolean(value.fallback_reason);
   const answer = `<div class="answer-text prose">${renderMarkdown(value.answer, true)}</div>`;
-  const retry = turn && (excerpts || value.reason === "model_evidence_gap" || (value.mode === "local_evidence" && state.modelConfigured));
+  const retry = turn && (historical || value.mode === "partial_answer" || value.reason === "retrieval_error" || excerpts || value.reason === "model_evidence_gap" || (value.mode === "local_evidence" && state.modelConfigured));
   const notice = presentation.notice ? `<div class="notice">${escapeHTML(presentation.notice)}</div>` : "";
   result.innerHTML = notice + (excerpts ? `<details class="ranking-detail"><summary>查看本轮原文摘录</summary>${answer}</details>` : answer) + meter;
   if (retry) {
@@ -1261,24 +1269,33 @@ function renderAnswer(value, result, mode, historical = false, turn = null) {
   }
   if (value.retrieval_trace?.length) {
     const steps = [...new Set(value.retrieval_trace.map(item => ragStageLabels[item.stage]).filter(Boolean))];
-    result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
+    const filter = value.retrieval_trace.find(item => item.stage === "evidence_refinement");
+    const selection = filter ? `<p>${Number(filter.candidates)} 条候选中选入 ${Number(filter.selected)} 条，直接相关 ${Number(filter.roles?.direct || 0)} 条，背景材料 ${Number(filter.roles?.background || 0)} 条。</p>` : "";
+    result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${selection}${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
   }
   result.insertAdjacentHTML("beforeend", verificationMarkup(value));
   if (value.reason === "ambiguous_experiments") experimentPicker(value, result);
-  renderEvidence(value.sources || []);
+  renderEvidence(value.sources || [], value);
   bindCitations(result);
   bindWikiLinks(result);
   state.currentAnswer = value;
   window.ResearchNotes?.answerAction(value, result);
 }
 
-function renderEvidence(sources) {
-  $("#evidence-count").textContent = String(sources.length);
-  $("#ask-evidence-list").innerHTML = sources.map((source, index) => {
+function renderEvidence(sources, answer = null) {
+  const used = answer ? answerCitationIds(answer) : null;
+  const cited = [], candidates = [];
+  sources.forEach((source, index) => {
+    const number = Number(source.citation_index || index + 1);
     const raw = ["original_text", "raw", "raw_excerpt"].includes(source.evidence_type) || source.type === "original_text" || !source.page_id;
     const provenance = source.provenance?.length ? source.provenance : raw ? [source] : [];
-    return `<article class="citation-card" id="citation-${Number(source.citation_index || index + 1)}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${Number(source.citation_index || index + 1)}</span><div><strong>${escapeHTML(source.title)}</strong><small>${source.evidence_type === "experiment_cell" ? "实验原表单元格" : raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${rankingMarkup(source)}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
-  }).join("") || '<div class="empty-state">没有检索到可用证据。试试具体的方法名、数据集名，或先导入相关论文。</div>';
+    const card = `<article class="citation-card" id="citation-${number}" tabindex="-1"><div class="citation-heading"><span class="citation-number">${number}</span><div><strong>${escapeHTML(source.title)}</strong><small>${source.evidence_type === "experiment_cell" ? "实验原表单元格" : raw ? "原文定位（未自动审核）" : "已支持 Wiki 证据"} · ${escapeHTML(source.match_type || "检索来源")}</small></div></div>${provenance.map(evidenceMarkup).join("") || '<p class="muted">暂无原文片段，请核查来源。</p>'}${rankingMarkup(source)}${raw ? "" : `<button class="text-button" data-wiki-title="${escapeHTML(source.title)}">阅读 Wiki 主题 →</button>`}</article>`;
+    (used?.has(number) ? cited : candidates).push(card);
+  });
+  $("#evidence-count").textContent = used ? `${cited.length} 条引用` : `${sources.length} 个候选`;
+  const remaining = used && candidates.length ? `<details class="citation-candidates"><summary>未引用的检索候选（${candidates.length}）</summary>${candidates.join("")}</details>` : candidates.join("");
+  const notice = answer?.mode === "model_knowledge" ? '<p class="empty-state">当前回答使用通用学术知识。资料库未提供支持本轮回答的原文引用。</p>' : "";
+  $("#ask-evidence-list").innerHTML = (notice + cited.join("") + remaining) || '<div class="empty-state">本轮没有可定位的原文引用。</div>';
   bindWikiLinks($("#ask-evidence-list"));
 }
 
@@ -1288,6 +1305,8 @@ function bindCitations(root) {
     if (!card) { toast("这个引用编号没有对应证据，请核对回答"); return; }
     $$(".citation-card").forEach((node) => node.classList.remove("highlight"));
     card.classList.add("highlight");
+    const group = card.closest("details");
+    if (group) group.open = true;
     card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     card.focus({ preventScroll: true });
   }));
@@ -1320,6 +1339,7 @@ async function loadAskPapers() {
 }
 
 function askScopeControls() {
+  $("#ask-policy").addEventListener("change", event => { event.target.dataset.changed = "true"; });
   $("#ask-evidence-selection").addEventListener("change", event => { event.target.dataset.changed = "true"; });
   $("#ask-evidence-scope").addEventListener("change", event => { $("#ask-strategy").disabled = event.target.value !== "hybrid"; });
   $("#ask-source-filter").addEventListener("input", drawPaperScope);
@@ -1344,7 +1364,7 @@ function askPayload(question) {
   const history = prior?.turn_history ? [...prior.turn_history, {question: prior.question}].slice(-6) : stored;
   if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
     state.askConversation = crypto.randomUUID();
-  return {question, evidence_scope: $("#ask-evidence-scope").value,
+  return {question, answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
     ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
@@ -1355,7 +1375,7 @@ function askPayload(question) {
 function verificationMarkup(value) {
   const labels = {supported: "有原文支持", partial: "部分支持", insufficient: "证据不足", conflict: "存在冲突"};
   const checks = (value.checks || []).map(row => {
-    const refs = row.citation_indices.map(i => '<button type="button" class="text-button" data-citation="' +
+    const refs = (row.citation_indices || []).map(i => '<button type="button" class="text-button" data-citation="' +
       Number(i) + '">[' + Number(i) + ']</button>').join(' ');
     const attribution = row.citation_attribution;
     const quotes = attribution?.quotes?.map(q => '<blockquote>' + escapeHTML(q) + '</blockquote>').join('') || '';
@@ -1364,8 +1384,10 @@ function verificationMarkup(value) {
       '<li>' + escapeHTML(part.part || part.statement || "") + ' [' + Number(part.source) + '] ' +
       (part.quotes || []).map(escapeHTML).join(" / ") + '</li>').join("");
     const detail = components ? '<details><summary>分项核对多篇论文的证据</summary><ol>' + components + '</ol></details>' : quotes ? '<details><summary>' + label + '</summary>' + quotes + '</details>' : '';
+    const semantic = {extractive: "与原句一致", model: "模型已复核语义", not_run: "语义未复核"}[row.semantic_check];
+    const provenance = [row.source_located ? "原文位置已核对" : "", semantic].filter(Boolean).join(" · ");
     return '<li><strong>' + escapeHTML(labels[row.status] || row.status) + '</strong> ' +
-      escapeHTML(row.statement) + ' ' + refs + detail + '</li>';
+      escapeHTML(row.statement) + ' ' + refs + (provenance ? '<small>' + escapeHTML(provenance) + '</small>' : '') + detail + '</li>';
   }).join("");
   const missing = (value.source_coverage || []).filter(r => !(r.cited ?? r.included)).map(r => {
     const title = state.askPapers.find(p => p.id === r.source_id)?.title || r.source_id.slice(0,12);
@@ -1373,7 +1395,13 @@ function verificationMarkup(value) {
       (r.in_context === false ? '已召回，未入上下文' : '本轮答案未引用') : '未找到相关证据';
     return '<li>' + escapeHTML(title) + ' · ' + status + '</li>';
   }).join("");
-  return (missing ? '<div class="notice"><strong>选定论文的证据覆盖</strong><ul>' + missing + '</ul></div>' : '') +
+  const repair = value.citation_repair;
+  const review = {no_reviewable_sentences:"在上下文预算内未找到可复核的完整原句。",
+    review_unavailable:"本轮语义复核未完成。", invalid_review_format:"模型返回的复核格式无效。"}[value.citation_review?.status] || "";
+  const counts = repair?.omitted_statement_ids || repair?.repaired_statement_ids ?
+    '<details class="ranking-detail"><summary>查看本轮引用修订</summary><p>已修订 ' +
+    (repair.repaired_statement_ids?.length || 0) + ' 条，未能确认 ' + (repair.omitted_statement_ids?.length || 0) + ' 条。' + review + '</p></details>' : '';
+  return counts + (missing ? '<div class="notice"><strong>选定论文的证据覆盖</strong><ul>' + missing + '</ul></div>' : '') +
     (checks ? '<details class="ranking-detail"><summary>逐条核对结论与原文</summary><ol class="qa-verdicts">' + checks + '</ol></details>' : '');
 }
 
@@ -1396,6 +1424,8 @@ function renderAskHistory() {
     if (!item.conversation_id) item.conversation_id = state.askConversation;
     state.askAnchor = item.created_at;
     state.askSources = new Set(item.source_ids || []);
+    $("#ask-policy").value = item.request_options?.answer_policy || item.result.answer_policy || "grounded";
+    $("#ask-policy").dataset.changed = "true";
     drawPaperScope();
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
     $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
@@ -1439,7 +1469,7 @@ function syncLibraryIdentity(identity) {
 
 function saveAnswer(question, result, request, retried = null) {
   const {conversation_id, source_ids, history} = request;
-  const options = {};
+  const options = {answer_policy: request.answer_policy || result.answer_policy || "grounded"};
   for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "experiment_ids", "top_k"]) {
     if (request[key] != null) options[key] = request[key];
   }
@@ -1470,7 +1500,7 @@ async function submitQuestion(event, overrides = {}, retried = null) {
   if (!retried && state.askSources.size > 20) return toast("请在论文范围内选取至多 20 篇，再提交问题");
   // Opening history only renders the saved response. An explicit retry uses
   // the questions preceding that turn, even if newer turns exist.
-  const request = retried ? {...(retried.request_options || {}), question, conversation_id: retried.conversation_id,
+  const request = retried ? {answer_policy: retried.result?.answer_policy || "grounded", ...(retried.request_options || {}), question, conversation_id: retried.conversation_id,
     source_ids: retried.source_ids ?? null, history: retried.turn_history || []} : {...askPayload(question), ...overrides};
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
@@ -3618,7 +3648,7 @@ function bindEvents() {
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => state.askController?.abort());
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
   $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);

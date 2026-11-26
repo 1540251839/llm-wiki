@@ -18,6 +18,26 @@ REFERENCE = re.compile(r"它|这(?:些|两|三|种|个|篇)|该(?:模型|文|方
 COMPARISON = re.compile(r"对比|比较|相比|哪些论文|异同|\b(?:compare|comparison|versus|differences?)\b", re.I)
 
 
+# These labels organise evidence. They never expand the scope of a paper fact.
+_RESEARCH_INTENTS = (
+    ("research_ideation", r"研究方向|如何创新|创新(?:思路|建议|方向)|未来.{0,6}(?:方向|工作|研究)|还能.{0,6}(?:做|改进)|\b(?:future (?:work|directions?)|research ideas?|suggest (?:a |new )?research)\b"),
+    ("experiment_analysis", r"实验(?:结果|指标|设置|分析|条件)|消融|准确率|精确率|召回率|分数|显著性|超参数|数据.{0,2}划分|\b(?:accuracy|precision|recall|f1|ablation|hyperparameters?|train.test split|experiment(?:al)? results?)\b"),
+    ("literature_comparison", r"相比|对比|比较|异同|区别|差异|\b(?:compar(?:e|ed|ing|ison)|versus|differ(?:ent|ences?)?)\b"),
+    ("paper_analysis", r"这篇|该篇|这项|本文|作者|(?:论文|文章)(?:中|的|用|提出)|\b(?:this (?:paper|study)|the authors?|paper.s (?:core|main))\b"),
+    ("concept_explanation", r"什么是|含义|概念|解释|定义|原理|如何(?:应用|用于)|\b(?:what is|explain|define|definition|how does)\b"),
+    ("knowledge_inventory", r"数据集|基准库|基准测试|有哪些.{0,3}(?:方法|模型|算法)|哪些论文|\b(?:datasets?|benchmarks?|list (?:the )?(?:papers|models|methods))\b"),
+)
+_RESEARCH_INTENTS = tuple((name, re.compile(pattern, re.I)) for name, pattern in _RESEARCH_INTENTS)
+_RESEARCH_NAMES = frozenset(name for name, _ in _RESEARCH_INTENTS) | {"research_overview"}
+
+
+def classify_research_intent(question):
+    for name, pattern in _RESEARCH_INTENTS:
+        if pattern.search(question):
+            return name
+    return "research_overview"
+
+
 def _anchors(text, aliases, *, catalog_only=False):
     # Resolve in the order of mention. A paper title takes precedence over its
     # embedded acronym, so "former/latter" refer to distinct named objects.
@@ -89,19 +109,30 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
         # Keep generic method/approach terms out of this additional recall channel.
         queries.append("noise noisy denoising mislabeled")
     strategy = "rules"
+    research_intent = classify_research_intent(question)
+    research_facets = []
     if intent == "literature_comparison" and model and model.enabled:
         try:
             prompt = json.dumps({"question": standalone, "selected_titles": list(titles)[:20]}, ensure_ascii=False)
             reply = json.loads(model.generate(
                 'Rewrite the question as one concise scholarly search query. Preserve named entities. '
-                'Return JSON with one string field "query". Do not answer or invent results.',
+                'Return JSON with a string "query", optional "research_intent" from '
+                + ", ".join(sorted(_RESEARCH_NAMES)) + ' and optional "facets" (up to four '
+                'short research aspects). Do not answer or invent results.',
                 prompt, temperature=0, json_mode=True, max_output_tokens=200))
             rewrite = reply.get("query")
             if isinstance(rewrite, str) and 2 <= len(rewrite.strip()) <= 500:
                 queries.append(rewrite.strip())
                 strategy = "model"
+                suggested = reply.get("research_intent")
+                if research_intent == "research_overview" and isinstance(suggested, str) and suggested in _RESEARCH_NAMES:
+                    research_intent = suggested
+                facets = reply.get("facets")
+                if isinstance(facets, list):
+                    research_facets = [f.strip() for f in facets if isinstance(f, str) and 0 < len(f.strip()) <= 60][:4]
         except (ValueError, TypeError, AttributeError, RuntimeError, OSError):
             strategy = "rules_fallback"
     return {"original_question": question, "standalone_question": standalone, "intent": intent,
+            "research_intent": research_intent, "research_facets": research_facets,
             "keywords_zh": zh, "keywords_en": en, "entities": anchors,
             "queries": list(dict.fromkeys(queries)), "target_sections": sections, "strategy": strategy}

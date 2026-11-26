@@ -63,7 +63,7 @@ def raw_sentences(content, section=""):
         metadata = _METADATA.match(line)
         # A short title-case line is typically a paper/section heading. Don't
         # absorb it into the next sentence just because the PDF omits blank lines.
-        title_line = len(label) <= 100 and label.istitle() and not re.search(r"[.!?:;。！？]", label)
+        title_line = len(label) <= 100 and label.istitle() and not label.endswith(("-", "\u00ad")) and not re.search(r"[.!?:;。！？]", label)
         separator = (not label or label.startswith(("#", "|", "<!--")) or len(label) < 3
                      or title_line or _LAYOUT_LABEL.match(label) or _REFERENCE_HEADING.fullmatch(label))
         if separator or metadata:

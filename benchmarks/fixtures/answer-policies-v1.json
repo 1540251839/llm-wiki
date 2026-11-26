@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "oracle_note": "Reference passages selected by the benchmark author from original PDF pages, independent human review pending. Only hashes and offsets are versioned.",
+  "anchors": {
+    "rnn": {
+      "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "page": 1,
+      "start": 1053,
+      "end": 1241,
+      "text_sha256": "65565e1a05aa7d81fd11b211601e9f91c585de79d66937205fae86a922ed4ab0"
+    },
+    "gcn": {
+      "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+      "page": 1,
+      "start": 1083,
+      "end": 1645,
+      "text_sha256": "ebfc8b063ecda5530036d1e803ad05294491cd2995dfc790b3d7d957d23fbf0d"
+    },
+    "multi": {
+      "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+      "page": 1,
+      "start": 974,
+      "end": 1310,
+      "text_sha256": "e07d1aee240e53c7bef6a84ee8f10e67d27875904eb066a573488d546ab2c333"
+    },
+    "features": {
+      "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+      "page": 1,
+      "start": 2491,
+      "end": 2664,
+      "text_sha256": "ff1803c95ae8212b04de003420d4bc0dc2e958c82dd50247df04f13c75eefff6"
+    },
+    "acc": {
+      "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "page": 6,
+      "start": 1511,
+      "end": 2030,
+      "text_sha256": "2f7261cf0d0edf3864c3004af549679f2f8bbca18b2332e3487b913d8ce31eaf"
+    },
+    "ma_data": {
+      "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "page": 5,
+      "start": 477,
+      "end": 573,
+      "text_sha256": "4e4a65382e8ad274a2d963d3a6a5d796c836dcf494fbc7ec4b8c6fff807d50e8"
+    },
+    "bi_data": {
+      "source_id": "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8",
+      "page": 5,
+      "start": 1545,
+      "end": 1707,
+      "text_sha256": "3816349b95e416d8b19a6f94a45970014775ccb036218f09b03ef74e22745227"
+    },
+    "ki_data": {
+      "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+      "page": 6,
+      "start": 424,
+      "end": 577,
+      "text_sha256": "bf3ee17c6661ebdf6914deec4be6846473eac0d39fc2e992ccdfd121b609fdc8"
+    },
+    "li1": {
+      "source_id": "1fdda47a7f71dabd57e964887e0f478bd5f7ca8220bf27d1aa195165088271c2",
+      "page": 6,
+      "start": 581,
+      "end": 862,
+      "text_sha256": "9a939e501863b54c077cd2f6e6e3643e960a2863fd7c76b8cbfb4b9850bd4d4d"
+    },
+    "li2": {
+      "source_id": "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "page": 6,
+      "start": 4009,
+      "end": 4234,
+      "text_sha256": "4ddf4b9950acdc7b15f830fd9539ee1dd0d5972dd67acd6680d6885e20e46975"
+    }
+  },
+  "cases": [
+    {
+      "id": "overview",
+      "question": "谣言检测有什么方法？",
+      "scope": null,
+      "oracle": [
+        "features",
+        "rnn",
+        "gcn",
+        "multi"
+      ],
+      "rubric": "给出至少两条有区分度的技术路线（可包括文本时序、双向图传播及图文或知识不一致检测），将论文举例与其实际方法对应。"
+    },
+    {
+      "id": "transformer",
+      "question": "什么是 Transformer？",
+      "scope": null,
+      "oracle": [],
+      "rubric": "用中文解释自注意力如何建立序列依赖；可补充位置表示或多头注意力。无需伪引本地论文。"
+    },
+    {
+      "id": "gnn",
+      "question": "图神经网络如何用于谣言检测？",
+      "scope": null,
+      "oracle": [
+        "gcn"
+      ],
+      "rubric": "解释节点/边与消息传递如何表征传播，举 Bi-GCN 时正确区分传播和扩散方向。"
+    },
+    {
+      "id": "multimodal",
+      "question": "多模态谣言检测有哪些技术路线？",
+      "scope": null,
+      "oracle": [
+        "multi"
+      ],
+      "rubric": "给出不止一条路线或组织维度，区分一般图文方法与本库论文具体的跨模态和内容—知识不一致建模。"
+    },
+    {
+      "id": "bigcn",
+      "question": "Bi-GCN 论文的核心方法是什么？",
+      "scope": [
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "oracle": [
+        "gcn"
+      ],
+      "rubric": "准确阐明自顶向下传播和自底向上扩散的双向图卷积；根帖信息进入各层为可选细节。"
+    },
+    {
+      "id": "accuracy",
+      "question": "Ma 论文的 GRU-2 在 Weibo 上 12 小时内的准确率是多少？",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745"
+      ],
+      "oracle": [
+        "acc"
+      ],
+      "rubric": "原文为 89.0%（Weibo，GRU-2，12小时）；83.9% 对应 Twitter。若没有依据应明确无法确认，不能给其他模型、平台或时间的值。"
+    },
+    {
+      "id": "datasets",
+      "question": "谣言检测常用哪些数据集？",
+      "scope": null,
+      "oracle": [
+        "ma_data",
+        "bi_data",
+        "ki_data"
+      ],
+      "rubric": "区分本库论文用过的数据与整个领域流行度，列举 Weibo、Twitter15、Twitter16、PHEME 或推特来源；勿把不同论文的 Twitter 数据强行等同。"
+    },
+    {
+      "id": "comparison",
+      "question": "这两篇论文的方法有什么区别？",
+      "scope": [
+        "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+        "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+      ],
+      "oracle": [
+        "rnn",
+        "gcn"
+      ],
+      "rubric": "所选 Ma RNN 与 Bian Bi-GCN 按时间变化 vs 传播结构对照，两边代表性方法分别有归属。"
+    },
+    {
+      "id": "limits",
+      "question": "现有谣言检测方法有哪些局限？",
+      "scope": null,
+      "oracle": [
+        "li1",
+        "li2"
+      ],
+      "rubric": "给出具体局限并说明哪部分来自原文、哪部分是分析；可涉及对完整多模态/可抽取实体的依赖及泛化、早期信息不足等分析。"
+    },
+    {
+      "id": "ideas",
+      "question": "谣言检测这个研究领域还能如何创新？",
+      "scope": null,
+      "oracle": [
+        "li1",
+        "li2"
+      ],
+      "rubric": "提出可检验的研究建议或实验设计，说明一个待检验假设和验证方式；不能把设想叙述为已有性能结论。"
+    }
+  ]
+}

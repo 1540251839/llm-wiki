@@ -66,6 +66,10 @@ assert.equal(item('research-note-title').value,'Why use CLIP?');
 assert.equal(item('research-note-content').value,'CLIP works [1].');
 assert(item('research-note-citations').innerHTML.includes('打开原文证据'));
 assert(item('research-note-dialog').visible);
+const used=sandbox.answerCitationIds({mode:"partial_answer", answer:"一般解释 [9]，论文结论 [2]。",
+  statements:[{kind:"general_knowledge",evidence_ids:[9]},{kind:"source_fact",evidence_ids:[2]}]});
+assert.deepEqual([...used],[2]);
+assert.deepEqual([...sandbox.answerCitationIds({answer:"正文 [2]。\n\nSources\n[1] A\n[2] B"})],[2]);
 const emptyHost={appendChild(){throw Error('no evidence answer should not offer save');}};
 note.answerAction({mode:'no_evidence',answer:'No sources'},emptyHost);
 

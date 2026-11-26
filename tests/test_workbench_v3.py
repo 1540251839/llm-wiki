@@ -120,8 +120,8 @@ def test_sse_sends_model_deltas_and_sources_before_result(tmp_path):
             pass
 
         def stream_generate(self, system, user, temperature=0):
-            yield "Evidence "
-            yield "Linking preserves source locations [1]."
+            yield "Exact source "
+            yield "locations make claims auditable [1]."
 
     with TestClient(create_app(tmp_path)) as client, patch("researchwiki.app.LLMClient", StreamModel):
         response = client.post("/api/ask/stream", json={"question": "What is Evidence Linking?"})

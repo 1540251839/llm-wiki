@@ -142,16 +142,17 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 - `GET /api/search`：独立 Wiki 检索，FTS/词法、图关系、可选向量融合；向量默认关闭。
 - `GET /api/source-search?q=术语&top_k=8`：独立原文检索，返回页码、字符区间及原文摘录。原件与解析定位必须匹配。
 - `POST /api/ask` 和 `POST /api/ask/stream` 默认同时检索受支持论断和原文片段，用同一批编号证据生成回答。
-- 如果正文有研究陈述漏引，系统会从本轮已核对的原文中选取完整句子，额外请求模型补引一次。已有陈述保留原文和语言，只在缺引处插入编号。对转述，模型还须逐句判断原文是否支持整句；可在「逐条核对结论与原文」展开补引用的原句。网页会标出修订结果，API 通过 `citation_repair` 返回尝试次数和结果。修订仍未通过时回退到本地证据。
-- 请求可用 `evidence_scope` 选择 `hybrid`（默认）、`wiki`（已支持论断）或 `raw`（论文原文）。原文可定位不是事实已审核；模型回答不会自动写回 Wiki。
-- 每个证据对象有独立编号，同一论文的不同片段不会按文件身份压成一个引用。证据卡回查原文哈希、解析器名称与版本、页码和字符位置。
-- 未配置回答模型时返回可核对摘录；无证据拒答。模型生成失败或引用无效时发送 reset 并回退；浏览器断流或用户停止时清除未完成回答、保留证据。编号有效不等于每个模型推断都通过语义核验。
+- 网页默认使用**智能科研问答**（`answer_policy: augmented`）。概念解释和研究建议可以使用通用学术知识。论文具体事实需能定位原文，回答中用编号标出。选择论文或要求“仅依据本库”会限制回答范围。
+- **严格文献问答**（`grounded`）只根据本轮文献证据回答。两种方式均可选择 `evidence_scope` 为 `hybrid`、`wiki` 或 `raw`，还可在高级设置中指定混合检索策略。
+- 智能模式逐项核对论文事实。缺引或归因不一致时，最多修订一轮，保留有支持的陈述，并提示哪些内容暂未确认。原文位置、审核状态和语义复核结果可在证据卡及核对明细中查看。
+- 缺少本地依据的通用回答会标明来源性质。模型离线时可返回可核对的本地摘录。停止或断流会清除未完成的回答。保存研究笔记只记录正文和实际引用的证据快照。
+- 在 `config.yaml` 的 `qa` 节中设置默认 `answer_policy`。智能模式的 `augmented_variant` 默认 B3，B4 增加原文筛选，B5 另用科研意图和 Wiki 页面组织候选。检索策略仍由 `retrieval.evidence_strategy` 控制。[十题在线对照与验收记录](benchmarks/results/answer-policies-20261126.md)
 
 ### 论断复核与实验比较
 
 升级已有资料库时，可先运行 `rw compile --dry-run --claim-report` 查看每篇论文旧论断的去向、触发原因和原文位置。确认后运行 `rw compile --claim-report` 应用复核并重建索引。局部补充保留已有论断和仍在使用的证据位置，资料详情会显示同一陈述的候选差异。
 
-在「可溯源问答」的混合检索策略中，可选并行检索（A2，默认）、论断排序（A3）、Wiki 引导原文（A4）或按缺失要点补查（A5）。API 的 `evidence_strategy` 对单次请求生效。A5 的检索过程会列出各论文的直接依据、背景材料和缺失项，最多补查一次。复现实验的方法和指标见[检索评测说明](benchmarks/README.md)。
+在「可溯源问答 → 高级检索设置」的混合检索策略中，可选并行检索（A2，默认）、论断排序（A3）、Wiki 引导原文（A4）或按缺失要点补查（A5）。API 的 `evidence_strategy` 对单次请求生效。A5 的检索过程会列出各论文的直接依据、背景材料和缺失项，最多补查一次。复现实验的方法和指标见[检索评测说明](benchmarks/README.md)。
 
 在问答页选中要对照的论文并指定方法、数据集和指标。例如选择 Ma 和 Bian 两篇谣言检测论文，比较 Weibo 上的 DTC Accuracy。若有多个匹配的实验行，可从回答下方选择单元格重新比较。答案右侧可打开原表区域，条件不齐时会列出缺项。普通问答与 SSE 共用此流程。`retrieval.experiment_qa` 控制跨论文实验比较。
 
@@ -202,7 +203,8 @@ rw ingest /path/paper.pdf --quality high --resume  # 高质量，复用有效断
 rw ingest /path/paper.pdf --quality standard --fresh
 rw parse /path/paper.pdf                         # 只输出解析/基础结构，不生成 Wiki
 rw ask "这篇论文如何处理标签噪声？"
-rw ask "这篇论文如何处理标签噪声？" --evidence-scope wiki
+rw ask "这篇论文如何处理标签噪声？" --answer-policy grounded --evidence-scope wiki
+rw ask "什么是 Transformer？" --answer-policy augmented
 rw search "方法名称"
 rw compile --dry-run
 rw compile

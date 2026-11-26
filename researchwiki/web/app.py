@@ -54,6 +54,7 @@ class AskTurn(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
+    answer_policy: Optional[str] = Field(default=None, pattern="^(augmented|grounded)$")
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki|raw)$")
     source_ids: Optional[List[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]]] = Field(default=None, max_length=20)
@@ -70,6 +71,7 @@ class AskRequest(BaseModel):
                 "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
                 "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
                 "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection,
+                **({"answer_policy": self.answer_policy} if self.answer_policy is not None else {}),
                 **({"evidence_strategy": self.evidence_strategy} if self.evidence_strategy is not None else {}),
                 **({"experiment_ids": self.experiment_ids} if self.experiment_ids is not None else {})}
 
@@ -384,6 +386,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             "service": "researchwiki",
             "version": __version__,
             "storage": {"type": "sqlite", "ready": config.db_path.exists(), "library_id": library_id},
+            "qa": {"answer_policy": config.qa["answer_policy"]},
             "retrieval": {
                 "type": "hybrid",
                 "lexical": "sqlite-fts5",
@@ -1245,6 +1248,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "configured": llm.enabled,
                 "timeout_seconds": llm.timeout_seconds,
             },
+            "qa": {"answer_policy": config.qa["answer_policy"], "augmented_variant": config.qa["augmented_variant"]},
             "wiki": {"language": config.wiki_language, "original_text_preserved": True,
                      "extraction_granularity": config.wiki_granularity},
             "parser": {"backend": config.parser.get("backend", "auto"), "available": available_parsers()},

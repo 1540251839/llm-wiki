@@ -1,3 +1,13 @@
+// The reader and captured notes use the same final, inline citation numbers.
+function answerCitationIds(answer) {
+  if (Array.isArray(answer.statements)) {
+    return new Set(answer.statements.filter(s => s.kind === "source_fact")
+      .flatMap(s => s.evidence_ids || []).map(Number));
+  }
+  const body = String(answer.answer || "").split(/^\s*(?:#{1,6}\s*)?(?:Sources|参考来源|引用来源)\s*[:：]?\s*$/im)[0];
+  return new Set([...body.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1])));
+}
+
 // Lightweight source-grounded note capture, inspired by Open Notebook.
 // A saved AI answer is always a personal draft, never an approved Wiki fact.
 window.ResearchNotes = (() => {
@@ -9,7 +19,7 @@ window.ResearchNotes = (() => {
   const noteURL = id => "/api/research-notes/" + encodeURIComponent(id);
 
   function citationFromAnswer(answer) {
-    const used = new Set([...String(answer.answer || "").matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])));
+    const used = answerCitationIds(answer);
     return (answer.sources || []).filter(s => used.has(Number(s.citation_index))).map(source => ({
       citation_index: Number(source.citation_index),
       title: source.title || "",
@@ -225,11 +235,11 @@ window.ResearchNotes = (() => {
 
   function answerAction(value, host) {
     if (!host || !value || !value.answer?.trim() ||
-        !["llm", "local_evidence"].includes(value.mode)) return;
+        !["llm", "local_evidence", "model_knowledge", "augmented_answer", "partial_answer"].includes(value.mode)) return;
     const holder = document.createElement("div");
     holder.className = "research-note-save";
     holder.innerHTML = '<button type="button" class="secondary">保存为研究笔记</button>' +
-      '<small>保留原文出处；不会把 AI 结论自动写入事实 Wiki。</small>';
+      '<small>保存为个人研究草稿，保留正文引用及其原文位置。</small>';
     holder.querySelector("button").addEventListener("click", () => {
       const question = value.question || el("ask-question").textContent || "科研问答";
       openEditor({origin:"ai", title:question.slice(0,200), content:value.answer,

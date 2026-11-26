@@ -325,6 +325,7 @@ class LLMClient:
 
     def stream_generate(self, system: str, user: str, temperature: float = 0.1) -> Iterator[str]:
         """Yield provider deltas. Never retry a partly emitted response."""
+        self.last_response_meta = {"usage": {}, "request_attempts": 0}
         if not self.enabled:
             raise _stream_error("provider_auth")
         body = {"model": self.model, "temperature": self._effective_temperature(temperature),
@@ -339,6 +340,7 @@ class LLMClient:
             raise _stream_error("provider_configuration") from None
         emitted = False
         try:
+            self.last_response_meta["request_attempts"] = 1
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                 for raw in response:
                     line = raw.decode("utf-8").strip()
@@ -356,6 +358,12 @@ class LLMClient:
                         raise _stream_error("invalid_response")
                     if payload.get("error"):
                         raise _stream_error("provider_unavailable")
+                    usage = payload.get("usage")
+                    if isinstance(usage, dict):
+                        self.last_response_meta["usage"].update({
+                            key: usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                            if type(usage.get(key)) is int and usage[key] >= 0
+                        })
                     choices = payload.get("choices")
                     if not isinstance(choices, list):
                         raise _stream_error("invalid_response")
