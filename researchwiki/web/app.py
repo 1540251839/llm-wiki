@@ -945,7 +945,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     @app.post("/api/wiki/topics/{page_id}/synthesize")
     def synthesize_wiki_topic(page_id: int) -> Dict[str, Any]:
         """Optional LLM-only synthesis; never runs during the normal compiler."""
-        from ..extraction.synthesis import synthesize_topic
+        from ..extraction.synthesis import synthesize_compiled_topic
         if not LLMClient(config.llm).enabled:
             raise HTTPException(status_code=409, detail="跨论文深度汇总需要配置模型 API Key")
         if not _INGEST_LOCK.acquire(blocking=False):
@@ -959,7 +959,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             if not page or page.get("type") != "topic":
                 raise HTTPException(status_code=404, detail="未找到研究主题 Wiki 页面")
             try:
-                summary = synthesize_topic(config, str(page["title"]))
+                summary = synthesize_compiled_topic(config, str(page["title"]))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
             except RuntimeError as exc:

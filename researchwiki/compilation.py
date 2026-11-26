@@ -578,7 +578,8 @@ class CompilationService:
                      f"聚合 {len(source_ids)} 篇已上传论文的相关记录。以下概览为待核验解读，详细结论请进入来源论文。", ""]
             kind = spec["type"]
             if spec.get("article"):
-                article_lines, spec["refined_evidence"] = refine.render(spec["article"], kind, len(claims), literal)
+                article_lines, spec["refined_evidence"] = refine.render(spec["article"], kind, len(claims), literal,
+                    {source.source_id:source.paper.title for source,_,_ in contributors})
                 lines = ["# " + name, "", "<!-- pending-reading:start -->", "本库文献综合 · 已逐项核对所引原文。", "", *article_lines,
                          "## 代表论文", "", *["- [["+source.paper.title+"]]" for source,_,_ in contributors], ""]
             elif kind == "method":

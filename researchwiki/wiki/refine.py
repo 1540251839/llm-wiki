@@ -18,12 +18,25 @@ FIELDS = {"paper": {"overview":"核心思想", "research_problem":"研究问题"
                     "limitations":"局限与适用条件"}}
 FIELDS["method"] = {"definition":"方法定义","principle":"基本原理","origin":"方法来源","applications":"论文应用",
                     "variants":"改进与变体","evaluation":"评价与适用条件","disagreement":"文献分歧"}
+FIELDS["topic"] = {"scope":"本库研究概述","questions":"核心研究问题","routes":"技术路线与代表论文",
+                   "differences":"路线对照","limitations":"文献明确指出的局限","open_questions":"待验证的开放问题"}
 BUDGET = 24576
 VERSION = 1
 
 
+class NoSupportedItems(ValueError):
+    """The model found no publishable items in a bounded synthesis."""
+
+
 def cache_dir(config, page_id):
     return config.root / "data/wiki_refine" / digest(page_id)
+
+
+def paper_article(config, src):
+    from ..compilation import CompilationService
+    paper = {"type":"paper","id":"paper:"+src.source_id,"title":src.paper.title,
+             "contributors":[(src,"","")],"claims":[(src,c) for c in CompilationService._verified_claims(src)]}
+    return current(config,paper)
 
 
 def identity(config, spec):
@@ -33,12 +46,15 @@ def identity(config, spec):
         stamp = read_cache(config.root, src.source_id)["records"] if experiment.is_file() else []
         owners.append((src.source_id, src.extraction_hash, document_parser_identity(src.document),
                        digest(stamp)))
+        if spec["type"] == "topic":
+            paper = paper_article(config,src)
+            owners[-1] += (digest(paper["items"]) if paper else None,)
     model = {k:config.llm.get(k) for k in ("provider","model","base_url","temperature","max_output_tokens")}
     extras = []
     if spec["type"] != "paper":
         from .synthesis import read_record
         manual = read_record(config.root, spec["id"])
-        extras = ["semantic-v2", WIKI_ENTITY_INSTRUCTIONS[spec["type"]], manual["points"]]
+        extras = ["topic-compare-v2" if spec["type"]=="topic" else "semantic-v2", WIKI_ENTITY_INSTRUCTIONS[spec["type"]], manual["points"]]
     return digest([VERSION, WIKI_REFINE, WIKI_ATTRIBUTION, FIELDS[spec["type"]], spec["id"],
                    spec["title"], owners, spec.get("aliases"), config.wiki_language, model, *extras,
                    [(s.source_id,c["claim_id"],c["statement"],c["evidence"],c["verification"]) for s,c in spec["claims"]]])
@@ -110,7 +126,7 @@ def _source_material(src, claims, spec):
         names=[spec["title"],*spec.get("aliases",[])]
         terms=[re.compile(r"(?<![a-z0-9])"+re.escape(n)+r"(?![a-z0-9])",re.I) for n in names if n.strip()]
         topical=[r for r in ordered if any(t.search(r["evidence_text"]) or t.search(r["section"]) for t in terms)]
-        ordered=claim_refs+topical
+        ordered=claim_refs+topical if spec["type"] != "topic" else claim_refs+topical+ordered
         hints={"mentions":[{"description":description[:450],"role":role[:250]}
                             for source,description,role in spec["contributors"] if source.source_id==src.source_id]}
     return ordered, hints
@@ -120,6 +136,11 @@ def material(config,spec):
     pools, hints = [], []
     for src,_,_ in spec["contributors"]:
         refs, guide = _source_material(src,[c for s,c in spec["claims"] if s.source_id==src.source_id],spec)
+        if spec["type"] == "topic":
+            article=paper_article(config,src)
+            if article:
+                refs = [r for item in article["items"] for r in item["refs"]] + refs
+                guide["paper_article"] = [item["text"][:300] for item in article["items"][:8]]
         records=read_cache(config.root,src.source_id)["records"]
         if spec["type"] == "method":
             records=[r for r in records if str(r.get("method_name") or "").casefold() in
@@ -176,7 +197,19 @@ def generate(config,spec,llm, *, trace=None):
         return {**cached,"status":"cached"}
     if not llm.enabled:
         raise ValueError("生成知识综合需要配置模型。")
-    payload, refs = material(config,spec)
+    if spec["type"] == "topic":
+        from ..extraction.synthesis import refine_topic_batches
+        record = refine_topic_batches(config,spec,llm,_draft_and_check,trace)
+    else:
+        record = _draft_and_check(config,spec,llm,material(config,spec),trace)
+    key=identity(config,spec)
+    record.update(identity=key)
+    _atomic_write_text(cache_dir(config,spec["id"])/(key+".json"), wire({"checksum":digest(record),"article":record}))
+    return {**record,"status":"generated"}
+
+
+def _draft_and_check(config,spec,llm,inputs,trace=None):
+    payload, refs = inputs
     if not refs:
         raise ValueError("页面缺少可定位的原文。")
     metadata=[]
@@ -252,19 +285,40 @@ def generate(config,spec,llm, *, trace=None):
     if trace is not None:
         trace.update(payload=payload,draft=candidates,spans=refs,calls=metadata)
     if not verified:
-        raise ValueError("本次没有通过原文归因的综合项。")
-    key=identity(config,spec)
-    record={"identity":key,"items":verified,"rejected":len(draft)-len(verified),"calls":metadata}
-    _atomic_write_text(cache_dir(config,spec["id"])/(key+".json"), wire({"checksum":digest(record),"article":record}))
-    return {**record,"status":"generated"}
+        raise NoSupportedItems("本次没有通过原文归因的综合项。")
+    return {"items":verified,"rejected":len(draft)-len(verified),"calls":metadata}
 
 
-def render(record, kind, evidence_count, literal):
+def topic_highlights(rows, field):
+    """Balance the short review across authors; keep the full verified record in the cache."""
+    limit={"scope":1,"questions":2,"routes":5,"differences":3,"limitations":2,"open_questions":2}[field]
+    remaining=list(rows)
+    chosen,owners,words=[],set(),set()
+    def features(row):
+        return {
+            m.group(1) or m.group(2) for m in re.finditer(r"([a-z0-9-]+)|(?=([\u3400-\u9fff]{2}))",row["text"].casefold())}
+    while remaining and len(chosen)<limit:
+        def priority(row):
+            tokens=features(row)
+            return (len(set(row["source_ids"])-owners),len(tokens-words)/max(1,len(tokens)))
+        row=max(remaining,key=priority)
+        remaining.remove(row)
+        chosen.append(row)
+        owners.update(row["source_ids"])
+        words.update(features(row))
+    return chosen
+
+
+def render(record, kind, evidence_count, literal, titles=None):
     from .synthesis import digest
     lines, spans, numbers = [],[],{}
     for field,heading in FIELDS[kind].items():
         lines.extend(["## "+heading,""])
+        if field=="open_questions":
+            lines.extend(["以下是依据本库材料提出的待验证问题。",""])
         rows=[r for r in record["items"] if r["field"]==field]
+        if kind=="topic":
+            rows=topic_highlights(rows,field)
         for row in rows:
             indices=[]
             for ref in row["refs"]:
@@ -274,7 +328,10 @@ def render(record, kind, evidence_count, literal):
                     spans.append({**ref,"locator":f"page:{ref['page_number']}#chars={ref['char_start']}-{ref['char_end']}",
                                   "confidence":"derived_attribution","verification_status":"derived","ref_id":digest(key)})
                 indices.append(f"[{numbers[key]}]")
-            text=re.sub(r"\[(\d+)\]", r"（\1）", literal(row["text"]))
+            text=re.sub(r"[（(]\s*(?:refs?\.?|originals?|证据)\s*[#：:]?\s*\d+(?:\s*[,，、-]\s*\d+)*\s*[)）]|\[\d+\]", "", literal(row["text"]),flags=re.I)
+            if titles and kind in {"topic","dataset"} and field in {"routes","usage","splits","size","metrics","versions"}:
+                studies=[literal(titles[sid]) for sid in row["source_ids"] if sid in titles]
+                if studies: lines.extend(["**"+" · ".join(studies)+"**",""])
             lines.extend([text+" "+" ".join(indices),""])
         if not rows:
             lines.extend(["现有证据尚不足以归纳此项。",""])

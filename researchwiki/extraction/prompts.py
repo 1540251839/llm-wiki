@@ -228,3 +228,12 @@ needs its named dataset and condition in both text and originals. A disagreement
 making incompatible claims in comparable settings. Never re-label ordinary results as disagreements.
 Original authorship needs a direct attribution. Preserve confirmed points; earlier text is a guide only.""",
 }
+
+
+WIKI_ENTITY_INSTRUCTIONS["topic"] = """Write a mini-review limited to the supplied library. Describe
+its research questions and organize mechanisms into technical routes. For each route identify
+representative studies and explain differences only where the cited originals establish them.
+Do not enumerate paper abstracts or claim to cover the field. Separate author-stated limitations
+from open questions, which must be phrased as tentative questions motivated by cited observations.
+Do not infer a chronology, advantage or a shared experimental protocol. Skip unsupported fields.
+Prefer six to ten distinct points total. On a comparison pass report only new cross-batch comparisons."""

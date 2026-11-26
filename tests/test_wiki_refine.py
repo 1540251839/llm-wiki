@@ -90,3 +90,46 @@ def test_equivalence_cannot_join_variants_numbers_or_conflicting_conditions():
     for field,value in [("relation","improvement"),("text","Accuracy reached 90%."),("field","variants")]:
         changed=[{**p,field:value} for p in points]
         assert fuse_paraphrases(changed,refs,group,{})==changed
+
+
+def test_topic_checkpoints_and_source_changes_preserve_paper_facts(tmp_path):
+    from test_incremental_knowledge import add_paper, FACT
+    from researchwiki.app import initialize
+    from researchwiki.index.database import Database
+    from researchwiki.qa.retrieval import factual_text
+    cfg=load_config(tmp_path)
+    initialize(cfg)
+    first,_=add_paper(cfg,"Alpha", [FACT])
+    second,_=add_paper(cfg,"Beta", [FACT])
+    service=CompilationService(cfg)
+    assert service.run()["status"]=="succeeded"
+    page=next(p for p in service.manifest()["pages"] if p["type"]=="topic")
+
+    class TopicWriter(PaperWriter):
+        def generate(self,system,user,**kwargs):
+            self.calls+=1
+            data=json.loads(user)
+            if "items" in data:
+                return json.dumps({"reviews":[{"item":i["item"],"supported":True,"refs":i["refs"]} for i in data["items"]]})
+            if data.get("phase"):
+                return json.dumps({"items":[]})
+            per_paper={}
+            for e in data["originals"]:
+                if FACT in e["text"]: per_paper[e["paper"]]=e["id"]
+            return json.dumps({"items":[{"field":"routes","text":name+" reports "+FACT,"refs":[n]}
+                                       for name,n in per_paper.items()]})
+    model=TopicWriter()
+    record=service.refresh_article(page["id"],model)
+    assert len(record["items"])==2 and {p["source_ids"][0] for p in record["items"]}=={first.source_hash,second.source_hash}
+    last_calls=model.calls
+    assert service.refresh_article(page["id"],model)["status"]=="cached" and model.calls==last_calls
+    third,_=add_paper(cfg,"Gamma",[FACT])
+    after=service.refresh_article(page["id"],model)
+    assert after["source_batches"]==2 and len(after["items"])==3
+    db=Database(cfg.db_path)
+    try: db.mark_source_deleted(third.source_hash)
+    finally: db.close()
+    assert service.run()["status"]=="succeeded"
+    topic=next(p for p in service.manifest()["pages"] if p["id"]==page["id"])
+    assert {r["source_id"] for r in topic["refined_evidence"]}=={first.source_hash,second.source_hash}
+    assert " reports " not in factual_text((cfg.root/topic["path"]).read_text())

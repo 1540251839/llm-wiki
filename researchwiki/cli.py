@@ -129,9 +129,9 @@ def main(argv: Any = None) -> None:
         elif args.command == "ask":
             print(do_ask(config, args.question, args.top_k, evidence_scope=args.evidence_scope, answer_policy=args.answer_policy))
         elif args.command == "synthesize":
-            from .extraction.synthesis import synthesize_topic
+            from .extraction.synthesis import synthesize_compiled_topic
             from .compilation import CompilationService
-            value = synthesize_topic(config, args.topic)
+            value = synthesize_compiled_topic(config, args.topic)
             report = CompilationService(config).run()
             if report["status"] != "succeeded":
                 raise RuntimeError("Topic synthesis was cached but compilation failed: " + str(report.get("diagnostics")))
