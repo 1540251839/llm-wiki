@@ -49,15 +49,17 @@ class EmbeddingClient:
         body = json.dumps({"model": self.model, "input": list(texts)}).encode("utf-8")
         request = urllib.request.Request(self.base_url + "/embeddings", data=body,
             headers={"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
-        if self.request_meter:
-            self.request_meter.reserve_external("embedding", len(body))
+        hold = self.request_meter.reserve_external("embedding", len(body)) if self.request_meter else 0
+        payload = None
         try:
             with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read(8_000_001).decode("utf-8"))
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, socket.timeout) as exc:
             raise RuntimeError("embedding service unavailable") from exc
-        if self.request_meter:
-            self.request_meter.record_external_usage("embedding", payload.get("usage"))
+        finally:
+            if self.request_meter:
+                usage = payload.get("usage") if isinstance(payload, dict) else None
+                self.request_meter.record_external_usage("embedding", usage, hold)
         rows = payload.get("data")
         if not isinstance(rows, list) or len(rows) != len(texts):
             raise RuntimeError("embedding response did not contain one vector per input")

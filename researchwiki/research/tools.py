@@ -151,6 +151,35 @@ class ResearchTools:
             raise ValueError("未知章节类型")
         if name == "read_wiki" and (not isinstance(args.get("page_id"), str) or len(args["page_id"]) > 80):
             raise ValueError("无效的 Wiki 稳定编号")
+        key = (
+            self.scope,
+            tuple(sorted((h, sid) for h, (sid, _) in self.catalog.items())),
+            name,
+            handle,
+            args.get("page_id"),
+            args.get("section"),
+            query.strip(),
+            limit,
+        )
+        out = self.run.read_once(key, lambda: self._execute(name, args, query, handle, limit))
+        if out.get("reused") and out.get("evidence"):
+            # A reviewer or importer can change sources between two worker calls.
+            entries = out["evidence"]
+            hits = _current_hits(self.config, [self.run.registry[e["id"]] for e in entries])
+            live = {h["retrieval_key"] for h in hits}
+            documents = {}
+            valid = []
+            for entry in entries:
+                item = self.run.registry[entry["id"]]
+                if item["retrieval_key"] in live and _validated_span(
+                    self.config, self.db, item["sources"][0], documents
+                ):
+                    valid.append(entry)
+            if len(valid) != len(entries):
+                return {"reused": True, "evidence": valid}
+        return out
+
+    def _execute(self, name, args, query, handle, limit):
         self.run.tool_slot()
         sid = self.catalog[handle][0] if handle else None
         if name not in {"search_original", "search_papers", "search_evidence"}:

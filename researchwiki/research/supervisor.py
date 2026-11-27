@@ -53,6 +53,7 @@ def make_plan(config, run, question, catalog, history, scope):
     except (RuntimeError, ValueError, OSError):
         return question, [question], [default], False
     tasks = []
+    dependent = False
     for part in (data.get("tasks") if isinstance(data.get("tasks"), list) else [])[:3]:
         if not isinstance(part, dict) or not all(
             isinstance(part.get(k), str) and part[k].strip() for k in ("goal", "deliverable", "query")
@@ -61,6 +62,7 @@ def make_plan(config, run, question, catalog, history, scope):
         handles = part.get("papers", [])
         if not isinstance(handles, list) or not all(isinstance(h, str) and h in catalog for h in handles):
             continue
+        dependent |= bool(part.get("depends_on"))
         tasks.append(
             {
                 "id": len(tasks) + 1,
@@ -70,12 +72,24 @@ def make_plan(config, run, question, catalog, history, scope):
                 "catalog": {h: catalog[h] for h in handles} if handles else catalog,
             }
         )
+    if len(tasks) > 1 and (dependent or data.get("parallel") is not True):
+        # A worker cannot consume another worker's unpublished observations.
+        # Keep dependent steps together with their combined authorized sources.
+        tasks = [
+            {
+                "id": 1,
+                "goal": question,
+                "deliverable": "；".join(dict.fromkeys(t["deliverable"] for t in tasks))[:900],
+                "query": " ".join(dict.fromkeys(t["query"] for t in tasks))[:500],
+                "catalog": {h: value for t in tasks for h, value in t["catalog"].items()},
+            }
+        ]
     questions = data.get("questions", [])
     return (
         str(data.get("goal") or question)[:500],
         [q[:300] for q in questions[:5] if isinstance(q, str)] if isinstance(questions, list) else [question],
         tasks or [default],
-        data.get("parallel") is True,
+        len(tasks) > 1 and data.get("parallel") is True,
     )
 
 
@@ -210,6 +224,7 @@ def run_analysis(
         ],
     }
     run.status("research_plan", plan=trace, message="研究计划已生成")
+    run.allocate_workers(tasks)
     with ThreadPoolExecutor(max_workers=2 if parallel else 1, thread_name_prefix="researcher") as pool:
         futures = {
             pool.submit(

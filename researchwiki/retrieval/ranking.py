@@ -95,12 +95,15 @@ class RerankClient:
         body = json.dumps({"model": self.model, "query": query, "documents": documents,
                            "top_n": len(documents), "return_documents": False}).encode("utf-8")
         request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-        if self.request_meter:
-            self.request_meter.reserve_external("rerank", len(body))
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            payload = json.loads(response.read(2_000_001).decode("utf-8"))
-        if self.request_meter:
-            self.request_meter.record_external_usage("rerank", payload.get("usage"))
+        hold = self.request_meter.reserve_external("rerank", len(body)) if self.request_meter else 0
+        payload = None
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read(2_000_001).decode("utf-8"))
+        finally:
+            if self.request_meter:
+                usage = payload.get("usage") if isinstance(payload, dict) else None
+                self.request_meter.record_external_usage("rerank", usage, hold)
 
         rows = payload.get("results")
         if not isinstance(rows, list) or len(rows) != len(documents):
