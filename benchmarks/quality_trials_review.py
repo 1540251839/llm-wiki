@@ -117,7 +117,30 @@ def replay_model_budget(row, budget):
     return {"calls_fitting": started, "first_unreplayable_stage": None}
 
 
-def export_trials(rows, ratings, path, low_budget):
+def human_ratings(path, directory):
+    """Apply reader scores only to the exact first-round packet they evaluated."""
+    data = json.loads(path.read_text())
+    packet_file = directory / "科研问答人工盲评.md"
+    key_file = directory / "科研问答人工盲评.key.json"
+    for file, field in ((packet_file, "packet_sha256"), (key_file, "key_sha256")):
+        if hashlib.sha256(file.read_bytes()).hexdigest() != data[field]:
+            raise ValueError("Reader scores refer to a different blind packet")
+    mapping = json.loads(key_file.read_text())
+    ratings = {}
+    for case, values in data["scores"].items():
+        if len(values) != len(data["order"]):
+            raise ValueError("Missing or extra scores in a question")
+        for label, score in zip(data["order"], values):
+            _, repeat, blind_id = mapping[f"{case}-{label}"]
+            if repeat != 1 or type(score) is not int or not 1 <= score <= 5:
+                raise ValueError("Invalid first-round reader score")
+            ratings[blind_id] = score
+    if len(ratings) != len(mapping):
+        raise ValueError("Incomplete reader scores")
+    return ratings
+
+
+def export_trials(rows, ratings, reader_scores, path, low_budget):
     """A shareable per-trial ledger containing counts, without paper text or model payloads."""
     with path.open("w", newline="") as handle:
         writer = None
@@ -160,6 +183,7 @@ def export_trials(rows, ratings, path, low_budget):
                 "explained_gold": sum(grade["coverage"]) if grade else "",
                 "explained_papers": sum(any(grade["coverage"][i:i+2]) for i in (0, 2)) if grade else "",
                 "independent_completeness": grade.get("completeness", ""),
+                "human_score": reader_scores.get(key, ""),
                 "low_budget_fitting_calls": replay.get("calls_fitting", ""),
                 "low_budget_first_failure": replay.get("first_unreplayable_stage", ""),
             }
@@ -174,6 +198,7 @@ def main():
     parser.add_argument("--results", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--ratings", type=Path)
+    parser.add_argument("--human-ratings", type=Path, help="Scores from the reader of this exact blind packet")
     parser.add_argument("--ledger", type=Path, help="Write per-run costs and aggregate-safe quality data")
     parser.add_argument("--csv", type=Path, help="Write a compact public ledger without paper text")
     args = parser.parse_args()
@@ -187,7 +212,10 @@ def main():
     }
     if len(human) == 10:
         packet(human, args.output, f, "科研问答人工盲评", human=True)
+    elif args.human_ratings:
+        parser.error("Reader scores require the ten original first-round A–E answers")
     ratings = json.loads(args.ratings.read_text()) if args.ratings else {}
+    reader_scores = human_ratings(args.human_ratings, args.output) if args.human_ratings else {}
     print(summary(rows, ratings))
     if args.ledger or args.csv:
         if __package__:
@@ -196,7 +224,7 @@ def main():
             from quality_trials import LOW_BUDGET
 
     if args.csv:
-        export_trials(rows, ratings, args.csv, LOW_BUDGET)
+        export_trials(rows, ratings, reader_scores, args.csv, LOW_BUDGET)
     if args.ledger:
         ledger = []
         for key, row in sorted(
@@ -220,6 +248,7 @@ def main():
             item["cost"] = {k: v for k, v in row["cost"].items() if k != "call_trace"}
             item["answer_mode"] = row["result"]["mode"]
             item["quality"] = ratings.get(key)
+            item["human_score"] = reader_scores.get(key)
             item["low_model_budget_replay"] = replay_model_budget(row, LOW_BUDGET)
             ledger.append(item)
         args.ledger.write_text(json.dumps(ledger, ensure_ascii=False, indent=2) + "\n")
