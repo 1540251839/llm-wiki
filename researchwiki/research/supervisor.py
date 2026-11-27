@@ -329,11 +329,11 @@ def run_analysis(
             item = run.registry[key]
             if _validated_span(config, db, item["sources"][0], docs) and _current_hits(config, [item]):
                 hits.append(item)
+    selected, needs = assess(question, tasks, hits, targets, top_k or config.top_k)
     if not hits:
         return finish(
             empty_result("本轮没有取得可核对的原文证据。可调整研究问题或论文范围。", "no_research_evidence")
         )
-    selected, needs = assess(question, tasks, hits, targets, top_k or config.top_k)
     final_hits = selected if coverage else hits
     intent = classify_research_intent(question)
     # Study notes can guide organization but never receive a citation number.

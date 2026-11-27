@@ -1,6 +1,9 @@
 """Per-run coverage of requested papers and research needs, grounded in original passages."""
 
-from ..qa.evidence_needs import coverage_selection, need_query, requested_needs
+import re
+
+from ..qa.evidence_needs import coverage_selection, need_query, states_facet
+from ..qa.verification import is_evidence_gap
 from ..qa.evidence_selection import select_evidence
 from ..qa.evidence_strategy import lexical_groups, _matching_groups
 from ..qa.query import plan_question
@@ -76,16 +79,50 @@ def gap_target(tasks, outcomes, owners, hits, needs):
     return None
 
 
+_GAP = re.compile(
+    r"(?:所给|当前|已有|现有|可用|这些)(?:的)?(?:证据|原文|片段|材料).{0,18}(?:不足|未提供|未给出|缺少|无法)"
+    r"|(?:缺少|无法).{0,12}(?:原文|证据|据此|据这些)|(?:所给证据中|在可用证据中).{0,18}仅有"
+    r"|(?:available|provided|retrieved) (?:evidence|passages?|excerpts?).{0,22}(?:insufficient|not|lack)"
+    r"|(?:cannot|unable to) (?:determine|confirm|establish|conclude) from",
+    re.I,
+)
+
+
+def _attributed_clauses(result):
+    """Credit only the source-specific clause accepted by the answer verifier."""
+    joint = {}
+    for check in result.get("checks", []):
+        att = check.get("citation_attribution") or {}
+        if att.get("basis") == "joint_entailment" and check.get("source_located"):
+            key = (check["statement"].strip(" 。.!！；;"), frozenset(check["citation_indices"]))
+            joint[key] = att.get("components") or []
+    clauses = []
+    for fact in result.get("statements", []):
+        if fact.get("kind") != "source_fact" or fact.get("verification") not in {
+            "model_entailment",
+            "extractive",
+            "model",
+        }:
+            continue
+        refs = fact.get("evidence_ids") or []
+        text = fact["text"]
+        if len(refs) == 1:
+            parts = [(refs[0], text)]
+        else:
+            components = joint.get((text.strip(" 。.!！；;"), frozenset(refs)), [])
+            parts = [
+                (c["source"], c["part"]) for c in components if c.get("source") in refs and c.get("part")
+            ]
+        for ref, part in parts:
+            if not is_evidence_gap(part) and not _GAP.search(part):
+                clauses.append((ref, part))
+    return clauses
+
+
 def coverage_record(question, owners, hits, needs, context, result, catalog, outcomes, registry):
     retrieved = {r["retrieval_key"]: r["sources"][0]["source_id"] for r in hits}
     packed = {r["citation_index"]: r for r in context}
-    facts = [
-        s
-        for s in result.get("statements", [])
-        if s.get("kind") == "source_fact"
-        and s.get("verification") not in {"model_only", None}
-        and s.get("evidence_ids")
-    ]
+    facts = _attributed_clauses(result)
 
     _, packed_needs = coverage_selection(plan_question(question), context, len(context), owners or None)
     packed_slots = {(n["source_id"], n["need"]): n for n in packed_needs}
@@ -97,15 +134,20 @@ def coverage_record(question, owners, hits, needs, context, result, catalog, out
         refs = [n for n, r in packed.items() if r["retrieval_key"] in keys]
         if need:
             packed_need = packed_slots.get((sid, need["need"]), {})
-            refs = [n for n in refs if packed[n]["retrieval_key"] in packed_need.get("evidence_keys", [])]
-        joined = [f for f in facts if set(f["evidence_ids"]) & set(refs)]
-        if need:
-            joined = [
-                f
-                for f in joined
-                if need["status"] == "direct"
-                and need["need"] in {n["need"] for n in requested_needs(f["text"], None)}
+            still_direct = packed_need.get("status") == "direct" or need["status"] != "direct"
+            refs = [
+                n
+                for n in refs
+                if still_direct and packed[n]["retrieval_key"] in packed_need.get("evidence_keys", [])
             ]
+        joined = list(
+            dict.fromkeys(
+                text
+                for ref, text in facts
+                if ref in refs
+                and (not need or (need["status"] == "direct" and states_facet(text, need["need"])))
+            )
+        )
         stage = (
             "cited_finding"
             if joined
@@ -121,7 +163,7 @@ def coverage_record(question, owners, hits, needs, context, result, catalog, out
             "source_id": sid,
             "evidence_keys": sorted(keys),
             "context_citations": refs,
-            "findings": [f["text"] for f in joined],
+            "findings": joined,
             "stage": stage,
         }
 
@@ -137,7 +179,7 @@ def coverage_record(question, owners, hits, needs, context, result, catalog, out
                 "deliverable": outcome["deliverable"],
                 "evidence_keys": sorted(keys),
                 "context_citations": refs,
-                "cited_findings": [f["text"] for f in facts if set(refs) & set(f["evidence_ids"])],
+                "cited_findings": list(dict.fromkeys(text for ref, text in facts if ref in refs)),
             }
         )
     titles = dict(catalog.values())
