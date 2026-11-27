@@ -71,6 +71,7 @@ class RerankClient:
     """Optional /rerank adapter. No enabled flag, endpoint and model: no request."""
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         value = config if isinstance(config, dict) else {}
+        self.request_meter = value.get("_request_meter")
         self.enabled = value.get("enabled") is True
         self.base_url = str(value.get("base_url") or "").rstrip("/")
         self.model = str(value.get("model") or "").strip()
@@ -94,8 +95,16 @@ class RerankClient:
         body = json.dumps({"model": self.model, "query": query, "documents": documents,
                            "top_n": len(documents), "return_documents": False}).encode("utf-8")
         request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            payload = json.loads(response.read(2_000_001).decode("utf-8"))
+        hold = self.request_meter.reserve_external("rerank", len(body)) if self.request_meter else 0
+        payload = None
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read(2_000_001).decode("utf-8"))
+        finally:
+            if self.request_meter:
+                usage = payload.get("usage") if isinstance(payload, dict) else None
+                self.request_meter.record_external_usage("rerank", usage, hold)
+
         rows = payload.get("results")
         if not isinstance(rows, list) or len(rows) != len(documents):
             raise ValueError("incomplete_rerank_response")

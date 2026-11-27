@@ -13,6 +13,9 @@ from datetime import datetime, timezone
 from .qa.retrieval import _validated_span
 
 
+NOTE_KINDS = {"literature_fact", "interpretation", "hypothesis", "experiment_proposal"}
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -30,7 +33,7 @@ def _note(row):
 
 
 def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
-    query = "SELECT id,title,origin,research_mode,question,created_at,updated_at,evidence_refs FROM research_notes "
+    query = "SELECT id,title,origin,research_mode,note_kind,question,created_at,updated_at,evidence_refs FROM research_notes "
     params = []
     if stable_id is not None:
         query += "WHERE id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?) "
@@ -41,7 +44,7 @@ def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
     for row in rows:
         record = _note({**dict(row), "content": "", "original_answer": ""})
         items.append({key: record[key] for key in (
-            "id", "title", "origin", "research_mode", "question", "created_at", "updated_at", "source_ids",
+            "id", "title", "origin", "research_mode", "note_kind", "question", "created_at", "updated_at", "source_ids",
             "review_status"
         )} | {"evidence_count": len(record["evidence_refs"])})
     return items
@@ -57,6 +60,10 @@ def get_note(db, note_id: str):
            FROM research_note_pages link LEFT JOIN wiki_pages wp ON wp.stable_id=link.stable_id
            WHERE link.note_id=? ORDER BY link.type,title,link.stable_id""", (note_id,))
     note["wiki_pages"] = [{**dict(page), "available": page["id"] is not None} for page in pages]
+    rows = db.conn.execute(
+        "SELECT id,status,preview_json FROM research_note_suggestions WHERE note_id=? ORDER BY created_at,id",
+        (note_id,))
+    note["wiki_suggestions"] = [dict(id=r["id"], status=r["status"], **json.loads(r["preview_json"])) for r in rows]
     return note
 
 
@@ -137,7 +144,10 @@ def _verified_evidence(db, config, citations):
 
 
 def create_note(db, config, *, title: str, content: str, origin: str,
-                question: str = "", citations=None, wiki_page_keys=(), research_mode="normal"):
+                question: str = "", citations=None, wiki_page_keys=(), research_mode="normal",
+                note_kind="interpretation", selected_only=False):
+    if note_kind not in NOTE_KINDS:
+        raise ValueError("笔记性质无效")
     if research_mode not in {"normal","deep"}:
         raise ValueError("研究模式无效")
     if origin not in ("human", "ai"):
@@ -146,30 +156,43 @@ def create_note(db, config, *, title: str, content: str, origin: str,
         raise ValueError("研究笔记的标题和内容不能为空")
     if origin == "human" and citations:
         raise ValueError("人工笔记暂不支持直接附加未经核验的引用")
+    if selected_only:
+        used = {int(i) for i in re.findall(r"\[(\d{1,3})\]", content)}
+        citations = [c for c in (citations or []) if isinstance(c, dict) and c.get("citation_index") in used]
+        if used - {c.get("citation_index") for c in citations}:
+            raise ValueError("选段中有缺失的原文引用")
     evidence = _verified_evidence(db, config, citations or []) if origin == "ai" else []
+    if selected_only and used - {ref["citation_index"] for ref in evidence}:
+        raise ValueError("选段中有未核对的原文引用")
+    if note_kind == "literature_fact" and not evidence:
+        raise ValueError("文献事实笔记需要可回查的原文引用")
     now, note_id = _now(), uuid.uuid4().hex
     with db.conn:
         db.conn.execute(
-            "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at,research_mode) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at,research_mode,note_kind) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (note_id, title.strip(), content, origin, question if origin == "ai" else "",
-             content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now, research_mode)
+             content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now, research_mode, note_kind)
         )
         _set_wiki_pages(db, note_id, wiki_page_keys)
         return get_note(db, note_id)
 
 
-def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=None):
+def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=None, note_kind=None):
+    if note_kind is not None and note_kind not in NOTE_KINDS:
+        raise ValueError("笔记性质无效")
     with db.conn:
         updated = db.conn.execute(
-            "UPDATE research_notes SET title=coalesce(?,title),content=coalesce(?,content),updated_at=? WHERE id=?",
-            (title.strip() if title is not None else None, content, _now(), note_id))
+            "UPDATE research_notes SET title=coalesce(?,title),content=coalesce(?,content),note_kind=coalesce(?,note_kind),updated_at=? WHERE id=?",
+            (title.strip() if title is not None else None, content, note_kind, _now(), note_id))
         if not updated.rowcount:
             return None
-        if title is None and content is None and wiki_page_keys is None:
+        if title is None and content is None and wiki_page_keys is None and note_kind is None:
             raise ValueError("没有要更新的笔记内容")
         if (title is not None and not title.strip()) or (content is not None and not content.strip()):
             raise ValueError("研究笔记的标题和内容不能为空")
+        if note_kind == "literature_fact" and not get_note(db, note_id)["evidence_refs"]:
+            raise ValueError("文献事实笔记需要可回查的原文引用")
         if wiki_page_keys is not None:
             _set_wiki_pages(db, note_id, wiki_page_keys)
         return get_note(db, note_id)

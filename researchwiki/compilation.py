@@ -737,7 +737,7 @@ class CompilationService:
             content = content.replace(NOTE_END, addition + NOTE_END, 1)
         return content
 
-    def refresh_article(self, page_id, model):
+    def refresh_article(self, page_id, model, *, force_refresh=False):
         scope = {page_id[6:]} if page_id.startswith("paper:") else None
         sources, _, diagnostics = self._sources(source_ids=scope)
         if any(issue["severity"]=="error" for issue in diagnostics):
@@ -745,7 +745,7 @@ class CompilationService:
         spec = next((s for s in self._specs(sources) if s["id"] == page_id), None)
         if not spec or spec["type"] not in refine.FIELDS:
             raise ValueError("找不到当前可综合的 Wiki 页面。")
-        return refine.generate(self.config, spec, model)
+        return refine.generate(self.config, spec, model, force_refresh=force_refresh)
 
     def refresh_related_articles(self, source_id, model):
         """Only revisit previously generated entity articles affected by this deep read."""
@@ -778,7 +778,7 @@ class CompilationService:
             raise ValueError("此知识页已失效，请刷新 Wiki。")
         return knowledge.preview(spec, knowledge.read_record(self.config.root, entity_id))
 
-    def _prepare(self, fusion: Optional[Tuple[str, str]] = None, *, claim_report: bool = False) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
+    def _prepare(self, fusion: Optional[Tuple[str, ...]] = None, *, claim_report: bool = False) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
         # A service may be reused after inputs change. Seen identities only belong
         # to this preparation, not earlier previews.
         self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
@@ -810,7 +810,7 @@ class CompilationService:
                     record = {"entity_id": key, "revision": 0, "points": [], "sources": [], "history": []}
                 if fusion and key == fusion[0]:
                     plan = knowledge.preview(spec, record)
-                    record = knowledge.confirm(plan, record, fusion[1], _utc())
+                    record = knowledge.confirm(plan, record, fusion[1], _utc(), point_id=fusion[2] if len(fusion) == 3 else None)
                     if record["revision"]:
                         planned[knowledge.record_path(self.config.root, key)] = _json(record)
                 spec["knowledge_record"] = record
@@ -928,7 +928,7 @@ class CompilationService:
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"
 
-    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, str]] = None, claim_report: bool = False) -> Dict[str, Any]:
+    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, ...]] = None, claim_report: bool = False) -> Dict[str, Any]:
         """Compile the corpus once for both ingestion and explicit rebuilds.
 
         ``source_id`` selects the returned paper path, not a partial aggregation:

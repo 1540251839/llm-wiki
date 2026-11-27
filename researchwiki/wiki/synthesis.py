@@ -190,7 +190,26 @@ def preview(spec, record):
             "history": record["history"]}
 
 
-def confirm(plan, record, token, timestamp):
+def confirm(plan, record, token, timestamp, point_id=None):
+    if point_id is not None:
+        review_key = digest([token, point_id])
+        if any(event.get("point_review") == review_key for event in record["history"]):
+            return record
+        if plan["preview_token"] != token:
+            raise ValueError("预览已过期，请按当前来源重新预览。")
+        chosen = next((op for op in plan["operations"] if op["point"]["knowledge_id"] == point_id), None)
+        if (not chosen or chosen["operation"] not in {"ADD", "EXTEND", "MERGE"}
+                or any(p["knowledge_id"] == point_id for p in record["points"])):
+            raise ValueError("此建议已失效或涉及已审核知识，请重新核对。")
+        sources = sorted(set(record["sources"]) | set(chosen["point"]["source_ids"]))
+        retained = [{"operation": "UNCHANGED", "point": p} for p in record["points"]]
+        partial = {**plan, "operations": [*retained, chosen], "withdrawn_ids": [], "source_ids": sources,
+                   "source_changes": {"added": sorted(set(sources) - set(record["sources"])), "removed": []}}
+        result = confirm(partial, record, token, timestamp)
+        result["last_token"] = review_key
+        result["history"][-1]["point_review"] = review_key
+        return result
+
     if plan["preview_token"] != token:
         if record.get("last_token") == token and not plan["changed"]:
             return record

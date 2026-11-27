@@ -7,7 +7,7 @@ import re
 
 from ..extraction.checkpoints import digest, safe_response_meta
 from ..extraction.experiments import read_cache
-from ..extraction.prompts import WIKI_ATTRIBUTION, WIKI_REFINE, WIKI_ENTITY_INSTRUCTIONS
+from ..extraction.prompts import WIKI_ATTRIBUTION, WIKI_REFINE, WIKI_ENTITY_INSTRUCTIONS, WIKI_PAPER_OUTLINE
 from ..parsing.registry import document_parser_identity
 from ..qa.excerpts import raw_sentences
 from ..qa.paper_reading import sections
@@ -52,6 +52,10 @@ FIELDS["dataset"] = {
 }
 BUDGET = 24576
 VERSION = 1
+
+
+class ModelRequired(ValueError):
+    """A fresh article needs an online writer."""
 
 
 class NoSupportedItems(ValueError):
@@ -202,6 +206,26 @@ def current(config, spec):
         return record
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def published_evidence_current(config, db, refs):
+    """A previously compiled page may outlive a file or a human Claim decision."""
+    from ..graph.retrieval import _live_claims, _same_span
+    from ..qa.retrieval import _validated_span
+
+    documents, claims = {}, {}
+    for ref in refs:
+        span = _validated_span(config, db, ref, documents)
+        if not span:
+            return False
+        sid = span["source_id"]
+        if ref.get("claim_id"):
+            if sid not in claims:
+                claims[sid] = _live_claims(config, sid)
+            claim = claims[sid].get(ref["claim_id"], {})
+            if not _same_span(claim.get("evidence"), span):
+                return False
+    return True
 
 
 def _source_material(src, claims, spec):
@@ -442,21 +466,42 @@ def _numbers(ids, size):
     )
 
 
-def generate(config, spec, llm, *, trace=None):
+def generate(config, spec, llm, *, trace=None, force_refresh=False):
     from ..app import _atomic_write_text
 
-    cached = current(config, spec)
+    key = identity(config, spec)
+    cached = None if force_refresh else current(config, spec)
     if cached:
         return {**cached, "status": "cached"}
     if not llm.enabled:
-        raise ValueError("生成知识综合需要配置模型。")
+        raise ModelRequired("生成知识综合需要配置模型。")
+    from ..compilation import _file_hash
+
+    # Preserve the previous atomic snapshot when an input changes mid-generation.
+    files = [
+        config.root / "data" / kind / (src.source_id + ".json")
+        for src, _, _ in spec["contributors"]
+        for kind in ("claims", "extractions")
+    ]
+
+    def input_stamps():
+        return [(_file_hash(p) if p.is_file() else None) for p in files]
+
+    initial_stamps = input_stamps()
     if spec["type"] == "topic":
         from ..extraction.synthesis import refine_topic_batches
 
-        record = refine_topic_batches(config, spec, llm, _draft_and_check, trace)
+        record = refine_topic_batches(
+            config, spec, llm, _draft_and_check, trace, force_refresh=force_refresh
+        )
     else:
         record = _draft_and_check(config, spec, llm, material(config, spec), trace)
-    key = identity(config, spec)
+    if (
+        identity(config, spec) != key
+        or input_stamps() != initial_stamps
+        or any(_file_hash(src.raw) != src.source_id for src, _, _ in spec["contributors"])
+    ):
+        raise ValueError("综合期间来源或审核状态发生变化，请重新生成。")
     record.update(identity=key)
     _atomic_write_text(
         cache_dir(config, spec["id"]) / (key + ".json"),
@@ -482,7 +527,7 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
         return response
 
     prompt = (
-        WIKI_REFINE
+        WIKI_REFINE + WIKI_PAPER_OUTLINE
         if spec["type"] == "paper"
         else (
             "Write a source-bounded Wiki article in the requested language. Use the supplied fields and numbered ORIGINALS only. "
@@ -508,6 +553,8 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
                 "text": " ".join(item["text"].split()),
                 "refs": item["refs"],
             }
+            if spec["type"] == "paper" and item["field"] == "method_components" and item.get("essential") is True:
+                point["essential"] = True
             if spec["type"] == "method":
                 relation = item.get("relation")
                 if relation not in {
@@ -657,89 +704,203 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
     }
 
 
-def topic_highlights(rows, field):
-    """Balance the short review across authors; keep the full verified record in the cache."""
-    limit = {
+# Editorial budgets count independent points, not citations. Items that do not
+# fit remain in the same article and share its citation numbering.
+READING_SLOTS = {
+    "paper": {
+        "overview": 1,
+        "method_overview": 1,
+        "method_components": 4,
+        "contributions": 1,
+        "key_findings": 2,
+        "limitations": 1,
+        "research_problem": 1,
+    },
+    "method": {
+        "definition": 1,
+        "principle": 3,
+        "variants": 2,
+        "applications": 2,
+        "evaluation": 1,
+        "disagreement": 1,
+        "origin": 1,
+    },
+    "dataset": {
+        "task": 1,
+        "versions": 2,
+        "splits": 2,
+        "usage": 2,
+        "size": 1,
+        "metrics": 1,
+        "limitations": 1,
+    },
+    "topic": {
         "scope": 1,
         "questions": 2,
         "routes": 5,
         "differences": 3,
         "limitations": 2,
         "open_questions": 2,
-    }[field]
-    remaining = list(rows)
-    chosen, owners, words = [], set(), set()
+    },
+}
+PAPER_SECTIONS = {
+    "核心概述": ("overview", "research_problem"),
+    "方法原理": ("method_overview", "method_components"),
+    "主要贡献": ("contributions",),
+    "关键发现": ("key_findings",),
+    "局限与适用范围": ("limitations",),
+}
 
-    def features(row):
-        return {
-            m.group(1) or m.group(2)
-            for m in re.finditer(
-                r"([a-z0-9-]+)|(?=([\u3400-\u9fff]{2}))", row["text"].casefold()
+
+def article_highlights(record, kind):
+    """Select verified items across the article, preserving the writer's order."""
+    rows = record["items"]
+    tokens = [
+        {
+            a or b
+            for a, b in re.findall(r"([a-z0-9-]+)|(?=([\u3400-\u9fff]{2}))", r["text"].casefold())
+        }
+        for r in rows
+    ]
+    anchors = [{ref_key(ref) for ref in r["refs"]} for r in rows]
+    owners = [{ref["source_id"] for ref in r["refs"]} for r in rows]
+    # A paper can have more substantive method subsections than its usual display budget.
+    headings = [
+        {
+            ref["section"].strip().casefold()
+            for ref in r["refs"]
+            if ref.get("section", "").strip()
+            and not re.fullmatch(
+                r"(?:\d+[.\s]*)?(?:abstract|introduction|methods?|methodology|approach|"
+                r"conclusions?|discussion|claim|overview|原文|摘要|引言|方法|结论)",
+                ref["section"].strip(),
+                re.I,
             )
         }
+        for r in rows
+    ]
+    # Older verified drafts often name their steps in prose instead of using
+    # the optional essential flag. Keep independently named stages and their
+    # original order; broad survey/conclusion references are weak stage IDs.
+    labels = []
+    for row in rows:
+        prefix = re.match(r"^([^：:。.!?！？]{2,48})[：:]", row["text"])
+        labels.append(prefix.group(1).strip().casefold() if prefix else "")
+    selected, represented, words = [], set(), set()
 
-    while remaining and len(chosen) < limit:
+    def similarity(a, b):
+        return len(a & b) / max(1, len(a | b))
 
-        def priority(row):
-            tokens = features(row)
-            return (
-                len(set(row["source_ids"]) - owners),
-                len(tokens - words) / max(1, len(tokens)),
-            )
+    def distinct(i):
+        for j in selected:
+            agreement = similarity(tokens[i], tokens[j])
+            if agreement >= 0.68 or (
+                agreement >= 0.42 and similarity(anchors[i], anchors[j]) >= 0.5
+            ):
+                return False
+        return True
 
-        row = max(remaining, key=priority)
-        remaining.remove(row)
-        chosen.append(row)
-        owners.update(row["source_ids"])
-        words.update(features(row))
-    return chosen
+    def choose(i):
+        selected.append(i)
+        represented.update(owners[i])
+        words.update(tokens[i])
+
+    for field, slots in READING_SLOTS[kind].items():
+        pool = [i for i, row in enumerate(rows) if row["field"] == field and anchors[i]]
+        local_headings, local_labels = set(), set()
+        for _ in range(slots):
+            pool = [i for i in pool if i not in selected and distinct(i)]
+            if not pool:
+                break
+
+            def priority(i):
+                row = rows[i]
+                return (
+                    bool(owners[i] - represented) if kind != "paper" else False,
+                    bool(row.get("essential")) if field == "method_components" else False,
+                    bool(headings[i] - local_headings),
+                    len(tokens[i] - words) / max(1, len(tokens[i])),
+                    any(r.get("claim_id") for r in row["refs"]),
+                )
+
+            i = max(pool, key=priority)
+            choose(i)
+            local_headings.update(headings[i])
+            local_labels.add(labels[i])
+        if field == "method_components":
+            for i in pool:
+                new_stage = (labels[i] and labels[i] not in local_labels) or headings[
+                    i
+                ] - local_headings
+                if i not in selected and distinct(i) and (rows[i].get("essential") or new_stage):
+                    choose(i)
+                    local_headings.update(headings[i])
+                    local_labels.add(labels[i])
+    return [rows[i] for i in sorted(selected)]
 
 
 def render(record, kind, evidence_count, literal, titles=None):
     from .synthesis import digest
 
-    lines, spans, numbers = [], [], {}
-    for field, heading in FIELDS[kind].items():
-        lines.extend(["## " + heading, ""])
-        if field == "open_questions":
-            lines.extend(["以下是依据本库材料提出的待验证问题。", ""])
-        rows = [r for r in record["items"] if r["field"] == field]
-        if kind == "topic":
-            rows = topic_highlights(rows, field)
+    spans, numbers = [], {}
+
+    def paragraph(row):
+        indices = []
+        for ref in row["refs"]:
+            key = ref_key(ref)
+            if key not in numbers:
+                numbers[key] = evidence_count + len(spans) + 1
+                spans.append(
+                    {
+                        **ref,
+                        "locator": f"page:{ref['page_number']}#chars={ref['char_start']}-{ref['char_end']}",
+                        "confidence": "derived_attribution",
+                        "verification_status": "derived",
+                        "ref_id": digest(key),
+                    }
+                )
+            indices.append(f"[{numbers[key]}]")
+        text = re.sub(
+            r"[（(]\s*(?:refs?\.?|originals?|证据)\s*[#：:]?\s*\d+(?:\s*[,，、-]\s*\d+)*\s*[)）]|\[\d+\]",
+            "",
+            literal(row["text"]),
+            flags=re.I,
+        )
+        return text + " " + " ".join(indices)
+
+    def render_rows(rows):
+        lines = []
         for row in rows:
-            indices = []
-            for ref in row["refs"]:
-                key = ref_key(ref)
-                if key not in numbers:
-                    numbers[key] = evidence_count + len(spans) + 1
-                    spans.append(
-                        {
-                            **ref,
-                            "locator": f"page:{ref['page_number']}#chars={ref['char_start']}-{ref['char_end']}",
-                            "confidence": "derived_attribution",
-                            "verification_status": "derived",
-                            "ref_id": digest(key),
-                        }
-                    )
-                indices.append(f"[{numbers[key]}]")
-            text = re.sub(
-                r"[（(]\s*(?:refs?\.?|originals?|证据)\s*[#：:]?\s*\d+(?:\s*[,，、-]\s*\d+)*\s*[)）]|\[\d+\]",
-                "",
-                literal(row["text"]),
-                flags=re.I,
-            )
             if (
                 titles
                 and kind in {"topic", "dataset"}
-                and field
-                in {"routes", "usage", "splits", "size", "metrics", "versions"}
+                and row["field"] in {"routes", "usage", "splits", "size", "metrics", "versions"}
             ):
-                studies = [
-                    literal(titles[sid]) for sid in row["source_ids"] if sid in titles
-                ]
+                studies = [literal(titles[sid]) for sid in row["source_ids"] if sid in titles]
                 if studies:
                     lines.extend(["**" + " · ".join(studies) + "**", ""])
-            lines.extend([text + " " + " ".join(indices), ""])
+            lines.extend([paragraph(row), ""])
+        return lines
+
+    highlights = article_highlights(record, kind)
+    selected = {id(row) for row in highlights}
+    sections = PAPER_SECTIONS if kind == "paper" else {v: (k,) for k, v in FIELDS[kind].items()}
+    lines = []
+    for heading, fields in sections.items():
+        rows = [row for f in fields for row in highlights if row["field"] == f]
         if not rows:
-            lines.extend(["现有证据尚不足以归纳此项。", ""])
+            continue
+        lines.extend(["## " + heading, ""])
+        if "open_questions" in fields:
+            lines.extend(["以下是依据本库材料提出的待验证问题。", ""])
+        lines.extend(render_rows(rows))
+
+    rest = [r for r in record["items"] if id(r) not in selected]
+    if rest:
+        lines.extend(["## 更多已核对知识", ""])
+        for heading, fields in sections.items():
+            rows = [r for f in fields for r in rest if r["field"] == f]
+            if rows:
+                lines.extend(["### " + heading, ""])
+                lines.extend(render_rows(rows))
     return lines, spans

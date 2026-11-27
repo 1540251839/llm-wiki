@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from itertools import zip_longest
+from dataclasses import replace
+from ..qa.acquisition import acquire_evidence
 import re
 from ..qa.retrieval import _manifest_pages, _validated_span, _original_candidates, query_terms, weighted_rank
 from ..qa.paper_reading import _named_source, paper_sections
-from ..graph.retrieval import _current_claims
+from ..graph.retrieval import _current_claims, _current_hits
 from ..extraction.experiments import checked_pdf, read_cache
 from ..qa.paper_reading import _wiki_cues
 
 TOOLS = {
     "search_papers": ("query", "limit"),
+    "search_evidence": ("query", "source_id", "limit"),
     "search_original": ("query", "source_id", "limit"),
     "read_sections": ("source_id", "section", "query", "limit"),
     "read_wiki": ("page_id", "query", "limit"),
@@ -22,34 +24,64 @@ TOOLS = {
 SECTIONS = {"methods", "overview", "module", "experiments", "limitations", "detailed", "transfer"}
 
 
+_SINGULAR_PAPER = re.compile(
+    r"这(?:一)?篇|那(?:一)?篇|该(?:篇?论文|研究|文)|这项研究|\b(?:this|that|the selected) (?:paper|study|article)\b",
+    re.I,
+)
+_PAPER_REFERENCE = re.compile(
+    r"这些(?:论文|文章|研究)|这[两二三几]篇|上述(?:论文|研究|文章)|它们|这几个研究"
+    r"|\b(?:these|those|the selected) (?:papers|studies|articles)\b|^\s*(?:they|their)\b",
+    re.I,
+)
+
+
 def resolve_scope(db, question, selection, history=()):
+    return resolve_scope_with_origin(db, question, selection, history)[0]
+
+
+def resolve_scope_with_origin(db, question, selection, history=()):
+    """A named selection remains a hard boundary through consecutive paper references."""
     papers = {
         p["id"]: p["title"] for p in db.list_papers(page_size=100000)["items"] if p["status"] != "DELETED"
     }
-    named, _ = _named_source(db, question)
-    quoted = re.findall(r"《([^》]+)》", question)
-    for title in quoted:
-        exact = {sid for sid, known in papers.items() if title.strip().casefold() == known.strip().casefold()}
-        matched, _ = _named_source(db, title)
-        if not exact and not matched:
-            return {}
-        named = set(named) | exact | set(matched)
-    if (
-        (selection is None or len(selection) != 1)
-        and not named
-        and history
-        and re.search(r"这篇|这些论文|该文|this paper|these papers", question, re.I)
-    ):
-        named, _ = _named_source(db, history[-1].get("question", ""))
-    singular = re.search(r"这篇论文|该篇论文|this (?:paper|study)|the selected paper", question, re.I)
-    if not named and (
-        (singular and (selection is None or len(selection) != 1)) or re.search(r"《[^》]+》", question)
-    ):
-        return {}
+
+    def titles_in(text):
+        named, _ = _named_source(db, text)
+        named = set(named or ())
+        for title in re.findall(r"《([^》]+)》", text):
+            exact = {
+                sid for sid, known in papers.items() if title.strip().casefold() == known.strip().casefold()
+            }
+            matched, _ = _named_source(db, title)
+            if not exact and not matched:
+                return None
+            named.update(exact or matched)
+        return named
+
+    named = titles_in(question)
+    if named is None:
+        return {}, "unresolved"
+    origin = "selected" if selection is not None else "named" if named else "library"
+    singular = _SINGULAR_PAPER.search(question)
+    if not named and (singular or _PAPER_REFERENCE.search(question)):
+        if selection is None:
+            for turn in reversed(history):
+                prior = turn.get("question", "")
+                named = titles_in(prior)
+                if named:
+                    origin = "history"
+                    break
+                if named is None or not (_SINGULAR_PAPER.search(prior) or _PAPER_REFERENCE.search(prior)):
+                    break
+            if not named or (singular and len(named) != 1):
+                return {}, "unresolved"
+        elif singular and len(selection) != 1:
+            return {}, "unresolved"
     allowed = set(papers) if selection is None else set(selection) & papers.keys()
     if named:
         allowed.intersection_update(named)
-    return {f"P{i}": (sid, papers[sid]) for i, sid in enumerate(sorted(allowed), 1)}
+    catalog = {f"P{i}": (sid, papers[sid]) for i, sid in enumerate(sorted(allowed), 1)}
+    return catalog, origin
 
 
 class ResearchTools:
@@ -62,6 +94,59 @@ class ResearchTools:
             self.allowed -= {"search_original", "read_sections", "get_experiments"}
         if scope == "raw":
             self.allowed -= {"read_wiki", "get_claims", "find_related_papers"}
+
+    def acquire(self, query, scope, ids, limit, *, expand=True):
+        if ids == []:
+            return []
+        self.run.read_slot(len(ids) if ids is not None else 1)
+        cfg = self.config
+        retrieval = {**cfg.retrieval, "evidence_strategy": "A2"}
+        for key in ("vector", "rerank"):
+            retrieval[key] = {**(retrieval.get(key) or {}), "_request_meter": self.run}
+
+        def trace(event):
+            self.run.check()
+            if event["stage"] == "parallel_retrieval" and event["status"] == "running":
+                with self.run.lock:
+                    self.run.queries += 1
+
+        hits = acquire_evidence(
+            replace(cfg, retrieval=retrieval),
+            self.db,
+            query,
+            limit,
+            scope,
+            trace,
+            source_ids=ids,
+            documents=self.documents,
+            expand=expand,
+            source_only_terms=True,
+        )
+        self.run.check()
+        return _current_hits(cfg, hits)
+
+    def discover(self, query, limit, *, whole_library=False):
+        """Rank papers using evidence in originals (including abstracts), Wiki and title hits."""
+        ids = [sid for sid, _ in self.catalog.values()]
+        if not ids:
+            return []
+        by_id = {sid: h for h, (sid, _) in self.catalog.items()}
+        hits = self.acquire(query, self.scope, None if whole_library else ids, max(limit, 8), expand=False)
+        ranks = {
+            r["id"]: 1 / (4 + rank)
+            for rank, r in enumerate(
+                weighted_rank(
+                    query, [{"id": h, "title": t, "content": t} for h, (_, t) in self.catalog.items()], limit
+                )
+            )
+        }
+        seen = set()
+        for rank, row in enumerate(hits):
+            handle = by_id.get(row["sources"][0]["source_id"])
+            if handle and handle not in seen:
+                ranks[handle] = ranks.get(handle, 0) + 1 / (2 + rank)
+                seen.add(handle)
+        return sorted(ranks, key=ranks.get, reverse=True)[:limit]
 
     def menu(self):
         return {k: list(TOOLS[k]) for k in sorted(self.allowed)}
@@ -96,18 +181,44 @@ class ResearchTools:
             raise ValueError("未知章节类型")
         if name == "read_wiki" and (not isinstance(args.get("page_id"), str) or len(args["page_id"]) > 80):
             raise ValueError("无效的 Wiki 稳定编号")
+        key = (
+            self.scope,
+            tuple(sorted((h, sid) for h, (sid, _) in self.catalog.items())),
+            name,
+            handle,
+            args.get("page_id"),
+            args.get("section"),
+            query.strip(),
+            limit,
+        )
+        out = self.run.read_once(key, lambda: self._execute(name, args, query, handle, limit))
+        if out.get("reused") and out.get("evidence"):
+            # A reviewer or importer can change sources between two worker calls.
+            entries = out["evidence"]
+            hits = _current_hits(self.config, [self.run.registry[e["id"]] for e in entries])
+            live = {h["retrieval_key"] for h in hits}
+            documents = {}
+            valid = []
+            for entry in entries:
+                item = self.run.registry[entry["id"]]
+                if item["retrieval_key"] in live and _validated_span(
+                    self.config, self.db, item["sources"][0], documents
+                ):
+                    valid.append(entry)
+            if len(valid) != len(entries):
+                return {"reused": True, "evidence": valid}
+        return out
+
+    def _execute(self, name, args, query, handle, limit):
         self.run.tool_slot()
         sid = self.catalog[handle][0] if handle else None
-        if name != "search_original":
+        if name not in {"search_original", "search_papers", "search_evidence"}:
             self.run.read_slot()
         if name == "search_papers":
-            ranks = weighted_rank(
-                query, [{"title": t, "id": h, "content": t} for h, (_, t) in self.catalog.items()], limit
-            )
+            handles = self.discover(query, limit)
             papers = []
-            for r in ranks:
-                h = r["id"]
-                entry = {"paper": h, "title": r["title"]}
+            for h in handles:
+                entry = {"paper": h, "title": self.catalog[h][1]}
                 if self.scope != "raw":
                     pages = self.db.list_pages_for_source(self.catalog[h][0])
                     entry["wiki_pages"] = [
@@ -131,15 +242,9 @@ class ResearchTools:
                 if target and target["id"] in related_ids:
                     papers.append({"paper": h, "title": title})
             return {"papers": papers[:limit]}
-        if name == "search_original":
-            batches = []
-            for owner, _ in [self.catalog[handle]] if handle else self.catalog.values():
-                if batches and self.run.reads >= self.run.max_reads:
-                    break
-                self.run.read_slot()
-                rows = self.db.search_source_chunks(query, limit=limit, source_id=owner)
-                batches.append(_original_candidates(self.config, self.db, rows, {owner}, self.documents))
-            hits = [r for group in zip_longest(*batches) for r in group if r][:limit]
+        if name in {"search_original", "search_evidence"}:
+            ids = [sid] if sid else [owner for owner, _ in self.catalog.values()]
+            hits = self.acquire(query, "raw" if name == "search_original" else self.scope, ids, limit)
         elif name == "read_sections":
             result = paper_sections(
                 self.config,

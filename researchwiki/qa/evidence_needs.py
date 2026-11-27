@@ -65,6 +65,19 @@ def _facet(key):
     return _NEEDS[key]
 
 
+def states_facet(text, need):
+    """Require a predicate or quantity, beyond merely naming a research facet."""
+    if need in {"method", "dataset", "loss"} and _NOT_USED.search(text):
+        return False
+    if re.search(_facet(need)[2], text, re.I):
+        return True
+    # A verified paraphrase commonly names the author rather than saying "we".
+    return need == "method" and bool(re.search(
+        r"\b(?:uses?|used|encodes?|combines?|adopts?|applies|processes|aggregates?)\s+\S+"
+        r"|(?:使用|采用|编码|聚合|引入|融合|卷积|取最大值).{2,}", text, re.I
+    ))
+
+
 def requested_needs(question, source_ids):
     facets = [key for key, (_, trigger, _, _) in _NEEDS.items() if re.search(trigger, question, re.I)]
     if _HOW_MANY.search(question):

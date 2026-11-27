@@ -1,0 +1,34 @@
+{
+  "assessors": 1,
+  "scale": [
+    1,
+    5
+  ],
+  "repeat": 1,
+  "order": [
+    "甲",
+    "乙",
+    "丙",
+    "丁",
+    "戊"
+  ],
+  "criterion": "用户按回答完整性、两篇论文归属清晰度和原文证据支持情况给出综合评分。",
+  "packet_sha256": "4ffe924bfd11f96f8eac9a2ad22468d7c4ffca5b8eb5bedca03d5e7e22cd5d38",
+  "key_sha256": "dc61d183c97b7163f9ccb2e8fcfe47f61ef169bc7a0cf52757ab4dac664d9381",
+  "scores": {
+    "mechanism": [
+      2,
+      3,
+      4,
+      4,
+      4
+    ],
+    "protocol": [
+      2,
+      2,
+      1,
+      3,
+      1
+    ]
+  }
+}

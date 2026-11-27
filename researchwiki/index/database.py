@@ -247,6 +247,13 @@ class Database:
           stable_id TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL,
           PRIMARY KEY(note_id, stable_id)
         );
+        CREATE TABLE IF NOT EXISTS research_note_suggestions (
+          id TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES research_notes(id) ON DELETE CASCADE,
+          entity_id TEXT NOT NULL, point_id TEXT NOT NULL, preview_token TEXT NOT NULL,
+          note_digest TEXT NOT NULL, preview_json TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_note_suggestions ON research_note_suggestions(note_id);
         CREATE INDEX IF NOT EXISTS idx_note_pages_by_page ON research_note_pages(stable_id, note_id);
         CREATE INDEX IF NOT EXISTS idx_pages_type ON wiki_pages(type);
         CREATE INDEX IF NOT EXISTS idx_aliases_alias ON aliases(alias);
@@ -319,7 +326,10 @@ class Database:
             for name in ("parser_id", "parser_version"):
                 if name not in columns:
                     self.conn.execute("ALTER TABLE " + table + " ADD COLUMN " + name + " TEXT NOT NULL DEFAULT ''")
-        if "research_mode" not in {r[1] for r in self.conn.execute("PRAGMA table_info(research_notes)")}:
+        note_columns = {r[1] for r in self.conn.execute("PRAGMA table_info(research_notes)")}
+        if "note_kind" not in note_columns:
+            self.conn.execute("ALTER TABLE research_notes ADD COLUMN note_kind TEXT NOT NULL DEFAULT 'interpretation'")
+        if "research_mode" not in note_columns:
             self.conn.execute("ALTER TABLE research_notes ADD COLUMN research_mode TEXT NOT NULL DEFAULT 'normal'")
         edge_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(graph_edges)")}
         for name, kind in (("locator", "TEXT"), ("char_start", "INTEGER"), ("char_end", "INTEGER"), ("confidence", "TEXT")):

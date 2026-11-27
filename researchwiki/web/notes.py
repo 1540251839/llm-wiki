@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from threading import RLock
 from typing import Annotated, Any, Literal, Optional
 
 from fastapi import HTTPException, Query
@@ -14,7 +15,12 @@ from ..notes import create_note, delete_note, get_note, list_notes, update_note
 WikiPageKey = Annotated[str, Field(pattern=r"^(paper:[0-9a-f]{64}|(method|dataset|topic):[0-9a-f]{16})$")]
 
 
+NoteKind = Literal["literature_fact", "interpretation", "hypothesis", "experiment_proposal"]
+
+
 class NoteCreate(BaseModel):
+    note_kind: NoteKind = "interpretation"
+    selected_only: bool = False
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=40000)
     research_mode: Literal["normal","deep"] = "normal"
@@ -25,12 +31,23 @@ class NoteCreate(BaseModel):
 
 
 class NoteUpdate(BaseModel):
+    note_kind: Optional[NoteKind] = None
     title: Optional[str] = Field(default=None, min_length=1, max_length=200)
     content: Optional[str] = Field(default=None, min_length=1, max_length=40000)
     wiki_page_keys: Optional[list[WikiPageKey]] = Field(default=None, max_length=100)
 
 
-def register_note_routes(app, config):
+class SuggestionRequest(BaseModel):
+    entity_id: WikiPageKey
+
+
+class SuggestionConfirmation(BaseModel):
+    confirm: bool = False
+
+
+def register_note_routes(app, config, ingest_lock):
+    from ..note_suggestions import accept, propose
+    note_lock = RLock()
     def valid_id(note_id):
         if not re.fullmatch(r"[0-9a-f]{32}", note_id):
             raise HTTPException(404, "研究笔记不存在")
@@ -101,7 +118,8 @@ def register_note_routes(app, config):
         db = Database(config.db_path)
         try:
             try:
-                note = update_note(db, note_id, **payload.model_dump())
+                with note_lock:
+                    note = update_note(db, note_id, **payload.model_dump())
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             if note is None:
@@ -115,8 +133,45 @@ def register_note_routes(app, config):
         valid_id(note_id)
         db = Database(config.db_path)
         try:
-            if not delete_note(db, note_id):
+            with note_lock:
+                removed = delete_note(db, note_id)
+            if not removed:
                 raise HTTPException(404, "研究笔记不存在")
             return {"deleted": True, "id": note_id}
         finally:
             db.close()
+
+    @app.post("/api/research-notes/{note_id}/wiki-suggestions")
+    def suggest(note_id: str, payload: SuggestionRequest):
+        valid_id(note_id)
+        db = Database(config.db_path)
+        try:
+            with note_lock:
+                return {"items": propose(db, config, note_id, payload.entity_id)}
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        finally:
+            db.close()
+
+    @app.post("/api/research-notes/{note_id}/wiki-suggestions/{suggestion_id}/confirm")
+    def confirm_suggestion(note_id: str, suggestion_id: str, payload: SuggestionConfirmation):
+        valid_id(note_id)
+        if not payload.confirm:
+            raise HTTPException(400, "请核对陈述及原文后确认这条建议")
+        if not ingest_lock.acquire(blocking=False):
+            raise HTTPException(409, "当前导入或编译正在运行，请稍后重试")
+        try:
+            db = Database(config.db_path)
+            try:
+                with note_lock:
+                    return accept(db, config, note_id, suggestion_id)
+            finally:
+                db.close()
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        finally:
+            ingest_lock.release()
