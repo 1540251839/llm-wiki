@@ -1637,7 +1637,11 @@ function showResearchProgress(value) {
   const coverageLabels={cited_finding:"回答已引用", generation_omission:"原文已送入模型，回答未留下相关论断", context_omission:"已检索到，未进入最终上下文", retrieval_gap:"尚缺相关原文", evidence_only:"仅有证据摘录"};
   const papers=value.research_coverage?.papers || [];
   const coverage=papers.map(p=>'<li>'+escapeHTML(p.title)+' · '+escapeHTML(coverageLabels[p.stage] || p.stage)+'</li>').join("");
-  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '') + (coverage ? '<details><summary>逐篇证据与回答覆盖</summary><ul>'+coverage+'</ul></details>' : '');
+  const explained = papers.filter(p => p.stage === "cited_finding").length;
+  const coveragePanel = coverage
+    ? `<details ${explained < papers.length ? "open" : ""}><summary>逐篇证据与回答覆盖 · ${explained}/${papers.length} 篇有核验结论</summary><ul>${coverage}</ul></details>`
+    : "";
+  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '') + coveragePanel;
 }
 
 const graphColors = {
