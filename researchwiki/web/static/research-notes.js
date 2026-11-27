@@ -210,7 +210,7 @@ window.ResearchNotes = (() => {
       } else {
         await api("/api/research-notes", {method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({title,content,origin:draft.origin || "human",
-            question:draft.question || "",citations:draft.citations || [],wiki_page_keys:keys})});
+            research_mode:draft.research_mode || "normal",question:draft.question || "",citations:draft.citations || [],wiki_page_keys:keys})});
       }
       closeEditor();
       document.dispatchEvent(new Event("research-notes-changed"));
@@ -243,7 +243,7 @@ window.ResearchNotes = (() => {
     holder.querySelector("button").addEventListener("click", () => {
       const question = value.question || el("ask-question").textContent || "科研问答";
       openEditor({origin:"ai", title:question.slice(0,200), content:value.answer,
-        question, citations:citationFromAnswer(value)});
+        question, research_mode:value.research_mode || "normal", citations:citationFromAnswer(value)});
     });
     host.appendChild(holder);
   }

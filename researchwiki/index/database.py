@@ -319,6 +319,8 @@ class Database:
             for name in ("parser_id", "parser_version"):
                 if name not in columns:
                     self.conn.execute("ALTER TABLE " + table + " ADD COLUMN " + name + " TEXT NOT NULL DEFAULT ''")
+        if "research_mode" not in {r[1] for r in self.conn.execute("PRAGMA table_info(research_notes)")}:
+            self.conn.execute("ALTER TABLE research_notes ADD COLUMN research_mode TEXT NOT NULL DEFAULT 'normal'")
         edge_columns = {str(row[1]) for row in self.conn.execute("PRAGMA table_info(graph_edges)")}
         for name, kind in (("locator", "TEXT"), ("char_start", "INTEGER"), ("char_end", "INTEGER"), ("confidence", "TEXT")):
             if name not in edge_columns:
@@ -1213,7 +1215,7 @@ class Database:
 
     def list_pages_for_source(self, source_id: str) -> List[Dict[str, Any]]:
         rows = self.conn.execute(
-            """SELECT wp.id,wp.title,wp.type,wp.path,wp.created_at,wp.updated_at
+            """SELECT wp.id,wp.stable_id,wp.title,wp.type,wp.path,wp.created_at,wp.updated_at
                FROM page_sources ps JOIN wiki_pages wp ON wp.id=ps.page_id
                WHERE ps.source_id=? ORDER BY wp.type,wp.title""",
             (source_id,),

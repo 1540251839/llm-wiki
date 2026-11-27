@@ -1389,7 +1389,7 @@ function askPayload(question) {
   const history = prior?.turn_history ? [...prior.turn_history, {question: prior.question}].slice(-6) : stored;
   if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
     state.askConversation = crypto.randomUUID();
-  return {question, answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
+  return {question, research_mode: $("#ask-research-mode")?.value || "normal", answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
     ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
@@ -1449,6 +1449,8 @@ function renderAskHistory() {
     if (!item.conversation_id) item.conversation_id = state.askConversation;
     state.askAnchor = item.created_at;
     state.askSources = new Set(item.source_ids || []);
+    $("#ask-research-mode").value = item.request_options?.research_mode || item.result.research_mode || "normal";
+    showResearchProgress(item.result);
     $("#ask-policy").value = item.request_options?.answer_policy || item.result.answer_policy || "grounded";
     $("#ask-policy").dataset.changed = "true";
     drawPaperScope();
@@ -1494,7 +1496,7 @@ function syncLibraryIdentity(identity) {
 
 function saveAnswer(question, result, request, retried = null) {
   const {conversation_id, source_ids, history} = request;
-  const options = {answer_policy: request.answer_policy || result.answer_policy || "grounded"};
+  const options = {research_mode:request.research_mode || "normal", answer_policy: request.answer_policy || result.answer_policy || "grounded"};
   for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "experiment_ids", "top_k"]) {
     if (request[key] != null) options[key] = request[key];
   }
@@ -1527,6 +1529,11 @@ async function submitQuestion(event, overrides = {}, retried = null) {
   // the questions preceding that turn, even if newer turns exist.
   const request = retried ? {answer_policy: retried.result?.answer_policy || "grounded", ...(retried.request_options || {}), question, conversation_id: retried.conversation_id,
     source_ids: retried.source_ids ?? null, history: retried.turn_history || []} : {...askPayload(question), ...overrides};
+  const deep = request.research_mode === "deep";
+  const progress = {research_mode:deep ? "deep" : "normal", research_tasks:[]};
+  showResearchProgress(progress);
+  if (deep) request.run_id = crypto.randomUUID();
+  state.researchRun = request.run_id || null;
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
   state.askController = controller;
@@ -1555,6 +1562,16 @@ async function submitQuestion(event, overrides = {}, retried = null) {
       if (!dataLines || requestId !== state.askRequestId) return;
       const payload = JSON.parse(dataLines);
       if (eventName === "status") {
+        if (deep) {
+          if (payload.plan) progress.research_plan = payload.plan;
+          if (payload.task) {
+            let task = progress.research_tasks.find(t=>t.task===payload.task);
+            if (!task) { task={task:payload.task}; progress.research_tasks.push(task); }
+            Object.assign(task,{stage:payload.stage,status:payload.status,tool:payload.tool,read_papers:payload.read_papers || []});
+          }
+          progress.evidence_count=payload.evidence_count ?? progress.evidence_count;
+          showResearchProgress(progress);
+        }
         const label = payload.message || ragStageLabels[payload.stage] || "正在检索证据";
         mode.textContent = label;
         $("#ask-phases").innerHTML = `<span class="badge processing">${escapeHTML(label)}</span>`;
@@ -1569,7 +1586,9 @@ async function submitQuestion(event, overrides = {}, retried = null) {
       if (eventName === "delta" && !awaitingRepair) { streamedText += payload.text || payload.delta || ""; result.className = "answer ready streaming"; result.innerHTML = `<div class="answer-text prose">${renderMarkdown(streamedText, true)}</div>`; bindCitations(result); }
       if (eventName === "error") throw new Error(payload.message);
       if (eventName === "result") {
+        if (controller.signal.aborted) return;
         completed = true;
+        if (deep) showResearchProgress(payload);
         const turn = saveAnswer(question, payload, request, retried);
         renderAnswer(payload, result, mode, false, turn);
         if (!retried && input.value.trim() === question) input.value = "";
@@ -1594,8 +1613,27 @@ async function submitQuestion(event, overrides = {}, retried = null) {
     result.className = "answer empty-state";
     result.textContent = `${message}。已清除未完成回答；右侧保留可核对的原文证据，不作为研究结论。`;
   } finally {
-    if (requestId === state.askRequestId) { submit.disabled = false; state.askController = null; $("#ask-stop").classList.add("hidden"); }
+    if (requestId === state.askRequestId) { submit.disabled = false; state.askController = null; state.researchRun = null; $("#ask-stop").classList.add("hidden"); }
   }
+}
+
+function showResearchProgress(value) {
+  const panel=$("#research-progress");
+  if (!panel) return;
+  panel.hidden=value.research_mode!=="deep";
+  if (panel.hidden) { panel.textContent = ""; return; }
+  const plan=value.research_plan || {};
+  const count=value.evidence_count ?? (value.sources || []).length;
+  const labels={task_started:"研究中",tool_completed:"已调用工具",completed:"完成",insufficient:"证据不足",failed:"失败",partial:"部分完成"};
+  const rows=(plan.tasks || []).map(t=>{
+    const outcome=(value.research_tasks || []).find(v=>v.task===t.id) || {};
+    const phase=outcome.stage==="tool_completed" ? (outcome.status==="failed" ? "工具失败" : "已调用工具") : labels[outcome.status] || labels[outcome.stage] || "已规划";
+    const read=(outcome.read_papers || []).map(id=>escapeHTML(plan.source_titles?.[id] || id.slice(0,10)));
+    const gaps=(outcome.gaps || []).map(escapeHTML).join(" · ");
+    return '<li><strong>'+escapeHTML(t.goal)+'</strong> · '+phase+' · 已读 '+(outcome.read_papers || []).length+' 篇'+
+      (outcome.tool ? ' · '+escapeHTML(outcome.tool) : '')+(read.length ? '<details><summary>已读论文</summary>'+read.join('<br>')+'</details>' : '')+(gaps ? '<br>'+gaps : '')+'</li>';
+  });
+  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '');
 }
 
 const graphColors = {
@@ -3670,10 +3708,14 @@ function bindEvents() {
   document.addEventListener("research-notes-changed", () => {
     $("#wiki-related-notes")?.dispatchEvent(new Event("refresh-notes"));
   });
+  $("#ask-research-mode").addEventListener("change",e=>{if(e.target.value==="normal")showResearchProgress({});});
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
-  $("#ask-stop").addEventListener("click", () => state.askController?.abort());
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
+  $("#ask-stop").addEventListener("click", () => {
+    if (state.researchRun) fetch("/api/ask/runs/"+encodeURIComponent(state.researchRun)+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
+    state.askController?.abort();
+  });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); $("#ask-research-mode").value="normal"; showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
   $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);

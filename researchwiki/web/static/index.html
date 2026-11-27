@@ -159,8 +159,10 @@
               <div class="section-head"><h3>科研问答</h3></div>
               <div id="ask-question" class="question-bubble hidden"></div>
               <div id="ask-phases" class="ask-phases" aria-live="polite"></div>
+              <section id="research-progress" class="ask-scope" aria-live="polite" hidden></section>
               <div id="ask-result" class="answer empty-state"><strong>从一个研究问题开始</strong><p>比较方法、寻找数据集，或检查一条研究结论。<br>引用编号会带你定位到右侧原文证据。</p><button class="suggested-question" data-question="这些论文使用了哪些数据集？">这些论文使用了哪些数据集？ ↗</button><button class="suggested-question" data-question="这些研究有哪些局限性？">这些研究有哪些局限性？ ↗</button></div>
               <form id="ask-form">
+                <label for="ask-research-mode">研究模式 <select id="ask-research-mode"><option value="normal">普通问答</option><option value="deep">深度科研分析</option></select></label>
                 <label class="ask-policy" for="ask-policy">回答方式
                   <select id="ask-policy"><option value="augmented">智能科研问答</option><option value="grounded">严格文献问答</option></select>
                 </label>
@@ -444,7 +446,7 @@
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261126-answer-policy" defer></script>
-  <script src="/assets/app.js?v=20261126-answer-policy" defer></script>
+  <script src="/assets/research-notes.js?v=20261127-deep-research" defer></script>
+  <script src="/assets/app.js?v=20261127-deep-research" defer></script>
   </body>
 </html>

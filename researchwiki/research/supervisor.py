@@ -1,0 +1,354 @@
+from __future__ import annotations
+
+import asyncio
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import closing
+from itertools import zip_longest
+import json
+import re
+from queue import Empty
+import sqlite3
+from threading import Thread
+
+from ..index.database import Database
+from ..qa.engine import answer_events
+from ..qa.augmented import paper_only
+from ..qa.query import classify_research_intent, answer_profile
+from ..qa.retrieval import _validated_span, weighted_rank
+from ..graph.retrieval import _current_hits
+from .prompts import PLAN
+from .researcher import investigate
+from .runtime import ResearchRun, ResearchClient, Cancelled
+from .tools import resolve_scope, ResearchTools
+
+
+def make_plan(config, run, question, catalog, history, scope):
+    client = ResearchClient(config, run, "plan")
+    default = {
+        "goal": question,
+        "deliverable": question,
+        "query": question[:500],
+        "catalog": catalog,
+        "id": 1,
+    }
+    if not client.enabled:
+        return question, [question], [default], False
+    try:
+        data = client.structured(
+            PLAN,
+            json.dumps(
+                {
+                    "question": question,
+                    "prior_questions": [t["question"] for t in history[-3:]],
+                    "source_scope": scope,
+                    "papers": {h: t for h, (_, t) in catalog.items()},
+                },
+                ensure_ascii=False,
+            ),
+            max_output_tokens=1100,
+        )
+    except Cancelled:
+        raise
+    except (RuntimeError, ValueError, OSError):
+        return question, [question], [default], False
+    tasks = []
+    for part in (data.get("tasks") if isinstance(data.get("tasks"), list) else [])[:3]:
+        if not isinstance(part, dict) or not all(
+            isinstance(part.get(k), str) and part[k].strip() for k in ("goal", "deliverable", "query")
+        ):
+            continue
+        handles = part.get("papers", [])
+        if not isinstance(handles, list) or not all(isinstance(h, str) and h in catalog for h in handles):
+            continue
+        tasks.append(
+            {
+                "id": len(tasks) + 1,
+                "goal": part["goal"][:300],
+                "deliverable": part["deliverable"][:300],
+                "query": part["query"][:500],
+                "catalog": {h: catalog[h] for h in handles} if handles else catalog,
+            }
+        )
+    questions = data.get("questions", [])
+    return (
+        str(data.get("goal") or question)[:500],
+        [q[:300] for q in questions[:5] if isinstance(q, str)] if isinstance(questions, list) else [question],
+        tasks or [default],
+        data.get("parallel") is True,
+    )
+
+
+def empty_result(message, reason):
+    return {
+        "answer": message,
+        "mode": "no_evidence",
+        "reason": reason,
+        "sources": [],
+        "claims": [],
+        "checks": [],
+        "statements": [],
+    }
+
+
+def run_analysis(
+    config,
+    run,
+    question,
+    *,
+    source_ids=None,
+    evidence_scope="hybrid",
+    answer_policy=None,
+    history=(),
+    conversation_id=None,
+    top_k=None,
+    experiment_ids=None,
+    fixed=False,
+    **unused,
+):
+    policy = answer_policy or config.qa["answer_policy"]
+    trace = {}
+    outcomes = []
+
+    def finish(result):
+        run.check()
+        final_ids = {
+            s["retrieval_key"]: s["citation_index"]
+            for s in result.get("sources", [])
+            if s.get("retrieval_key")
+        }
+        result["research_citations"] = {
+            eid: final_ids[item["retrieval_key"]]
+            for eid, item in run.registry.items()
+            if item["retrieval_key"] in final_ids
+        }
+        result.update(
+            research_mode="deep",
+            run_id=run.id,
+            answer_policy=policy,
+            conversation_id=conversation_id,
+            research_tasks=outcomes,
+            research_plan=trace,
+            research_usage=run.stats(),
+            evidence_count=len(run.registry),
+            retrieval_trace=list(run.trace),
+        )
+        return result
+
+    if experiment_ids is not None:
+        return finish(
+            empty_result(
+                "深度分析暂不支持指定实验记录。请使用普通问答核对所选实验行。", "experiment_scope_unsupported"
+            )
+        )
+    with closing(Database(config.db_path, readonly=True)) as db:
+        catalog = resolve_scope(db, question, source_ids, history)
+        # Keep planning prompts bounded; the shortlist is always drawn from the authorized scope.
+        authorized_count = len(catalog)
+        if len(catalog) > 24:
+            matches = weighted_rank(
+                question, [{"id": h, "title": t, "content": t} for h, (_, t) in catalog.items()], 24
+            )
+            keys = list(dict.fromkeys([r["id"] for r in matches] + list(catalog)))[:24]
+            catalog = {h: catalog[h] for h in keys}
+    run.scope = frozenset(sid for sid, _ in catalog.values())
+    if not run.scope:
+        return finish(empty_result("当前论文范围为空，无法开展深度分析。", "empty_source_scope"))
+    goal, questions, tasks, parallel = make_plan(config, run, question, catalog, history, evidence_scope)
+    trace = {
+        "evidence_scope": evidence_scope,
+        "authorized_papers": authorized_count,
+        "shortlisted_papers": len(catalog),
+        "goal": goal,
+        "questions": questions,
+        "parallel": parallel and len(tasks) > 1,
+        "source_ids": sorted(run.scope),
+        "source_titles": {sid: title for sid, title in catalog.values()},
+        "tasks": [
+            {
+                "id": t["id"],
+                "goal": t["goal"],
+                "deliverable": t["deliverable"],
+                "source_ids": [s for s, _ in t["catalog"].values()],
+            }
+            for t in tasks
+        ],
+    }
+    run.status("research_plan", plan=trace, message="研究计划已生成")
+    with ThreadPoolExecutor(max_workers=2 if parallel else 1, thread_name_prefix="researcher") as pool:
+        futures = {
+            pool.submit(
+                investigate, config, run, t, evidence_scope, fixed=fixed, turns=4 if len(tasks) < 3 else 3
+            ): t
+            for t in tasks
+        }
+        for future in as_completed(futures):
+            run.check()
+            t = futures[future]
+            try:
+                value = future.result()
+            except Cancelled:
+                raise
+            except Exception as exc:
+                value = {
+                    "task": t["id"],
+                    "goal": t["goal"],
+                    "deliverable": t["deliverable"],
+                    "findings": [],
+                    "evidence_ids": [],
+                    "read_papers": [],
+                    "gaps": ["子任务失败：" + type(exc).__name__],
+                    "status": "failed",
+                }
+            outcomes.append(value)
+            run.status(
+                "task_completed",
+                task=t["id"],
+                status=value["status"],
+                read_papers=value["read_papers"],
+                message=t["goal"],
+            )
+    outcomes.sort(key=lambda x: x["task"])
+    missing = next((r for r in outcomes if not r["evidence_ids"]), None)
+    with closing(Database(config.db_path, readonly=True)) as db:
+        if missing and run.tools < run.max_tools:
+            t = tasks[missing["task"] - 1]
+            h = next(iter(t["catalog"]))
+            name = "get_claims" if evidence_scope == "wiki" else "search_original"
+            try:
+                more = ResearchTools(config, db, run, t["catalog"], evidence_scope).call(
+                    name, {"source_id": h, "query": t["query"], "limit": 3}
+                )
+                missing["evidence_ids"] = [r["id"] for r in more["evidence"]]
+                if missing["evidence_ids"]:
+                    missing["gaps"] = [g for g in missing["gaps"] if g != "在本任务范围内未找到可定位的证据"]
+                    missing.update(status="partial", read_papers=[t["catalog"][h][0]])
+                run.status(
+                    "tool_completed",
+                    task=t["id"],
+                    tool=name,
+                    read_papers=missing["read_papers"],
+                    message="定向补查完成",
+                )
+                run.status(
+                    "task_completed",
+                    task=t["id"],
+                    status=missing["status"],
+                    read_papers=missing["read_papers"],
+                    message=t["goal"],
+                )
+            except Cancelled:
+                raise
+            except (ValueError, RuntimeError, sqlite3.Error, OSError):
+                missing["gaps"].append("定向补查未取得资料")
+        # Interleave independently collected evidence; revalidate just before publication context is built.
+        groups = []
+        for task in outcomes:
+            preferred = [i for f in task["findings"] for i in f["evidence_ids"]]
+            groups.append(list(dict.fromkeys(preferred + task["evidence_ids"])))
+        keys = list(dict.fromkeys(i for turn in zip_longest(*groups) for i in turn if i))
+        docs = {}
+        hits = []
+        for key in keys:
+            item = run.registry[key]
+            if _validated_span(config, db, item["sources"][0], docs) and _current_hits(config, [item]):
+                hits.append(item)
+    if not hits:
+        return finish(
+            empty_result("本轮没有取得可核对的原文证据。可调整研究问题或论文范围。", "no_research_evidence")
+        )
+    intent = classify_research_intent(question)
+    # Study notes can guide organization but never receive a citation number.
+    brief = [
+        {
+            "goal": t["goal"],
+            "deliverable": t["deliverable"],
+            "notes": [f["text"] for f in t["findings"][:3]],
+            "gaps": t["gaps"][:2],
+        }
+        for t in outcomes
+    ]
+    names = {h: t for h, (_, t) in catalog.items()}
+    brief_text = re.sub(
+        r"\bP[0-9]+\b", lambda m: names.get(m.group(), m.group()), json.dumps(brief, ensure_ascii=False)
+    )
+    requested_analysis = bool(
+        re.search(r"假设|建议|创新|可证伪|设计.{0,8}实验|propose|design an experiment", question, re.I)
+    )
+    opts = {
+        **config.retrieval,
+        **config.qa,
+        "qa_variant": "B3",
+        "answer_policy": policy,
+        "top_k": top_k or config.top_k,
+        "wiki_language": config.wiki_language,
+        "source_ids": sorted(run.scope),
+        "source_restricted": source_ids is not None or policy == "grounded",
+        "deep_grounded": policy == "grounded",
+        "reading_background": policy == "augmented" and requested_analysis and not paper_only(question, {}),
+        "research_intent": intent,
+        "reading_profile": answer_profile(question, {"research_intent": intent}),
+        "research_brief": brief_text[:2400],
+        "fallback_strategy": "evidence",
+        "research_verify": lambda: run.status("research_verification", message="正在核对回答与所引原文"),
+    }
+    run.status("research_synthesis", message="正在按研究问题整理原文并生成回答")
+    for event in answer_events(question, hits, ResearchClient(config, run, "final"), context_config=opts):
+        run.check()
+        if event["event"] == "result":
+            result = event["data"]
+            # A paper can be deleted or a Claim withdrawn while the model is answering.
+            with closing(Database(config.db_path, readonly=True)) as db:
+                current_docs = {}
+                current = [
+                    item
+                    for item in _current_hits(config, hits)
+                    if _validated_span(config, db, item["sources"][0], current_docs)
+                ]
+            if len(current) != len(hits):
+                result = next(
+                    e["data"]
+                    for e in answer_events(question, current, None, context_config=opts)
+                    if e["event"] == "result"
+                )
+                result["reason"] = "research_sources_changed"
+            return finish(result)
+    raise RuntimeError("研究流程缺少最终结果")
+
+
+def start_analysis(config, run, question, options):
+    def work():
+        try:
+            result = run_analysis(config, run, question, **options)
+            run.check()
+            run.events.put({"event": "result", "data": result})
+        except Cancelled:
+            pass
+        except Exception:
+            run.events.put({"event": "error", "data": {"message": "深度分析未能完成，请重新运行。"}})
+        finally:
+            run.finished.set()
+            run.events.put(None)
+
+    Thread(target=work, daemon=True, name="deep-research-" + run.id[:8]).start()
+
+
+async def deep_research_events(config, question, *, run=None, disconnected=None, **options):
+    run = run or ResearchRun(config)
+    start_analysis(config, run, question, options)
+    try:
+        yield {
+            "event": "status",
+            "data": {"stage": "research_started", "message": "正在准备深度分析", "run_id": run.id},
+        }
+        while not run.stop.is_set():
+            if disconnected and await disconnected():
+                break
+            try:
+                item = await asyncio.to_thread(run.events.get, True, 0.20)
+            except Empty:
+                continue
+            if item is None or run.stop.is_set():
+                break
+            yield item
+    finally:
+        run.stop.set()

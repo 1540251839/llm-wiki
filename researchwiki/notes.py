@@ -30,7 +30,7 @@ def _note(row):
 
 
 def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
-    query = "SELECT id,title,origin,question,created_at,updated_at,evidence_refs FROM research_notes "
+    query = "SELECT id,title,origin,research_mode,question,created_at,updated_at,evidence_refs FROM research_notes "
     params = []
     if stable_id is not None:
         query += "WHERE id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?) "
@@ -41,7 +41,7 @@ def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
     for row in rows:
         record = _note({**dict(row), "content": "", "original_answer": ""})
         items.append({key: record[key] for key in (
-            "id", "title", "origin", "question", "created_at", "updated_at", "source_ids",
+            "id", "title", "origin", "research_mode", "question", "created_at", "updated_at", "source_ids",
             "review_status"
         )} | {"evidence_count": len(record["evidence_refs"])})
     return items
@@ -137,7 +137,9 @@ def _verified_evidence(db, config, citations):
 
 
 def create_note(db, config, *, title: str, content: str, origin: str,
-                question: str = "", citations=None, wiki_page_keys=()):
+                question: str = "", citations=None, wiki_page_keys=(), research_mode="normal"):
+    if research_mode not in {"normal","deep"}:
+        raise ValueError("研究模式无效")
     if origin not in ("human", "ai"):
         raise ValueError("笔记来源类型无效")
     if not title.strip() or not content.strip():
@@ -148,10 +150,10 @@ def create_note(db, config, *, title: str, content: str, origin: str,
     now, note_id = _now(), uuid.uuid4().hex
     with db.conn:
         db.conn.execute(
-            "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO research_notes(id,title,content,origin,question,original_answer,evidence_refs,created_at,updated_at,research_mode) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
             (note_id, title.strip(), content, origin, question if origin == "ai" else "",
-             content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now)
+             content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now, research_mode)
         )
         _set_wiki_pages(db, note_id, wiki_page_keys)
         return get_note(db, note_id)

@@ -17,6 +17,7 @@ WikiPageKey = Annotated[str, Field(pattern=r"^(paper:[0-9a-f]{64}|(method|datase
 class NoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=40000)
+    research_mode: Literal["normal","deep"] = "normal"
     origin: Literal["human", "ai"] = "human"
     question: str = Field(default="", max_length=4000)
     citations: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
