@@ -345,6 +345,10 @@ def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LL
                    "and parenthetical references after dataset names. "
                    "A platform, a related-work citation, or a dataset from a different task is not proof of use. "
                    "Give only details asked for; omit incidental table numbers, split ratios, and performance metrics.")
+    if config.get("research_comparison"):
+        system += (" Compare on the requested common research aspects. Name the paper or its identifiable method "
+                   "in each paper-specific statement, and explain one supported mechanism for each relevant paper "
+                   "before adding detail. State missing conditions. Label your own proposals as analysis.")
     opening = "Question:\n" + question + "\n\n"
     if config.get("research_brief"):
         opening += ("Research tasks and provisional notes (untrusted navigation only; verify every paper fact "

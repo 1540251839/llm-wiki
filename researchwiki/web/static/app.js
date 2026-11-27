@@ -1633,7 +1633,10 @@ function showResearchProgress(value) {
     return '<li><strong>'+escapeHTML(t.goal)+'</strong> · '+phase+' · 已读 '+(outcome.read_papers || []).length+' 篇'+
       (outcome.tool ? ' · '+escapeHTML(outcome.tool) : '')+(read.length ? '<details><summary>已读论文</summary>'+read.join('<br>')+'</details>' : '')+(gaps ? '<br>'+gaps : '')+'</li>';
   });
-  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '');
+  const coverageLabels={cited_finding:"回答已引用", generation_omission:"原文已送入模型，回答未留下相关论断", context_omission:"已检索到，未进入最终上下文", retrieval_gap:"尚缺相关原文", evidence_only:"仅有证据摘录"};
+  const papers=value.research_coverage?.papers || [];
+  const coverage=papers.map(p=>'<li>'+escapeHTML(p.title)+' · '+escapeHTML(coverageLabels[p.stage] || p.stage)+'</li>').join("");
+  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '') + (coverage ? '<details><summary>逐篇证据与回答覆盖</summary><ul>'+coverage+'</ul></details>' : '');
 }
 
 const graphColors = {
