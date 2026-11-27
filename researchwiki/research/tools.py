@@ -24,40 +24,59 @@ TOOLS = {
 SECTIONS = {"methods", "overview", "module", "experiments", "limitations", "detailed", "transfer"}
 
 
+_SINGULAR_PAPER = re.compile(
+    r"这(?:一)?篇|那(?:一)?篇|该(?:篇?论文|研究|文)|这项研究|\b(?:this|that|the selected) (?:paper|study|article)\b",
+    re.I,
+)
+_PAPER_REFERENCE = re.compile(
+    r"这些(?:论文|文章|研究)|这[两二三几]篇|上述(?:论文|研究|文章)|它们|这几个研究"
+    r"|\b(?:these|those|the selected) (?:papers|studies|articles)\b|^\s*(?:they|their)\b",
+    re.I,
+)
+
+
 def resolve_scope(db, question, selection, history=()):
     return resolve_scope_with_origin(db, question, selection, history)[0]
 
 
 def resolve_scope_with_origin(db, question, selection, history=()):
-    """Keep an explicit source boundary even when it happens to cover the whole library."""
+    """A named selection remains a hard boundary through consecutive paper references."""
     papers = {
         p["id"]: p["title"] for p in db.list_papers(page_size=100000)["items"] if p["status"] != "DELETED"
     }
-    named, _ = _named_source(db, question)
-    origin = "selected" if selection is not None else "named" if named else "library"
-    quoted = re.findall(r"《([^》]+)》", question)
-    for title in quoted:
-        exact = {sid for sid, known in papers.items() if title.strip().casefold() == known.strip().casefold()}
-        matched, _ = _named_source(db, title)
-        if not exact and not matched:
-            return {}, "unresolved"
-        if selection is None:
-            origin = "named"
-        named = set(named) | exact | set(matched)
-    if (
-        (selection is None or len(selection) != 1)
-        and not named
-        and history
-        and re.search(r"这篇|这些论文|该文|this paper|these papers", question, re.I)
-    ):
-        named, _ = _named_source(db, history[-1].get("question", ""))
-        if named and selection is None:
-            origin = "history"
-    singular = re.search(r"这篇论文|该篇论文|this (?:paper|study)|the selected paper", question, re.I)
-    if not named and (
-        (singular and (selection is None or len(selection) != 1)) or re.search(r"《[^》]+》", question)
-    ):
+
+    def titles_in(text):
+        named, _ = _named_source(db, text)
+        named = set(named or ())
+        for title in re.findall(r"《([^》]+)》", text):
+            exact = {
+                sid for sid, known in papers.items() if title.strip().casefold() == known.strip().casefold()
+            }
+            matched, _ = _named_source(db, title)
+            if not exact and not matched:
+                return None
+            named.update(exact or matched)
+        return named
+
+    named = titles_in(question)
+    if named is None:
         return {}, "unresolved"
+    origin = "selected" if selection is not None else "named" if named else "library"
+    singular = _SINGULAR_PAPER.search(question)
+    if not named and (singular or _PAPER_REFERENCE.search(question)):
+        if selection is None:
+            for turn in reversed(history):
+                prior = turn.get("question", "")
+                named = titles_in(prior)
+                if named:
+                    origin = "history"
+                    break
+                if named is None or not (_SINGULAR_PAPER.search(prior) or _PAPER_REFERENCE.search(prior)):
+                    break
+            if not named or (singular and len(named) != 1):
+                return {}, "unresolved"
+        elif singular and len(selection) != 1:
+            return {}, "unresolved"
     allowed = set(papers) if selection is None else set(selection) & papers.keys()
     if named:
         allowed.intersection_update(named)

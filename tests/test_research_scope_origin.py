@@ -82,3 +82,27 @@ def test_deep_planner_receives_only_authorized_wiki_aliases(library, monkeypatch
                     cfg, db, "q", 5, scope, source_ids=selected, source_only_terms=strict
                 )
             assert seen.intersection({"alias Scoped Method", "alias Unrelated Dataset"}) == expected
+
+
+def test_consecutive_followups_stop_at_a_new_topic_and_respect_current_selection(library):
+    cfg, ids = library
+    first, second = ids
+    with closing(Database(cfg.db_path, readonly=True)) as db:
+
+        def resolved(question, history, selection=None):
+            rows, origin = resolve_scope_with_origin(
+                db, question, selection, [{"question": q} for q in history]
+            )
+            return {sid for sid, _ in rows.values()}, origin
+
+        chain = ["Independent Encoder Study 的模型？", "这些论文的方法如何？"]
+        assert resolved("这些论文的结果？", chain) == ({first}, "history")
+        assert resolved("这些论文的结果？", chain + ["另一个话题是什么？"]) == (set(), "unresolved")
+        assert resolved("这些论文的结果？", []) == (set(), "unresolved")
+        assert resolved("这些论文的结果？", chain + ["《Unknown study》"]) == (set(), "unresolved")
+        assert resolved("这些论文的结果？", chain, [second]) == ({second}, "selected")
+        assert resolved("这些论文的结果？", [], ids) == (set(ids), "selected")
+        assert resolved("这篇论文的结果？", ["Independent Encoder Study 和 Restricted Benchmark Study"]) == (
+            set(),
+            "unresolved",
+        )
