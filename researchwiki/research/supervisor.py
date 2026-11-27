@@ -20,7 +20,7 @@ from .coverage import assess, gap_target, coverage_record
 from .prompts import PLAN
 from .researcher import investigate
 from .runtime import ResearchRun, ResearchClient, Cancelled
-from .tools import resolve_scope, ResearchTools
+from .tools import resolve_scope_with_origin, ResearchTools
 
 
 def make_plan(config, run, question, catalog, history, scope):
@@ -166,20 +166,14 @@ def run_analysis(
             )
         )
     with closing(Database(config.db_path, readonly=True)) as db:
-        catalog = resolve_scope(db, question, source_ids, history)
+        catalog, scope_origin = resolve_scope_with_origin(db, question, source_ids, history)
         # Keep planning prompts bounded; the shortlist is always drawn from the authorized scope.
         authorized_count = len(catalog)
-        resolve_named = source_ids is None and authorized_count < db.list_papers(page_size=1)["total"]
-        if len(catalog) > 24 and source_ids is None:
-            # Only an implicit whole-library scope can be shortened for planning.
-            available = db.list_papers(page_size=1)["total"]
-            if authorized_count == available:
-                ranked = ResearchTools(config, db, run, catalog, evidence_scope).discover(
-                    question, 24, whole_library=True
-                )
-                keys = list(dict.fromkeys([*ranked, *catalog]))[:24]
-            else:
-                keys = list(catalog)
+        if scope_origin == "library" and len(catalog) > 24:
+            ranked = ResearchTools(config, db, run, catalog, evidence_scope).discover(
+                question, 24, whole_library=True
+            )
+            keys = list(dict.fromkeys([*ranked, *catalog]))[:24]
             catalog = {h: catalog[h] for h in keys}
     run.scope = frozenset(sid for sid, _ in catalog.values())
     if not run.scope:
@@ -196,7 +190,7 @@ def run_analysis(
             }
         ]
         parallel = False
-    if source_ids is not None or resolve_named:
+    if scope_origin != "library":
         targets = [sid for sid, _ in catalog.values()]
     if coverage and targets:
         assigned = {h for t in tasks for h in t["catalog"]}
@@ -206,6 +200,7 @@ def run_analysis(
                 task["catalog"] = {**task["catalog"], h: paper}
     trace = {
         "evidence_scope": evidence_scope,
+        "scope_origin": scope_origin,
         "authorized_papers": authorized_count,
         "shortlisted_papers": len(catalog),
         "goal": goal,
@@ -366,7 +361,7 @@ def run_analysis(
         "top_k": top_k or config.top_k,
         "wiki_language": config.wiki_language,
         "source_ids": sorted(run.scope),
-        "source_restricted": source_ids is not None or policy == "grounded",
+        "source_restricted": scope_origin != "library" or policy == "grounded",
         "deep_grounded": policy == "grounded",
         "reading_background": policy == "augmented" and requested_analysis and not paper_only(question, {}),
         "research_intent": intent,
@@ -396,12 +391,14 @@ def run_analysis(
                 ]
             if len(current) != len(final_hits):
                 hits = current
+                _, needs = assess(question, tasks, hits, targets, top_k or config.top_k)
+                opts["evidence_needs"] = needs if coverage else []
                 context = []
-                result = next(
-                    e["data"]
-                    for e in answer_events(question, current, None, context_config=opts)
-                    if e["event"] == "result"
-                )
+                for fallback in answer_events(question, current, None, context_config=opts):
+                    if fallback["event"] == "sources":
+                        context = fallback["data"]["sources"]
+                    elif fallback["event"] == "result":
+                        result = fallback["data"]
                 result["reason"] = "research_sources_changed"
             return finish(result)
     raise RuntimeError("研究流程缺少最终结果")

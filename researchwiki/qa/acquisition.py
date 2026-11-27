@@ -1,5 +1,7 @@
 """Read-only paper evidence acquisition shared by regular questions and research tools."""
 
+import json
+
 from .query import REFERENCE, plan_question
 from .retrieval import retrieve_plan
 
@@ -22,13 +24,18 @@ def acquire_evidence(
     """Return verified candidates without generating an answer or opening another connection."""
     if evidence_scope not in {"hybrid", "wiki", "raw"}:
         raise ValueError("Unknown evidence scope")
-    aliases = (
-        ()
-        if evidence_scope == "raw" and source_only_terms
-        else db.conn.execute(
-            "SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'"
+    alias_sql = "SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'"
+    if source_only_terms and (evidence_scope == "raw" or source_ids == []):
+        aliases = ()
+    elif source_only_terms and source_ids is not None:
+        aliases = db.conn.execute(
+            alias_sql + """ AND EXISTS (
+              SELECT 1 FROM page_sources ps WHERE ps.page_id=p.id
+              AND ps.source_id IN (SELECT value FROM json_each(?)))""",
+            (json.dumps(source_ids),),
         )
-    )
+    else:
+        aliases = db.conn.execute(alias_sql)
     titles = []
     for sid in source_ids or ():
         paper = db.get_paper(sid)

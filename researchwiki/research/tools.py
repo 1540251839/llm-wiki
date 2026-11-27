@@ -25,16 +25,24 @@ SECTIONS = {"methods", "overview", "module", "experiments", "limitations", "deta
 
 
 def resolve_scope(db, question, selection, history=()):
+    return resolve_scope_with_origin(db, question, selection, history)[0]
+
+
+def resolve_scope_with_origin(db, question, selection, history=()):
+    """Keep an explicit source boundary even when it happens to cover the whole library."""
     papers = {
         p["id"]: p["title"] for p in db.list_papers(page_size=100000)["items"] if p["status"] != "DELETED"
     }
     named, _ = _named_source(db, question)
+    origin = "selected" if selection is not None else "named" if named else "library"
     quoted = re.findall(r"《([^》]+)》", question)
     for title in quoted:
         exact = {sid for sid, known in papers.items() if title.strip().casefold() == known.strip().casefold()}
         matched, _ = _named_source(db, title)
         if not exact and not matched:
-            return {}
+            return {}, "unresolved"
+        if selection is None:
+            origin = "named"
         named = set(named) | exact | set(matched)
     if (
         (selection is None or len(selection) != 1)
@@ -43,15 +51,18 @@ def resolve_scope(db, question, selection, history=()):
         and re.search(r"这篇|这些论文|该文|this paper|these papers", question, re.I)
     ):
         named, _ = _named_source(db, history[-1].get("question", ""))
+        if named and selection is None:
+            origin = "history"
     singular = re.search(r"这篇论文|该篇论文|this (?:paper|study)|the selected paper", question, re.I)
     if not named and (
         (singular and (selection is None or len(selection) != 1)) or re.search(r"《[^》]+》", question)
     ):
-        return {}
+        return {}, "unresolved"
     allowed = set(papers) if selection is None else set(selection) & papers.keys()
     if named:
         allowed.intersection_update(named)
-    return {f"P{i}": (sid, papers[sid]) for i, sid in enumerate(sorted(allowed), 1)}
+    catalog = {f"P{i}": (sid, papers[sid]) for i, sid in enumerate(sorted(allowed), 1)}
+    return catalog, origin
 
 
 class ResearchTools:
