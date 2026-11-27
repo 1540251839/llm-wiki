@@ -27,7 +27,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "database": {"path": "./data/researchwiki.db"},
     "qa": {"answer_policy": "augmented", "fallback_strategy": "model",
            "allow_general_knowledge": True, "strict_paper_facts": True,
-           "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete", "compact_review": False, "research_coverage": False},
+           "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete",
+           "compact_review": False, "research_coverage": False, "research_max_tokens": None},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -266,6 +267,9 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.citation_repair_attempts must be 0 or 1")
     if type(qa["research_coverage"]) is not bool:
         raise ValueError("qa.research_coverage must be boolean")
+    token_cap = qa["research_max_tokens"]
+    if token_cap is not None and (type(token_cap) is not int or token_cap < 1):
+        raise ValueError("qa.research_max_tokens must be null or a positive integer")
     if qa["paper_reading"] not in {"off", "sections", "planned", "complete"}:
         raise ValueError("qa.paper_reading must be off, sections, planned or complete")
     if qa["augmented_variant"] not in ("B1", "B2", "B3", "B4", "B5"):

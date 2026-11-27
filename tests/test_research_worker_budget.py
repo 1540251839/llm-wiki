@@ -14,6 +14,18 @@ from researchwiki.research.tools import ResearchTools, resolve_scope
 from test_deep_research import library
 
 
+def test_workspace_budget_applies_on_normal_deep_run_construction(tmp_path):
+    path = tmp_path / "config.yaml"
+    assert ResearchRun(load_config(tmp_path)).max_tokens is None
+    path.write_text("qa:\n  research_max_tokens: 42000\n")
+    cfg = load_config(tmp_path)
+    assert ResearchRun(cfg).max_tokens == 42000
+    assert ResearchRun(cfg, max_tokens=26000).max_tokens == 26000
+    path.write_text("qa:\n  research_max_tokens: false\n")
+    with pytest.raises(ValueError, match="research_max_tokens"):
+        load_config(tmp_path)
+
+
 def test_concurrent_reservation_and_transport_accounting(tmp_path, monkeypatch):
     cfg = load_config(tmp_path)
     run = ResearchRun(cfg, max_tokens=1200)

@@ -29,8 +29,8 @@ class ResearchRun:
         self.started = time.monotonic()
         self.max_requests = min(12, max_requests)
         self.max_tools = min(10, max_tools)
-        self.max_tokens = max_tokens
-        if max_tokens is not None and (type(max_tokens) is not int or max_tokens <= 0):
+        self.max_tokens = config.qa.get("research_max_tokens") if max_tokens is None else max_tokens
+        if self.max_tokens is not None and (type(self.max_tokens) is not int or self.max_tokens <= 0):
             raise ValueError("max_tokens must be a positive integer")
         self.token_holds = self.tokens_charged = self.unknown_usage = 0
         self.submissions = set()
