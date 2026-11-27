@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from uuid import UUID
+from starlette.concurrency import run_in_threadpool
+
 import hashlib
 import json
 import logging
@@ -54,6 +57,8 @@ class AskTurn(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
+    research_mode: str = Field(default="normal", pattern="^(normal|deep)$")
+    run_id: Optional[UUID] = None
     answer_policy: Optional[str] = Field(default=None, pattern="^(augmented|grounded)$")
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
     evidence_scope: str = Field(default="hybrid", pattern="^(hybrid|wiki|raw)$")
@@ -1251,15 +1256,78 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         results = do_search(config, q, top_k=top_k)
         return {"items": [_public_search_result(config, item) for item in results], "total": len(results)}
 
+    from ..research.runtime import ResearchRun
+    from ..research.supervisor import deep_research_events
+
+    active_research = {}
+
+    def begin_research(request):
+        run = ResearchRun(config, request.run_id)
+        for key, prior in list(active_research.items()):
+            if prior.finished.is_set() and prior.stop.is_set():
+                active_research.pop(key, None)
+        if run.id in active_research:
+            raise HTTPException(409, "此研究任务正在运行")
+        active_research[run.id] = run
+        return run
+
+    def release_research(run):
+        run.stop.set()
+        if run.finished.is_set() and active_research.get(run.id) is run:
+            active_research.pop(run.id, None)
+
+    @app.post("/api/ask/runs/{run_id}/cancel")
+    async def cancel_research(run_id: UUID):
+        run = active_research.get(str(run_id))
+        if run is None:
+            raise HTTPException(404, "此研究任务已经结束或不存在")
+        run.stop.set()
+        return {"run_id": run.id, "status": "cancelling"}
+
+    async def research_events(request, http, run):
+        try:
+            async for item in deep_research_events(
+                config, request.question, run=run, disconnected=http.is_disconnected, **request.options()
+            ):
+                if item["event"] == "result":
+                    item = {"event": "result", "data": _public_answer(config, item["data"], request.question)}
+                yield item
+        finally:
+            release_research(run)
+
     @app.post("/api/ask")
-    def ask(request: AskRequest) -> Dict[str, Any]:
-        result = do_ask_with_metadata(config, request.question, **request.options())
+    async def ask(request: AskRequest, http: Request) -> Dict[str, Any]:
+        if request.research_mode == "deep":
+            run = begin_research(request)
+            async for item in research_events(request, http, run):
+                if item["event"] == "result":
+                    return item["data"]
+                if item["event"] == "error":
+                    raise HTTPException(503, item["data"]["message"])
+            raise HTTPException(409, "深度科研分析已停止")
+        result = await run_in_threadpool(do_ask_with_metadata, config, request.question, **request.options())
         return _public_answer(config, result, request.question)
 
     @app.post("/api/ask/stream")
-    def ask_stream(request: AskRequest) -> StreamingResponse:
+    async def ask_stream(request: AskRequest, http: Request) -> StreamingResponse:
         def event(name: str, payload: Dict[str, Any]) -> str:
             return "event: " + name + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
+
+        if request.research_mode == "deep":
+            run = begin_research(request)
+
+            async def stream():
+                try:
+                    async for item in research_events(request, http, run):
+                        yield event(item["event"], item["data"])
+                finally:
+                    release_research(run)
+
+            return StreamingResponse(
+                stream(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
 
         def generate() -> Iterator[str]:
             yield event("status", {"stage": "retrieval", "message": {"hybrid": "正在检索 Wiki 与原文证据", "wiki": "正在检索 Wiki 证据", "raw": "正在检索论文原文"}[request.evidence_scope]})
