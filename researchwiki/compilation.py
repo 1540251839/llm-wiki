@@ -737,7 +737,7 @@ class CompilationService:
             content = content.replace(NOTE_END, addition + NOTE_END, 1)
         return content
 
-    def refresh_article(self, page_id, model):
+    def refresh_article(self, page_id, model, *, force_refresh=False):
         scope = {page_id[6:]} if page_id.startswith("paper:") else None
         sources, _, diagnostics = self._sources(source_ids=scope)
         if any(issue["severity"]=="error" for issue in diagnostics):
@@ -745,7 +745,7 @@ class CompilationService:
         spec = next((s for s in self._specs(sources) if s["id"] == page_id), None)
         if not spec or spec["type"] not in refine.FIELDS:
             raise ValueError("找不到当前可综合的 Wiki 页面。")
-        return refine.generate(self.config, spec, model)
+        return refine.generate(self.config, spec, model, force_refresh=force_refresh)
 
     def refresh_related_articles(self, source_id, model):
         """Only revisit previously generated entity articles affected by this deep read."""

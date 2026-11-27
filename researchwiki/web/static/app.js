@@ -829,7 +829,7 @@ const wikiQuestions = {
 
 function renderWikiReading(markdown, type, granularity = "standard") {
   const primary = {
-    paper: /^(研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
+    paper: /^(核心概述|方法原理|局限与适用范围|研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
     method: /^(知识概览|核心知识点?|方法定义|基本原理|方法来源|论文应用|改进与变体|评价与适用条件|文献分歧|经确认的跨论文知识|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
     dataset: /^(知识概览|核心知识点?|数据集简介|来源与任务|版本与子集|规模、类别与模态|各研究的数据划分|评价指标|论文中的实际用途|文献记录的局限|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
     topic: /^(知识概览|核心知识点?|本库研究概述|核心研究问题|技术路线与代表论文|路线对照|文献明确指出的局限|待验证的开放问题|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
@@ -844,7 +844,7 @@ function renderWikiReading(markdown, type, granularity = "standard") {
     const end = matches[index + 1]?.index ?? body.length;
     const section = body.slice(start, end).trim();
     const content = renderMarkdown(section, true, "wiki");
-    const supplementary = /^(原文摘要|字段级出处|原文来源|来源证据|证据说明|关键词)/.test(name);
+    const supplementary = /^(更多已核对知识|原文摘要|字段级出处|原文来源|来源证据|证据说明|关键词)/.test(name);
     return supplementary || (compact && !primary[type].test(name))
       ? `<details class="wiki-supplement"><summary>${escapeHTML(name)}</summary><div class="prose">${content}</div></details>`
       : `<section class="wiki-section"><h3>${escapeHTML(name)}</h3><div class="prose">${content}</div></section>`;
@@ -934,8 +934,8 @@ async function openWikiPage(button, expectedKey) {
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
     const displayTitle = page.display_title || page.title;
     const sourceCount = wikiSourceCount(page.sources || []);
-    const refineLabel = page.type === "topic" && state.modelConfigured && sourceCount >= 2
-      ? "生成或更新跨论文综述" : "生成或更新知识综合";
+    const forceRefine = page.refinement_status === "current";
+    const refineLabel = forceRefine ? "重新综合（调用模型）" : "生成知识综合";
     const nativeTitle = displayTitle !== page.title ? `<p class="wiki-original-title">原始名称：${escapeHTML(page.title)}</p>` : "";
     root.innerHTML = `
       <header class="wiki-reading-header">
@@ -1025,7 +1025,7 @@ async function openWikiPage(button, expectedKey) {
       buttonRef.disabled = true;
       buttonRef.textContent = "正在综合并核对原文…";
       try {
-        const result = await api(`/api/wiki/pages/${encodeURIComponent(page.id)}/refine`, {method:"POST"});
+        const result = await api(`/api/wiki/pages/${encodeURIComponent(page.id)}/refine`, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({force_refresh: forceRefine})});
         toast(`${result.status === "cached" ? "已复用综合" : "已更新综合"} · ${result.items} 项已核对`);
         if (request === state.wiki.detailRequest) await openWikiPage(button);
       } catch (err) { toast(err.message); }

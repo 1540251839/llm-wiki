@@ -311,7 +311,7 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
     return result
 
 
-def refine_topic_batches(config, spec, model, run, trace=None):
+def refine_topic_batches(config, spec, model, run, trace=None, *, force_refresh=False):
     """Map source pairs, resume verified batches, then compare their cited originals."""
     from ..wiki import refine
 
@@ -329,11 +329,11 @@ def refine_topic_batches(config, spec, model, run, trace=None):
             "spans": checkpoint_digest(refs),
             "context": refine.identity(config, part),
         }
-        entry, _ = checkpoint.read(
-            "analysis",
-            key,
-            lambda e: isinstance(e.get("items"), list) and bool(e["items"]),
-        )
+        entry = None
+        if not force_refresh:
+            entry, _ = checkpoint.read(
+                "analysis", key, lambda e: isinstance(e.get("items"), list) and bool(e["items"])
+            )
         if entry is None:
             details = {} if trace is not None else None
             entry = run(config, part, model, inputs, details)

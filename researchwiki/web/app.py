@@ -10,7 +10,7 @@ import re
 import threading
 from urllib.parse import urlparse, urlencode
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Annotated, Any, Dict, Iterator, List, Optional, Union
 
@@ -37,6 +37,7 @@ from ..parsing.registry import available_parsers, parse_for_paper
 from ..retrieval.search import fusion_settings
 from ..secrets import read_deepseek_key, save_deepseek_key, delete_deepseek_key
 from ..wiki.manager import parse_frontmatter
+from ..wiki.refine import ModelRequired, published_evidence_current
 from ..wiki.governance import EntityGovernanceService, GovernanceConflict
 from ..verification import ClaimsService
 
@@ -79,6 +80,10 @@ class AskRequest(BaseModel):
                 **({"answer_policy": self.answer_policy} if self.answer_policy is not None else {}),
                 **({"evidence_strategy": self.evidence_strategy} if self.evidence_strategy is not None else {}),
                 **({"experiment_ids": self.experiment_ids} if self.experiment_ids is not None else {})}
+
+
+class WikiRefineRequest(BaseModel):
+    force_refresh: bool = False
 
 
 class ClaimReviewRequest(BaseModel):
@@ -919,10 +924,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             _INGEST_LOCK.release()
 
     @app.post("/api/wiki/pages/{page_id}/refine")
-    def refine_wiki_page(page_id: int):
+    def refine_wiki_page(page_id: int, request: Optional[WikiRefineRequest] = None):
         model = LLMClient(config.llm)
-        if not model.enabled:
-            raise HTTPException(409, "生成知识综合需要配置模型。")
         if not _INGEST_LOCK.acquire(blocking=False):
             raise HTTPException(409, "资料库正在更新，请稍后重试。")
         try:
@@ -934,12 +937,15 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             if not page:
                 raise HTTPException(404, "页面不存在")
             service = CompilationService(config)
-            article = service.refresh_article(parse_frontmatter(page["content"]).get("id", ""), model)
+            article = service.refresh_article(parse_frontmatter(page["content"]).get("id", ""), model,
+                                              force_refresh=bool(request and request.force_refresh))
             report = service.run()
             if report["status"] != "succeeded":
                 raise HTTPException(409, "综合已缓存，请检查编译诊断。")
             rebuild(config)
             return {"status":article["status"],"items":len(article["items"]),"rejected":article["rejected"]}
+        except ModelRequired as exc:
+            raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except (RuntimeError, OSError) as exc:
@@ -1096,6 +1102,10 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         compiled_page = next((item for item in CompilationService(config).manifest().get("pages", []) if item["path"] == page["path"]), {})
         if any(not is_current_support(c) for c in compiled_page.get("claims", []) if isinstance(c, dict)):
             raise HTTPException(409, "本页含旧验证规则发布的论断，请运行 rw compile 重新核验论文后阅读。")
+        if compiled_page.get("refined_evidence"):
+            with closing(Database(config.db_path, readonly=True)) as current:
+                if not published_evidence_current(config, current, compiled_page["refined_evidence"]):
+                    raise HTTPException(409, "本页综合的原文或论断已变化，请先重新编译 Wiki。")
         claim_order = {item["claim_id"]: index for index, item in enumerate(compiled_page.get("evidence", []), 1) if item.get("claim_id")}
         order = {str(value): index for index, value in enumerate(declared_sources, 1)}
         def citation_order(source: Dict[str, Any]) -> int:

@@ -313,3 +313,126 @@ def test_page_budget_rewards_primary_roles_over_repeated_mentions():
     selected = select_wiki_entities(paper, noisy, reg.resolve, "focused")
     assert reg.resolve("method", "Flux")["canonical_id"] in selected
     assert reg.resolve("dataset", "Main Corpus")["canonical_id"] in selected
+
+
+def test_force_refresh_replaces_only_verified_results_and_rechecks_sources(tmp_path, monkeypatch):
+    import pytest
+
+    cfg = load_config(tmp_path)
+    doc = tmp_path / "study.md"
+    doc.write_text(
+        "# A Directional Encoder\n## Abstract\nThe encoder combines both directions.\n"
+    )
+    sid = hashlib.sha256(doc.read_bytes()).hexdigest()
+    ingest(cfg, doc, quality_mode="basic")
+    key = "paper:" + sid
+    service = CompilationService(cfg)
+    model = PaperWriter()
+    service.refresh_article(key, model)
+    file = next(refine.cache_dir(cfg, key).glob("*.json"))
+    original = file.read_bytes()
+
+    class Failure(PaperWriter):
+        def generate(self, *args, **kwargs):
+            raise RuntimeError("provider unavailable")
+
+    with pytest.raises(RuntimeError):
+        service.refresh_article(key, Failure(), force_refresh=True)
+    assert file.read_bytes() == original
+    assert service.refresh_article(key, model)["status"] == "cached" and model.calls == 2
+    assert service.run()["status"] == "succeeded"
+    rebuild(cfg)
+    monkeypatch.setattr("researchwiki.web.app.LLMClient", lambda *_: model)
+    with TestClient(create_app(tmp_path)) as api:
+        pages = api.get("/api/wiki/pages").json()["items"]
+        page_url = "/api/wiki/pages/" + str(pages[0]["id"])
+        assert api.post(page_url + "/refine").json()["status"] == "cached"
+        assert (
+            api.post(page_url + "/refine", json={"force_refresh": True}).json()["status"]
+            == "generated"
+        )
+        assert model.calls == 4
+        assert api.get(page_url).status_code == 200
+        src = next((cfg.root / "raw/papers").glob("*"))
+        src.write_text("A changed source.")
+        assert api.get(page_url).status_code == 409
+        assert api.post(page_url + "/refine", json={"force_refresh": True}).status_code == 422
+
+
+def test_soft_budget_keeps_method_steps_and_supplemental_evidence_reachable():
+    items = []
+    for i, label in enumerate(
+        (
+            "Input encoding",
+            "Sparse projection",
+            "Local pooling",
+            "Global decoding",
+            "Reconstruction",
+            "Calibration",
+            "Cross-modal matching",
+        )
+    ):
+        quote = f"{label} computes the {label} representation"
+        ref = {
+            "source_id": "a",
+            "parser_id": "txt",
+            "parser_version": "1",
+            "page_number": 1,
+            "char_start": i * 100,
+            "char_end": i * 100 + len(quote),
+            "section": label,
+            "evidence_text": quote,
+        }
+        items.append({"field": "method_components", "text": quote, "refs": [ref]})
+    for word in ("precision", "recall", "latency", "runtime"):
+        ref = {**items[0]["refs"][0], "page_number": len(items)}
+        items.append(
+            {"field": "key_findings", "text": "The authors measured " + word, "refs": [ref]}
+        )
+    items.append({**items[0], "field": "contributions"})
+    record = {"items": items}
+    chosen = refine.article_highlights(record, "paper")
+    assert all(row in chosen for row in items[:7])
+    assert items[-1] not in chosen
+    lines, spans = refine.render(record, "paper", 2, lambda x: x)
+    article = "\n".join(lines)
+    core, extra = article.split("## 更多已核对知识")
+    assert "## 方法原理" in core and "### 主要贡献" in extra
+    assert len(spans) == len(items) - 1
+    assert all(row["text"] in article for row in items)
+    assert all(f"[{i}]" in article for i in range(3, 3 + len(spans)))
+
+
+def test_forced_topic_refresh_reexecutes_verified_map_checkpoints(tmp_path):
+    from test_incremental_knowledge import add_paper, FACT
+    from researchwiki.app import initialize
+
+    cfg = load_config(tmp_path)
+    initialize(cfg)
+    for title in ("Aero", "Terra"):
+        add_paper(cfg, title, [FACT])
+    service = CompilationService(cfg)
+    service.run()
+    page = next(p for p in service.manifest()["pages"] if p["type"] == "topic")
+
+    class Writer(PaperWriter):
+        def generate(self, sys, user, **kwargs):
+            self.calls += 1
+            data = json.loads(user)
+            if "items" in data:
+                return json.dumps(
+                    {
+                        "reviews": [
+                            {"item": 1, "supported": True, "refs": data["items"][0]["refs"]}
+                        ]
+                    }
+                )
+            ref = next(e["id"] for e in data["originals"] if FACT in e["text"])
+            return json.dumps({"items": [{"field": "routes", "text": FACT, "refs": [ref]}]})
+
+    writer = Writer()
+    first = service.refresh_article(page["id"], writer)
+    assert first["items"] and writer.calls == 2
+    assert service.refresh_article(page["id"], writer)["status"] == "cached"
+    second = service.refresh_article(page["id"], writer, force_refresh=True)
+    assert second["items"] == first["items"] and writer.calls == 4

@@ -215,6 +215,22 @@ one operation, and its purpose if stated. Keep bibliographic details and inciden
 Do not present competing approaches as the authors' innovations. Write an overview and method_overview
 with different roles (problem/insight versus architecture); avoid repeating their content."""
 
+# Editorial guidance changes the next draft. It does not invalidate an already
+# attributed article whose sources, facts, language and model are still current.
+WIKI_PAPER_OUTLINE = """
+Plan the article around what a reader needs to understand, then return the supported prose in
+reading order. Lead with the research problem and main insight together; use research_problem
+only for a distinct, necessary question. Walk through the actual method in order, connecting
+each component's input and operation to its role in the next step. Name the module so the
+description can stand on its own when cited. Mark a method_components item with essential=true only
+if removing it would leave a gap in the method sequence; incidental settings can be omitted from the lead. Put novelty in contributions only when it adds a
+specific distinction not already explained in the method. Preserve conditions of key findings
+and the authors' stated scope. Read across sections and remove restatements before submitting;
+keep the closest original references with every remaining assertion. Omit empty sections.
+Use as many points as the design needs, without per-section quotas. No generic transitions,
+repeated title sentences, or additional unsourced summaries."""
+
+
 WIKI_ENTITY_INSTRUCTIONS = {
     "method": """Write a short article about the NAMED method only. Distinguish its documented original
 definition from uses, extensions and criticism in individual papers. Never infer original authorship from
