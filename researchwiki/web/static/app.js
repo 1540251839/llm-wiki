@@ -935,7 +935,8 @@ async function openWikiPage(button, expectedKey) {
     const displayTitle = page.display_title || page.title;
     const sourceCount = wikiSourceCount(page.sources || []);
     const forceRefine = page.refinement_status === "current";
-    const refineLabel = forceRefine ? "重新综合（调用模型）" : "生成知识综合";
+    const synthesisName = page.type === "topic" && state.modelConfigured && sourceCount >= 2 ? "跨论文综述" : "知识综合";
+    const refineLabel = forceRefine ? `重新生成${synthesisName}（调用模型）` : `生成${synthesisName}`;
     const nativeTitle = displayTitle !== page.title ? `<p class="wiki-original-title">原始名称：${escapeHTML(page.title)}</p>` : "";
     root.innerHTML = `
       <header class="wiki-reading-header">
