@@ -33,6 +33,8 @@ class ResearchRun:
         self.context_limit = max(8000, min(1000000, int(config.retrieval.get("max_context_chars", 48000))))
         self.requests = self.tools = self.prompt_chars = 0
         self.usage = {"prompt_tokens": 0, "completion_tokens": 0}
+        self.external = {}
+        self.queries = 0
         self.calls = []
         self.trace = []
         self.registry = {}
@@ -54,6 +56,23 @@ class ResearchRun:
             self.requests += 1
             self.prompt_chars += size
 
+    def reserve_external(self, kind, size):
+        """Charge an actual optional embedding/rerank HTTP request before dispatch."""
+        self.reserve(kind, size)
+        with self.lock:
+            entry = self.external.setdefault(kind, {"requests": 0, "reported_tokens": 0, "usage_reports": 0})
+            entry["requests"] += 1
+
+    def record_external_usage(self, kind, usage):
+        if not isinstance(usage, dict):
+            return
+        tokens = usage.get("total_tokens", usage.get("prompt_tokens"))
+        if type(tokens) is int and tokens >= 0:
+            with self.lock:
+                self.external[kind]["reported_tokens"] += tokens
+                self.external[kind]["usage_reports"] += 1
+                self.usage["prompt_tokens"] += tokens
+
     def tool_slot(self):
         with self.lock:
             self.check()
@@ -61,12 +80,12 @@ class ResearchRun:
                 raise BudgetExceeded("本轮工具预算已用尽")
             self.tools += 1
 
-    def read_slot(self):
+    def read_slot(self, count=1):
         with self.lock:
             self.check()
-            if self.reads >= self.max_reads:
+            if self.reads + count > self.max_reads:
                 raise BudgetExceeded("本轮论文读取预算已用尽")
-            self.reads += 1
+            self.reads += count
 
     def register(self, item):
         span = item["sources"][0]
@@ -96,6 +115,8 @@ class ResearchRun:
         with self.lock:
             return {
                 "requests": self.requests,
+                "retrieval_queries": self.queries,
+                "retrieval_external": {k: dict(v) for k, v in self.external.items()},
                 "tool_calls": self.tools,
                 "read_operations": self.reads,
                 "prompt_chars": self.prompt_chars,

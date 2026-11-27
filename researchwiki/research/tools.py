@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from itertools import zip_longest
+from dataclasses import replace
+from ..qa.acquisition import acquire_evidence
 import re
 from ..qa.retrieval import _manifest_pages, _validated_span, _original_candidates, query_terms, weighted_rank
 from ..qa.paper_reading import _named_source, paper_sections
-from ..graph.retrieval import _current_claims
+from ..graph.retrieval import _current_claims, _current_hits
 from ..extraction.experiments import checked_pdf, read_cache
 from ..qa.paper_reading import _wiki_cues
 
 TOOLS = {
     "search_papers": ("query", "limit"),
+    "search_evidence": ("query", "source_id", "limit"),
     "search_original": ("query", "source_id", "limit"),
     "read_sections": ("source_id", "section", "query", "limit"),
     "read_wiki": ("page_id", "query", "limit"),
@@ -63,6 +65,59 @@ class ResearchTools:
         if scope == "raw":
             self.allowed -= {"read_wiki", "get_claims", "find_related_papers"}
 
+    def acquire(self, query, scope, ids, limit, *, expand=True):
+        if ids == []:
+            return []
+        self.run.read_slot(len(ids) if ids is not None else 1)
+        cfg = self.config
+        retrieval = {**cfg.retrieval, "evidence_strategy": "A2"}
+        for key in ("vector", "rerank"):
+            retrieval[key] = {**(retrieval.get(key) or {}), "_request_meter": self.run}
+
+        def trace(event):
+            self.run.check()
+            if event["stage"] == "parallel_retrieval" and event["status"] == "running":
+                with self.run.lock:
+                    self.run.queries += 1
+
+        hits = acquire_evidence(
+            replace(cfg, retrieval=retrieval),
+            self.db,
+            query,
+            limit,
+            scope,
+            trace,
+            source_ids=ids,
+            documents=self.documents,
+            expand=expand,
+            source_only_terms=True,
+        )
+        self.run.check()
+        return _current_hits(cfg, hits)
+
+    def discover(self, query, limit, *, whole_library=False):
+        """Rank papers using evidence in originals (including abstracts), Wiki and title hits."""
+        ids = [sid for sid, _ in self.catalog.values()]
+        if not ids:
+            return []
+        by_id = {sid: h for h, (sid, _) in self.catalog.items()}
+        hits = self.acquire(query, self.scope, None if whole_library else ids, max(limit, 8), expand=False)
+        ranks = {
+            r["id"]: 1 / (4 + rank)
+            for rank, r in enumerate(
+                weighted_rank(
+                    query, [{"id": h, "title": t, "content": t} for h, (_, t) in self.catalog.items()], limit
+                )
+            )
+        }
+        seen = set()
+        for rank, row in enumerate(hits):
+            handle = by_id.get(row["sources"][0]["source_id"])
+            if handle and handle not in seen:
+                ranks[handle] = ranks.get(handle, 0) + 1 / (2 + rank)
+                seen.add(handle)
+        return sorted(ranks, key=ranks.get, reverse=True)[:limit]
+
     def menu(self):
         return {k: list(TOOLS[k]) for k in sorted(self.allowed)}
 
@@ -98,16 +153,13 @@ class ResearchTools:
             raise ValueError("无效的 Wiki 稳定编号")
         self.run.tool_slot()
         sid = self.catalog[handle][0] if handle else None
-        if name != "search_original":
+        if name not in {"search_original", "search_papers", "search_evidence"}:
             self.run.read_slot()
         if name == "search_papers":
-            ranks = weighted_rank(
-                query, [{"title": t, "id": h, "content": t} for h, (_, t) in self.catalog.items()], limit
-            )
+            handles = self.discover(query, limit)
             papers = []
-            for r in ranks:
-                h = r["id"]
-                entry = {"paper": h, "title": r["title"]}
+            for h in handles:
+                entry = {"paper": h, "title": self.catalog[h][1]}
                 if self.scope != "raw":
                     pages = self.db.list_pages_for_source(self.catalog[h][0])
                     entry["wiki_pages"] = [
@@ -131,15 +183,9 @@ class ResearchTools:
                 if target and target["id"] in related_ids:
                     papers.append({"paper": h, "title": title})
             return {"papers": papers[:limit]}
-        if name == "search_original":
-            batches = []
-            for owner, _ in [self.catalog[handle]] if handle else self.catalog.values():
-                if batches and self.run.reads >= self.run.max_reads:
-                    break
-                self.run.read_slot()
-                rows = self.db.search_source_chunks(query, limit=limit, source_id=owner)
-                batches.append(_original_candidates(self.config, self.db, rows, {owner}, self.documents))
-            hits = [r for group in zip_longest(*batches) for r in group if r][:limit]
+        if name in {"search_original", "search_evidence"}:
+            ids = [sid] if sid else [owner for owner, _ in self.catalog.values()]
+            hits = self.acquire(query, "raw" if name == "search_original" else self.scope, ids, limit)
         elif name == "read_sections":
             result = paper_sections(
                 self.config,

@@ -14,7 +14,7 @@ from ..index.database import Database
 from ..qa.engine import answer_events
 from ..qa.augmented import paper_only
 from ..qa.query import classify_research_intent, answer_profile
-from ..qa.retrieval import _validated_span, weighted_rank
+from ..qa.retrieval import _validated_span
 from ..graph.retrieval import _current_hits
 from .prompts import PLAN
 from .researcher import investigate
@@ -144,11 +144,14 @@ def run_analysis(
         catalog = resolve_scope(db, question, source_ids, history)
         # Keep planning prompts bounded; the shortlist is always drawn from the authorized scope.
         authorized_count = len(catalog)
-        if len(catalog) > 24:
-            matches = weighted_rank(
-                question, [{"id": h, "title": t, "content": t} for h, (_, t) in catalog.items()], 24
-            )
-            keys = list(dict.fromkeys([r["id"] for r in matches] + list(catalog)))[:24]
+        if len(catalog) > 24 and source_ids is None:
+            # Only an implicit whole-library scope can be shortened for planning.
+            available = db.list_papers(page_size=1)["total"]
+            if authorized_count == available:
+                ranked = ResearchTools(config, db, run, catalog, evidence_scope).discover(question, 24, whole_library=True)
+                keys = list(dict.fromkeys([*ranked, *catalog]))[:24]
+            else:
+                keys = list(catalog)
             catalog = {h: catalog[h] for h in keys}
     run.scope = frozenset(sid for sid, _ in catalog.values())
     if not run.scope:

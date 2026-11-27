@@ -148,8 +148,11 @@ def _windows(page, start, end):
 def _wiki_cues(config, db, sid, intent):
     manifest = _manifest_pages(config)
     headings = {"核心方法", "研究问题", "主要贡献", "方法", "Methods", "Contributions"}
+    headings.update({"核心概述", "核心思想", "方法框架", "关键机制", "方法原理", "Overall idea", "Method framework",
+                     "Key mechanisms", "Core idea", "Research question", "Main contributions"})
     if intent in {"experiments", "detailed", "limitations"}:
-        headings.update({"实验信息", "模型提取的局限性", "实验结论"})
+        headings.update({"实验信息", "模型提取的局限性", "实验结论", "关键发现", "局限与适用范围", "局限与适用条件",
+                         "Key findings", "Limitations and scope"})
     for row in db.list_pages_for_source(sid):
         entry = manifest.get(row["path"], {})
         if row["type"] != "paper" or sid not in entry.get("sources", []):
