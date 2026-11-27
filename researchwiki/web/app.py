@@ -373,7 +373,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     from .structure import register_structure_routes
     register_structure_routes(app, config, _INGEST_LOCK)
     from .notes import register_note_routes
-    register_note_routes(app, config)
+    register_note_routes(app, config, _INGEST_LOCK)
     entity_governance = EntityGovernanceService(config)
     app.state.entity_governance = entity_governance
     identity_db = Database(config.db_path)

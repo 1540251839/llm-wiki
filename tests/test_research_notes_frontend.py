@@ -117,6 +117,19 @@ note.answerAction({mode:'no_evidence',answer:'No sources'},emptyHost);
   await note.openExisting("abc");
   await item("research-note-form").submit({preventDefault(){}});
   assert(!Object.hasOwn(writes[3],"wiki_page_keys"));
+  note.answerAction({mode:"partial_answer",research_mode:"deep",question:"Selected?",answer:"A [1]. B [2].",
+    statements:[{text:"A",kind:"source_fact",evidence_ids:[1]},{text:"B",kind:"source_fact",evidence_ids:[2]}],
+    sources:[{citation_index:1,provenance:[]},{citation_index:2,provenance:[]}]}, host);
+  host.node.button.click();
+  item("note-excerpt").value="1";
+  item("note-excerpt").change();
+  assert.equal(item("research-note-content").value,"B [2]");
+  item("note-kind").value="literature_fact";
+  await item("research-note-form").submit({preventDefault(){}});
+  assert.deepEqual(writes[4].citations.map(c=>c.citation_index),[2]);
+  assert.equal(writes[4].selected_only,true);
+  assert.equal(writes[4].research_mode,"deep");
+  assert.equal(writes[4].note_kind,"literature_fact");
 })().catch(error => {console.error(error); process.exitCode=1;});
 """
     subprocess.run([node, "-e", harness, str(js)],check=True,timeout=8)

@@ -13,6 +13,7 @@ function answerCitationIds(answer) {
 window.ResearchNotes = (() => {
   let items = [], editing = null, draft = null, busy = false, request = 0, bound = false;
   let linkedPages = new Map(), candidates = [], candidateRequest = 0, searchTimer, editorRequest = 0;
+  const kinds = {literature_fact:"文献事实", interpretation:"个人理解", hypothesis:"研究假设", experiment_proposal:"实验建议"};
   const pageTypes = {paper:"论文", method:"方法", dataset:"数据集", topic:"主题"};
   const el = id => document.getElementById(id);
   const escaped = value => escapeHTML(value);
@@ -29,6 +30,29 @@ window.ResearchNotes = (() => {
         evidence_text: ref.evidence_text
       }))
     }));
+  }
+
+  function answerExcerpts(value) {
+    if (value.statements?.length) {
+      return value.statements.filter(row => row.text?.trim()).map(row => {
+        const ids = row.kind === "source_fact" ? [...new Set(row.evidence_ids || [])] : [];
+        return row.text.trim() + ids.filter(id => !row.text.includes("[" + id + "]")).map(id => " [" + id + "]").join("");
+      });
+    }
+    return String(value.answer || "").split(/^\s*(?:#{1,6}\s*)?(?:Sources|参考来源|引用来源)\s*[:：]?\s*$/im)[0]
+      .split(/\n\s*\n/).map(p => p.trim()).filter(p => p && !/^#{1,6} [^\n]*$/.test(p));
+  }
+
+  function pickExcerpt() {
+    if (!draft?.answer) return;
+    const choice = el("note-excerpt").value;
+    draft.selected_only = choice !== "";
+    const content = draft.selected_only ? draft.excerpts[Number(choice)] : draft.answer.answer;
+    const used = answerCitationIds({answer:content});
+    const all = citationFromAnswer(draft.answer);
+    draft.citations = draft.selected_only ? all.filter(c => used.has(c.citation_index)) : all;
+    el("research-note-content").value = content;
+    showEvidence(flattened(draft.citations));
   }
 
   function flattened(citations) {
@@ -108,6 +132,49 @@ window.ResearchNotes = (() => {
     else return lookup();
   }
 
+  function renderSuggestions(note) {
+    const pages = (note.wiki_pages || []).filter(p => p.available && ["method","dataset","topic"].includes(p.type));
+    const visible = note.id && note.note_kind === "literature_fact";
+    el("note-suggestion-panel").classList.toggle("hidden", !visible);
+    el("note-suggestion-target").innerHTML = pages.map(p => '<option value="' + escaped(p.stable_id) + '">' +
+      escaped(p.title) + '</option>').join("");
+    el("note-propose").disabled = !pages.length;
+    el("note-suggestion-feedback").textContent = visible && !pages.length ? "先关联并保存一个方法、数据集或主题页。" : "";
+    el("note-suggestions").innerHTML = (note.wiki_suggestions || []).map(s => {
+      const links = s.evidence_refs.map(ref => '<p><a target="_blank" rel="noopener noreferrer" href="' +
+        escaped(evidenceLink(ref)) + '">' + escaped(ref.source_title) + ' · 第 ' + Number(ref.page_number) +
+        ' 页 ↗</a><br>' + escaped(ref.quote) + '</p>').join("");
+      return '<details><summary>' + escaped(s.entity_title) + ' · ' + ({accepted:"已确认",stale:"预览已过期",pending:"待核对"}[s.status] || "") +
+        '</summary><p>' + escaped(s.statement) + '</p>' + links +
+        (s.status !== "pending" ? '' : '<button type="button" class="secondary" data-confirm-suggestion="' +
+          escaped(s.id) + '">确认将这条知识写入 Wiki</button>') + '</details>';
+    }).join("");
+  }
+
+  async function reviewSuggestion(id = "") {
+    if (!editing || busy) return;
+    const note = draft, feedback = el("note-suggestion-feedback"), target = el("note-suggestion-target").value;
+    if (el("research-note-content").value !== note.content || el("note-kind").value !== note.note_kind ||
+        [...linkedPages.keys()].sort().join(",") !== note.wiki_pages.map(p => p.stable_id).sort().join(",")) {
+      feedback.textContent = "请先保存本次编辑，再核对更新建议。";
+      return;
+    }
+    busy = true; el("research-note-form").inert = true;
+    const url = noteURL(editing);
+    try {
+      const result = await api(url + "/wiki-suggestions" + (id ? "/" + encodeURIComponent(id) + "/confirm" : ""),
+        {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(id ? {confirm:true} : {entity_id:target})});
+      const latest = await api(url);
+      if (draft !== note) return;
+      draft.wiki_suggestions = latest.wiki_suggestions;
+      renderSuggestions(draft);
+      el("note-suggestion-target").value = target;
+      feedback.textContent = id ? "这条知识已确认，可在关联 Wiki 查看。" :
+        result.items.length ? "展开建议，核对陈述及对应原文。" : "未找到与选段引用位置精确对应、可新增的已支持 Claim。";
+    } catch (error) { feedback.textContent = error.message; }
+    finally { busy = false; el("research-note-form").inert = false; }
+  }
+
   function openEditor(value) {
     if (!el("research-note-dialog")) return;
     ++editorRequest;
@@ -120,6 +187,14 @@ window.ResearchNotes = (() => {
     renderWikiLinks();
     editing = value.id || null;
     draft = value;
+    el("note-kind").value = value.note_kind || "interpretation";
+    value.excerpts = value.answer ? answerExcerpts(value.answer) : [];
+    el("note-excerpt-field").classList.toggle("hidden", !value.excerpts.length);
+    el("note-excerpt").innerHTML = '<option value="">完整回答</option>' +
+      value.excerpts.map((row,i) => '<option value="' + i + '">第 ' + (i+1) + ' 段 · ' +
+        escaped(row.slice(0,55)) + '</option>').join("");
+    el("note-excerpt").value = "";
+    renderSuggestions(value);
     el("research-note-heading").textContent = editing ? "编辑研究笔记" : "保存研究笔记";
     el("research-note-title").value = value.title || "";
     el("research-note-content").value = value.content || "";
@@ -161,7 +236,7 @@ window.ResearchNotes = (() => {
     el("research-note-list").innerHTML = items.length ? items.map(note =>
       '<button type="button" class="research-note-entry" data-research-note="' + escaped(note.id) + '">' +
       '<strong>' + escaped(note.title) + '</strong><small>' +
-      (note.origin === "ai" ? "AI 草稿" : "人工笔记") + ' · ' +
+      (kinds[note.note_kind] || "个人理解") + " · " + (note.origin === "ai" ? "AI 草稿" : "人工笔记") + ' · ' +
       (note.evidence_count || 0) + ' 处原文 · ' + escaped(formatDate(note.updated_at)) +
       '</small></button>').join("") :
       '<p class="muted">暂无研究笔记。可手动创建，或在回答完成后保存。</p>';
@@ -206,10 +281,12 @@ window.ResearchNotes = (() => {
     try {
       if (editing) {
         await api(noteURL(editing), {method:"PATCH",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({title,content,...(linksChanged ? {wiki_page_keys:keys} : {})})});
+          body:JSON.stringify({title,content,...(el("note-kind").value !== (draft.note_kind || "interpretation") ?
+            {note_kind:el("note-kind").value} : {}),...(linksChanged ? {wiki_page_keys:keys} : {})})});
       } else {
         await api("/api/research-notes", {method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({title,content,origin:draft.origin || "human",
+          body:JSON.stringify({title,content,origin:draft.origin || "human",note_kind:el("note-kind").value,
+            selected_only:Boolean(draft.selected_only),
             research_mode:draft.research_mode || "normal",question:draft.question || "",citations:draft.citations || [],wiki_page_keys:keys})});
       }
       closeEditor();
@@ -242,7 +319,7 @@ window.ResearchNotes = (() => {
       '<small>保存为个人研究草稿，保留正文引用及其原文位置。</small>';
     holder.querySelector("button").addEventListener("click", () => {
       const question = value.question || el("ask-question").textContent || "科研问答";
-      openEditor({origin:"ai", title:question.slice(0,200), content:value.answer,
+      openEditor({origin:"ai", answer:value, title:question.slice(0,200), content:value.answer,
         question, research_mode:value.research_mode || "normal", citations:citationFromAnswer(value)});
     });
     host.appendChild(holder);
@@ -251,6 +328,12 @@ window.ResearchNotes = (() => {
   function bind() {
     if (bound || !el("research-note-form")) return;
     bound = true;
+    el("note-excerpt").addEventListener("change", pickExcerpt);
+    el("note-propose").addEventListener("click", () => reviewSuggestion());
+    el("note-suggestions").addEventListener("click", event => {
+      const button = event.target.closest("[data-confirm-suggestion]");
+      if (button) reviewSuggestion(button.dataset.confirmSuggestion);
+    });
     el("research-note-form").addEventListener("submit", submit);
     el("research-note-new").addEventListener("click", () =>
       openEditor({origin:"human",title:"",content:"",citations:[]}));

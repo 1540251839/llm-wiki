@@ -380,6 +380,11 @@
         <div class="section-head"><div><p class="eyebrow">RESEARCH NOTES</p><h3 id="research-note-heading">研究笔记</h3></div>
           <button type="button" class="icon-button" id="research-note-close" aria-label="关闭研究笔记">×</button></div>
         <p id="research-note-status" class="research-note-status"></p>
+        <label class="research-note-field hidden" id="note-excerpt-field">保存内容
+          <select id="note-excerpt"><option value="">完整回答</option></select></label>
+        <label class="research-note-field">笔记性质
+          <select id="note-kind"><option value="interpretation">个人理解</option><option value="literature_fact">文献事实</option>
+            <option value="hypothesis">研究假设</option><option value="experiment_proposal">实验建议</option></select></label>
         <label class="research-note-field">标题<input id="research-note-title" maxlength="200" required placeholder="研究问题或笔记标题" /></label>
         <label class="research-note-field">内容（Markdown）<textarea id="research-note-content" rows="11" maxlength="40000" required placeholder="记录你的研究分析和待验证问题…"></textarea></label>
         <section class="note-wiki-links" aria-labelledby="note-wiki-label">
@@ -401,6 +406,12 @@
         <details class="research-note-evidence"><summary>原文证据快照 <span id="research-note-citation-count">0</span></summary>
           <div id="research-note-citations"></div>
         </details>
+        <section id="note-suggestion-panel" class="note-wiki-links hidden">
+          <h4>Wiki 更新建议</h4>
+          <label class="research-note-field">已关联的知识页<select id="note-suggestion-target"></select></label>
+          <button type="button" class="secondary" id="note-propose">从笔记引用查找待确认知识</button>
+          <p id="note-suggestion-feedback" class="muted" role="status"></p><div id="note-suggestions"></div>
+        </section>
         <p class="research-note-warning">保存的是研究笔记，不是经审核的事实。AI 生成的内容以及编辑后的文字不会自动进入事实 Wiki、检索证据或知识图谱。</p>
         <p id="research-note-error" class="form-message" role="alert"></p>
         <div class="research-note-actions">
@@ -446,7 +457,7 @@
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261127-deep-research" defer></script>
+  <script src="/assets/research-notes.js?v=20261127-note-selection" defer></script>
   <script src="/assets/app.js?v=20261127-wiki-reading" defer></script>
   </body>
 </html>
