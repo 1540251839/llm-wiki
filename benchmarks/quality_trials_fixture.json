@@ -1,0 +1,122 @@
+{
+  "papers": {
+    "CNN": {
+      "url": "https://aclanthology.org/D14-1181.pdf",
+      "sha256": "a996da85e0abf6bb1a16cebbb82137af5ca8c16cadc81bc41358829a3687a6cf"
+    },
+    "SST": {
+      "url": "https://aclanthology.org/D13-1170.pdf",
+      "sha256": "c08f19ffc32b2ba8d9c5d528475bd3048b21f8b1bbc43d7ab3fd95294ccd4c15"
+    },
+    "TreeLSTM": {
+      "url": "https://aclanthology.org/P15-1150.pdf",
+      "sha256": "4dfbc2df066747f01ebaaa0a0a14cbd0b3478b097a845e8007af7ad629839d9d"
+    }
+  },
+  "cases": {
+    "mechanism": {
+      "papers": [
+        "CNN",
+        "TreeLSTM"
+      ],
+      "question": "比较所选两篇论文：它们如何把局部词语或子节点的信息合成句子表示？信息保留与丢弃分别由什么运算控制？按两篇论文分别说明。",
+      "points": [
+        {
+          "meaning": "Kim 用固定宽度的词窗口和卷积滤波器提取局部特征",
+          "anchor": {
+            "paper": "CNN",
+            "page": 2,
+            "start": 523,
+            "end": 639,
+            "sha256": "89fefe293e8f10f4a82f8a7c21551d6c2e6995a41fd05183eb564a7570059add"
+          }
+        },
+        {
+          "meaning": "Kim 对每个特征图取最大值，保留最强响应",
+          "anchor": {
+            "paper": "CNN",
+            "page": 2,
+            "start": 1011,
+            "end": 1199,
+            "sha256": "bcd4a08506303243a2b69dc30bee66e1a20268d255dc9d15f67e64774df48eb7"
+          }
+        },
+        {
+          "meaning": "Tai 的父节点状态更新依赖多个子节点状态",
+          "anchor": {
+            "paper": "TreeLSTM",
+            "page": 3,
+            "start": 1702,
+            "end": 1798,
+            "sha256": "0bf12a0b7368a37715e6e85da503380bdf790bac17f11ce9a02fd0e551fbd4b5"
+          }
+        },
+        {
+          "meaning": "Tai 为每个子节点分别设置遗忘门，选择其贡献",
+          "anchor": {
+            "paper": "TreeLSTM",
+            "page": 3,
+            "start": 1815,
+            "end": 2003,
+            "sha256": "2ec03d03cab53e26d6d66908d3fcbfd364341569619e453875f8cecc6f946744"
+          }
+        }
+      ],
+      "english_query": "How do the selected papers combine local words or child nodes into a sentence representation? Which operations retain or discard information?"
+    },
+    "protocol": {
+      "papers": [
+        "SST",
+        "CNN"
+      ],
+      "question": "比较所选两篇论文对情感树库的实验协议：标签是从什么粒度得到的，训练和测试各使用哪些粒度，五分类与二分类怎样处理“中性”？区分句子与短语的指标能否直接比较。",
+      "points": [
+        {
+          "meaning": "Socher 由人工标注解析树短语，不限于句子根",
+          "anchor": {
+            "paper": "SST",
+            "page": 1,
+            "start": 3261,
+            "end": 3341,
+            "sha256": "7777625edd2f1008a01c43b9ecff0e3852699987cd01ed7d78a268d72fe9d190"
+          }
+        },
+        {
+          "meaning": "Socher 单独评价所有短语的细粒度分类；其分母与句子根指标不同",
+          "anchor": {
+            "paper": "SST",
+            "page": 7,
+            "start": 2829,
+            "end": 2994,
+            "sha256": "eb0b45f1cd70d2efb4025fa9fa9af03226bb699544cb9c3af76b296302fd6eed"
+          }
+        },
+        {
+          "meaning": "Kim 用短语和句子训练，测试只对句子评分",
+          "anchor": {
+            "paper": "CNN",
+            "page": 3,
+            "start": 1678,
+            "end": 1823,
+            "sha256": "41cb2effba1497e447a9733ca9faff5c69107c92aa742f6edb4a29d319447eb4"
+          }
+        },
+        {
+          "meaning": "Kim 对 SST-1 保留五级含中性；SST-2 去中性后二分类",
+          "anchor": {
+            "paper": "CNN",
+            "page": 3,
+            "start": 838,
+            "end": 1135,
+            "sha256": "3f4dbc27d60e1fc5900fccda3d3c3d3b3d9ccdf3ec29a3df34554768ad69b8d2"
+          }
+        }
+      ],
+      "english_query": "How are sentiment treebank labels produced at different granularities? Which units are used for training versus testing, and how do fine-grained and binary protocols treat neutral examples?"
+    }
+  },
+  "parser": {
+    "id": "pymupdf",
+    "version": "pymupdf-text-blocks-1"
+  }
+}
