@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from .app import create_app
+from . import create_app
 
 
 def create_server_app():

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="公安执法法律知识与案例检索演示原型，数据仅来自经过审核的法规与本地导入的案例。">
+  <title>公安执法法律知识与案例检索系统 · 演示原型</title>
+  <link rel="stylesheet" href="/legal-demo/assets/styles.css">
+  <script src="/legal-demo/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="主导航">
+      <div class="sidebar-brand" title="系统演示标识，非官方警徽">
+        <div class="emblem"><svg viewBox="0 0 64 64" role="img" aria-label="法律天平示意图"><path d="M32 5 53 13v17c0 13-9 23-21 29C20 53 11 43 11 30V13Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M32 16v29M19 22h26M23 22l-6 12h12Zm18 0-6 12h12ZM26 45h12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <span>法律知识服务</span>
+      </div>
+      <nav id="nav" class="nav" aria-label="功能导航">
+        <a data-page="home" href="#home"><span class="nav-ico">⌂</span>首页总览</a>
+        <a data-page="laws" href="#laws"><span class="nav-ico">▤</span>法律知识库</a>
+        <a data-page="procedures" href="#procedures"><span class="nav-ico">▣</span>执法程序指引</a>
+        <a data-page="cases" href="#cases"><span class="nav-ico">⌕</span>相似案例检索</a>
+        <a data-page="graph" href="#graph"><span class="nav-ico">♧</span>知识图谱</a>
+        <a data-page="chat" href="#chat"><span class="nav-ico">▥</span>智能问答</a>
+        <a data-page="settings" href="#settings"><span class="nav-ico">⚙</span>系统设置</a>
+      </nav>
+      <div class="side-bottom"><span class="side-dot"></span><span id="connection-label">尚未连接</span><p>公开数据演示 · 非正式执法系统</p></div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title"><span class="topbar-rule"></span>公安执法法律知识与案例检索系统</div>
+        <div class="topbar-actions"><span class="demo-top-label">科研与科创展示原型</span><button id="connect-top" class="avatar-button" type="button" aria-label="配置连接令牌">◉ <span>本地演示</span>⌄</button></div>
+      </header>
+      <main id="main" class="main" tabindex="-1"><p class="loading">正在初始化演示界面…</p></main>
+      <footer class="footer">演示原型（非正式执法系统） · 案例仅供检索参考，法律适用以核验后的现行规范为准</footer>
+    </div>
+  </div>
+  <dialog id="token-dialog" class="token-dialog" aria-labelledby="token-title">
+    <form method="dialog" id="token-form">
+      <div class="dialog-heading"><h2 id="token-title">连接本地法律知识服务</h2><button value="cancel" aria-label="关闭">×</button></div>
+      <p>本界面使用同一 FastAPI 服务的受保护接口。请输入本地环境变量 <code>RESEARCHWIKI_LEGAL_API_TOKEN</code> 对应的令牌。</p>
+      <label for="token-input">本地开发令牌</label><input id="token-input" type="password" minlength="24" placeholder="仅保存在此页面运行内存，不写入本地存储" autocomplete="off">
+      <div class="dialog-actions"><button type="button" id="forget-token" class="btn secondary">清除令牌</button><button value="ok" id="save-token" class="btn primary">连接服务</button></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" class="toast" hidden></div>
+</body>
+</html>
