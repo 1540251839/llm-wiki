@@ -250,8 +250,8 @@ def test_whole_paper_with_no_recognized_methods_reads_verified_body(tmp_path):
         rows = acquisition.acquire_evidence(config, db, "分析这篇论文", None, "raw", trace.append, source_ids=[sid])
     assert rows and any("sentiment prediction" in r["content"] for r in rows)
     assert any("evaluation supports" in r["content"] for r in rows)
-    assert not any("Bibliography only" in r["content"] for r in rows)
     outline = next(t for t in trace if t["stage"] == "paper_reading")
+    assert not any("Bibliography only" in r["content"] for r in rows)
     assert "methods" not in outline["section_roles"].values()
 
 

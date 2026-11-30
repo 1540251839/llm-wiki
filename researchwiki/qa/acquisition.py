@@ -71,7 +71,7 @@ def acquire_evidence(
                       **{key: route[key] for key in ("knowledge_use", "path", "reason", "locked")}})
     if on_stage:
         on_stage({"stage": "query_understanding", "status": "completed", "query_plan": plan.copy()})
-    from .paper_reading import resolve_reading_scope
+    from .paper_reading import resolve_reading_scope, paper_sections
     from .adaptive_reading import expand_plan
     from .method_relevance import handling_target
     from .dataset_relevance import dataset_identity_question
@@ -114,8 +114,18 @@ def acquire_evidence(
     # lexical search first. Use the current, hash-verified original directly.
     # This still uses the ordinary context budget and never widens source scope.
     if direct_read:
-        rows = expand_plan(config, db, [], plan, reading_scope, scope, target, limit, cache,
-                           on_stage, explicit_limit=top_k is not None)
+        detail = paper_sections(config, db, target, reading_scope, documents=cache,
+                                limit=limit if top_k is not None else None)
+        rows, outline = detail if detail else ([], None)
+        if outline and top_k is None and len(outline["required"]) <= limit:
+            rows = rows[:limit]
+            outline = {**outline, "selected": len(rows)}
+        if on_stage:
+            on_stage({"stage": "adaptive_reading", "reading_depth": "section",
+                      "papers": [target["source_id"]], "section_counts": {target["source_id"]: len(rows)},
+                      "seats": len(rows)})
+            if outline:
+                on_stage({**outline, "target": target})
         plan["coverage"] = [{"source_id": target["source_id"], "has_candidate": bool(rows)}]
     else:
         rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
@@ -123,7 +133,7 @@ def acquire_evidence(
         if history and not target and REFERENCE.search(question) and len(plan.get("entities", [])) == 1:
             prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]
             if prior_scope:
-                scope = prior_scope
+                scope = prior_scope if scope is None else [sid for sid in scope if sid in prior_scope]
         rows = expand_plan(
             config,
             db,

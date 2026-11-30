@@ -170,7 +170,7 @@ def run_analysis(
     if experiment_ids is not None:
         return finish(
             empty_result(
-                "深度分析暂不支持指定实验记录。请使用普通问答核对所选实验行。", "experiment_scope_unsupported"
+                "当前协同分析路径暂不支持直接指定实验行；请使用统一问答入口进行实验记录比较。", "experiment_scope_unsupported"
             )
         )
     with closing(Database(config.db_path, readonly=True)) as db:
@@ -185,7 +185,7 @@ def run_analysis(
             catalog = {h: catalog[h] for h in keys}
     run.scope = frozenset(sid for sid, _ in catalog.values())
     if not run.scope:
-        return finish(empty_result("当前论文范围为空，无法开展深度分析。", "empty_source_scope"))
+        return finish(empty_result("当前论文范围为空，无法开展科研分析。", "empty_source_scope"))
     goal, questions, tasks, parallel = make_plan(config, run, question, catalog, history, evidence_scope)
     if single_worker:
         tasks = [
@@ -425,7 +425,7 @@ def start_analysis(config, run, question, options):
         except Cancelled:
             pass
         except Exception:
-            run.events.put({"event": "error", "data": {"message": "深度分析未能完成，请重新运行。"}})
+            run.events.put({"event": "error", "data": {"message": "科研协同分析未能完成，请重新运行。"}})
         finally:
             run.finished.set()
             run.events.put(None)
@@ -439,7 +439,7 @@ async def deep_research_events(config, question, *, run=None, disconnected=None,
     try:
         yield {
             "event": "status",
-            "data": {"stage": "research_started", "message": "正在准备深度分析", "run_id": run.id},
+            "data": {"stage": "research_started", "message": "正在准备多智能体协同分析", "run_id": run.id},
         }
         while not run.stop.is_set():
             if disconnected and await disconnected():

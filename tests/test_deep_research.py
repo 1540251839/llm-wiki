@@ -408,3 +408,20 @@ def test_source_changed_during_synthesis_never_publishes_late_fact(library, monk
     result = supervisor.run_analysis(cfg, ResearchRun(cfg), "How does the encoder work?", source_ids=ids[:1])
     assert result["reason"] == "research_sources_changed" and not result["sources"]
     assert "A stale fact" not in result["answer"]
+
+
+def test_unified_http_dispatch_preserves_source_scope_and_stream_route(library, monkeypatch):
+    cfg, ids = library
+    with TestClient(create_app(cfg.root)) as client:
+        client.app.state.config.llm.update(provider="none", api_key="")
+        # Avoid network calls. Verify both HTTP entry points expose actual route.
+        direct = {"question": "Analyze this paper", "research_mode": "auto", "source_ids": ids[:1]}
+        answer = client.post("/api/ask", json=direct).json()
+        assert answer["research_route"] == "direct" and answer["research_route_reason"] == "paper_reading"
+        assert all(p["source_id"] == ids[0] for s in answer.get("sources", []) for p in s.get("provenance", []))
+        stream = client.post("/api/ask/stream", json=direct).text
+        assert '"stage": "research_route"' in stream and '"route": "direct"' in stream
+        payload = {"question": "Compare the papers and their methods", "research_mode": "auto", "source_ids": ids}
+        result = client.post("/api/ask", json=payload).json()
+        assert result["research_route"] == "agents" and result["research_mode"] == "deep"
+        assert set(result.get("research_plan", {}).get("source_ids", [])) <= set(ids)

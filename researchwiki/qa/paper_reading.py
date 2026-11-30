@@ -98,6 +98,8 @@ def sections(pages, *, include_other=False):
             if not name:
                 continue
             kind = next((k for k, pattern in _ROLE.items() if re.fullmatch(pattern, name, re.I)), None)
+            if not kind and re.fullmatch(r"(?:references(?: cited)?|bibliography|literature cited|参考文献)[\s:：.。]*", name, re.I):
+                kind = "end"
             # Authors often name the approach directly instead of using "Methods".
             if (
                 not kind
@@ -123,6 +125,10 @@ def sections(pages, *, include_other=False):
                 role, title = kind, name
             elif (number or markdown) and role in {"methods", "experiments", "limitations"}:
                 title = name
+            elif include_other and (number or markdown) and (not number or "." not in number[1]) and role in {"other", "intro", "overview", "conclusion"}:
+                # Keep unfamiliar top-level sections as unclassified original
+                # text, not as an invented method or introduction.
+                role, title = "other", name
             else:
                 continue
             content_start = offset + sum(len(line) for line in lines[i + 1 : skip])
