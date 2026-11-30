@@ -93,7 +93,20 @@ window.ResearchExperiments = (() => {
           return '<li><strong>' + label + '</strong> · ' + E(group.value) + ' · ' +
             group.source_ids.map(id=>E(title(id))).join("、") + '</li>';
         }).join("");
-        pane.innerHTML = '<details><summary>研究方法</summary>'+methods+'</details><details open><summary>实验条件</summary>'+
+        const selection = data.papers.map(p=>data.selected[p.source_id] || "").join(",");
+        const exportURL = "/api/experiments/compare?page_ids="+encodeURIComponent(key)+"&choices="+encodeURIComponent(selection);
+        const matrix = table(["论文","方法","数据集 / 版本","划分","指标 / 单位","原表数值","定位"],rows((p,i)=>{
+          const r=chosen[i];
+          if (!r) return '<td colspan="6">缺少可定位的实验记录</td>';
+          const ref=origin(r);
+          return [r.method_name,[r.dataset,r.dataset_version].filter(Boolean).join(" "),r.split,[r.metric,r.unit].filter(Boolean).join(" / ")]
+            .map(v=>'<td>'+E(v || "未报告")+'</td>').join("")+
+            '<td>'+numberLink(r)+'</td><td>第 '+E(ref.page)+' 页 · 行 '+E(ref.row)+' / 列 '+E(ref.column)+'</td>';
+        }));
+        pane.innerHTML = '<div class="top-actions"><a class="secondary" href="'+E(exportURL+"&format=csv")+'">导出 CSV</a><a class="secondary" href="'+E(exportURL+"&format=latex")+'">导出 LaTeX 三线表</a></div>'+
+          '<p class="muted">导出保留原表数值、实验条件与来源定位；不可比或条件未知的记录不参与排名。</p>'+
+          '<details open><summary>实验对照矩阵</summary>'+matrix+'</details>'+
+          '<details><summary>研究方法</summary>'+methods+'</details><details open><summary>实验条件</summary>'+
           conditions+'</details><details open><summary>实验结果</summary>'+table(["论文","选择实验","原表数值"],resultRows)+
           '<ul>'+pairs+'</ul>'+(ranking?'<h4>同条件结果排序</h4><ul>'+ranking+'</ul>':"")+'</details>';
         [...pane.querySelectorAll("select")].forEach(s=>s.addEventListener("change",()=>{

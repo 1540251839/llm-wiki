@@ -14,6 +14,8 @@ def test_research_notes_markup_and_static_wiring():
     code = (ROOT / "app.js").read_text(encoding="utf-8")
     assert 'id="research-note-dialog"' in markup
     assert 'id="research-note-list"' in markup
+    assert 'data-view="notes"' in markup and 'id="notes-workspace-detail"' in markup
+    assert 'window.ResearchNotes?.refreshWorkspace()' in code
     assert '/assets/research-notes.js' in markup
     assert 'window.ResearchNotes?.answerAction(value, result)' in code
     assert 'window.ResearchNotes?.reset()' in code

@@ -75,11 +75,13 @@ def test_scope_navigation_and_original_integrity(reading_library):
         db.close()
 
 
+@pytest.mark.parametrize("strategy", ["A0", "A2"])
 @pytest.mark.parametrize("fail_supplement", [False, True])
 def test_one_targeted_recheck_preserves_first_fact_and_citation(
-    reading_library, monkeypatch, fail_supplement
+    reading_library, monkeypatch, fail_supplement, strategy
 ):
     config, sid = reading_library
+    config.retrieval["evidence_strategy"] = strategy
     generations = []
 
     class Model:
@@ -105,6 +107,8 @@ def test_one_targeted_recheck_preserves_first_fact_and_citation(
     events = list(app.do_answer_events(config, "这篇论文用了什么方法？", source_ids=[sid], top_k=1))
     result = events[-1]["data"]
     assert len(generations) == 2 and result["paper_reading"]["rechecks"] == 1
+    if strategy == "A0":
+        assert result["paper_reading"]["wiki_sections"] == []
     assert "Original section: Prediction Layer" in generations[1]
     assert "Original section: Token Alignment" not in generations[1]
     assert result["statements"][0]["text"] == FACTS["Token Alignment"]

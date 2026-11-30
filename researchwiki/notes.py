@@ -32,14 +32,32 @@ def _note(row):
     return value
 
 
-def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0):
-    query = "SELECT id,title,origin,research_mode,note_kind,question,created_at,updated_at,evidence_refs FROM research_notes "
-    params = []
+def _note_filters(*, stable_id=None, query="", kind=None):
+    clauses, params = [], []
     if stable_id is not None:
-        query += "WHERE id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?) "
+        clauses.append("id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?)")
         params.append(stable_id)
+    if query.strip():
+        clauses.append("(instr(lower(title),lower(?))>0 OR instr(lower(content),lower(?))>0 OR instr(lower(question),lower(?))>0)")
+        params.extend([query.strip()] * 3)
+    if kind is not None:
+        if kind not in NOTE_KINDS:
+            raise ValueError("笔记性质无效")
+        clauses.append("note_kind=?")
+        params.append(kind)
+    return (" WHERE " + " AND ".join(clauses) if clauses else ""), params
+
+
+def count_notes(db, *, stable_id=None, query="", kind=None):
+    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind)
+    return db.conn.execute("SELECT count(*) FROM research_notes" + where, params).fetchone()[0]
+
+
+def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0, query="", kind=None):
+    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind)
+    sql = "SELECT id,title,origin,research_mode,note_kind,question,created_at,updated_at,evidence_refs FROM research_notes"
     params.extend((min(max(1, limit), 200), offset))
-    rows = db.conn.execute(query + "ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", params)
+    rows = db.conn.execute(sql + where + " ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", params)
     items = []
     for row in rows:
         record = _note({**dict(row), "content": "", "original_answer": ""})

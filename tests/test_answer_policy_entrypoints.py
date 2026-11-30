@@ -80,8 +80,11 @@ def test_cli_forwards_policy_independently_of_evidence_scope(tmp_path, monkeypat
     assert capsys.readouterr().out.strip() == "ok"
 
 
-@pytest.mark.parametrize("variant,wiki_navigation", [("B4", False), ("B5", True)])
-def test_optional_refiner_is_reached_by_the_normal_answer_endpoint(tmp_path, variant, wiki_navigation):
+@pytest.mark.parametrize("strategy,variant,wiki_navigation", [
+    ("A0", "B4", False), ("A0", "B5", False),
+    ("A2", "B4", False), ("A2", "B5", True),
+])
+def test_optional_refiner_is_reached_by_the_normal_answer_endpoint(tmp_path, strategy, variant, wiki_navigation):
     cfg = load_config(tmp_path)
     source = tmp_path / "rumor-method.md"
     source.write_text("# RumorNet: a method for rumor detection\n\n## Approach\n\n"
@@ -91,6 +94,7 @@ def test_optional_refiner_is_reached_by_the_normal_answer_endpoint(tmp_path, var
     with TestClient(create_app(tmp_path)) as client:
         config = client.app.state.config
         config.qa["augmented_variant"] = variant
+        config.retrieval["evidence_strategy"] = strategy
         config.llm["api_key"] = ""
         config.retrieval["query_rewrite"] = False
         result = client.post("/api/ask", json={"question": "RumorNet 有什么方法？"}).json()

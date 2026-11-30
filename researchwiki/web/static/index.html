@@ -21,7 +21,8 @@
           <button class="nav-item" data-view="wiki" data-short="Wiki"><span>02</span>知识 Wiki</button>
           <button class="nav-item" data-view="graph" data-short="图谱"><span>03</span>知识图谱</button>
           <button class="nav-item" data-view="ask" data-short="问答"><span>04</span>研究问答</button>
-          <button class="nav-item" data-view="settings" data-short="设置"><span>05</span>设置</button>
+          <button class="nav-item" data-view="notes" data-short="笔记"><span>05</span>研究笔记</button>
+          <button class="nav-item" data-view="settings" data-short="设置"><span>06</span>设置</button>
         </nav>
         <div class="sidebar-foot">
           <div class="system-dot" id="api-dot"></div>
@@ -181,6 +182,22 @@
               </form>
             </article>
             <aside class="panel ask-evidence"><div class="section-head"><div><p class="eyebrow">SOURCE LOCATOR</p><h3>证据与引用</h3></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
+          </div>
+        </section>
+
+        <section class="view" id="view-notes">
+          <div class="toolbar panel notes-workspace-toolbar">
+            <label class="search-field"><span>⌕</span><input id="notes-workspace-search" type="search" maxlength="300" placeholder="搜索笔记标题、内容或研究问题" aria-label="搜索研究笔记"></label>
+            <select id="notes-workspace-kind" aria-label="笔记性质"><option value="">全部笔记</option><option value="literature_fact">文献事实</option><option value="interpretation">个人理解</option><option value="hypothesis">研究假设</option><option value="experiment_proposal">实验建议</option></select>
+            <button type="button" class="primary" id="notes-workspace-new">＋ 新建笔记</button>
+          </div>
+          <div class="notes-workspace-layout">
+            <article class="panel list-pane">
+              <div class="section-head"><h3>研究笔记</h3><span id="notes-workspace-count" class="truth-label">0</span></div>
+              <div id="notes-workspace-list" aria-live="polite"></div>
+              <div class="pagination"><button type="button" class="secondary" id="notes-workspace-prev">上一页</button><button type="button" class="secondary" id="notes-workspace-next">下一页</button></div>
+            </article>
+            <article class="panel detail-pane" id="notes-workspace-detail" aria-live="polite"><div class="empty-state">选择一条笔记，查看正文及原文依据。</div></article>
           </div>
         </section>
 

@@ -13,6 +13,9 @@ function answerCitationIds(answer) {
 window.ResearchNotes = (() => {
   let items = [], editing = null, draft = null, busy = false, request = 0, bound = false;
   let linkedPages = new Map(), candidates = [], candidateRequest = 0, searchTimer, editorRequest = 0;
+  let workspaceRequest = 0, workspaceDetailRequest = 0, workspaceOffset = 0, workspaceTotal = 0;
+  let workspaceSelected = null, workspaceNote = null, workspaceTimer;
+  const workspaceLimit = 20;
   const kinds = {literature_fact:"文献事实", interpretation:"个人理解", hypothesis:"研究假设", experiment_proposal:"实验建议"};
   const pageTypes = {paper:"论文", method:"方法", dataset:"数据集", topic:"主题"};
   const el = id => document.getElementById(id);
@@ -258,8 +261,94 @@ window.ResearchNotes = (() => {
     }
   }
 
+  async function previewWorkspace(id) {
+    const current = ++workspaceDetailRequest;
+    workspaceSelected = id;
+    workspaceNote = null;
+    const pane = el("notes-workspace-detail");
+    if (!pane) return;
+    pane.textContent = "正在读取笔记…";
+    try {
+      const note = await api(noteURL(id));
+      if (current !== workspaceDetailRequest) return;
+      workspaceNote = note;
+      const refs = (note.evidence_refs || []).map(ref => '<li>' + escaped(ref.source_title || "论文") +
+        ' · 第 ' + escaped(ref.page_number) + ' 页 · ' + escaped(ref.char_start) + '–' + escaped(ref.char_end) +
+        (ref.source_available ? ' <a href="' + escaped(evidenceLink(ref)) + '" target="_blank" rel="noopener">查看原文 ↗</a>' : ' · 原件暂不可用') + '</li>').join("");
+      const links = (note.wiki_pages || []).map(p => '<li>' + (p.available ?
+        '<a href="/#wiki/' + encodeURIComponent(p.stable_id) + '" target="_blank" rel="noopener">' + escaped(p.title) + ' ↗</a>' :
+        escaped(p.title) + ' · 暂不可用') + '</li>').join("");
+      pane.innerHTML = '<div class="section-head"><div><h2>' + escaped(note.title) + '</h2><p class="muted">' +
+        escaped(kinds[note.note_kind] || "个人理解") + ' · ' + escaped(formatDate(note.updated_at)) +
+        '</p></div><div class="top-actions"><button class="secondary" data-workspace-action="export">导出 Markdown</button><button class="primary" data-workspace-action="edit">编辑笔记</button></div></div>' +
+        '<div class="note-workspace-content"></div><details open class="wiki-supplement"><summary>原文证据快照</summary><ul>' +
+        (refs || "<li>暂无原文证据</li>") + '</ul></details><details class="wiki-supplement"><summary>关联知识页</summary><ul>' +
+        (links || "<li>暂无关联</li>") + '</ul></details><p class="muted">个人研究笔记，不自动进入正式知识区。</p>';
+      const body = pane.querySelector(".note-workspace-content");
+      body.innerHTML = renderMarkdown(note.content, false);
+    } catch (error) {
+      if (current === workspaceDetailRequest) pane.textContent = "读取笔记失败：" + error.message;
+    }
+  }
+
+  async function refreshWorkspace(resetPage = false) {
+    const list = el("notes-workspace-list");
+    if (!list) return;
+    if (resetPage) workspaceOffset = 0;
+    const current = ++workspaceRequest;
+    const params = new URLSearchParams({limit:String(workspaceLimit), offset:String(workspaceOffset), q:el("notes-workspace-search").value.trim()});
+    if (el("notes-workspace-kind").value) params.set("kind", el("notes-workspace-kind").value);
+    try {
+      const response = await api("/api/research-notes?" + params.toString());
+      if (current !== workspaceRequest) return;
+      workspaceTotal = response.total ?? 0;
+      if (workspaceOffset && workspaceOffset >= workspaceTotal) {
+        workspaceOffset = Math.max(0, Math.floor((workspaceTotal - 1) / workspaceLimit) * workspaceLimit);
+        return refreshWorkspace();
+      }
+      const rows = response.items || [];
+      el("notes-workspace-count").textContent = String(workspaceTotal);
+      el("notes-workspace-prev").disabled = workspaceOffset === 0;
+      el("notes-workspace-next").disabled = workspaceOffset + workspaceLimit >= workspaceTotal;
+      list.innerHTML = rows.length ? rows.map(note =>
+        '<button type="button" class="research-note-entry" data-workspace-note="' + escaped(note.id) + '"><strong>' +
+        escaped(note.title) + '</strong><small>' + escaped(kinds[note.note_kind] || "个人理解") +
+        ' · ' + (note.evidence_count || 0) + ' 处原文 · ' + escaped(formatDate(note.updated_at)) + '</small></button>').join("") :
+        '<p class="muted">没有符合条件的研究笔记。</p>';
+      if (rows.length) {
+        await previewWorkspace(rows.some(row => row.id === workspaceSelected) ? workspaceSelected : rows[0].id);
+      } else {
+        ++workspaceDetailRequest; workspaceSelected = workspaceNote = null;
+        el("notes-workspace-detail").textContent = "暂无笔记。可从论文精读或科研问答中保存，也可手动新建。";
+      }
+    } catch (error) {
+      if (current === workspaceRequest) list.textContent = "读取笔记失败：" + error.message;
+    }
+  }
+
+  function exportWorkspaceNote() {
+    if (!workspaceNote) return;
+    const note = workspaceNote;
+    const provenance = (note.evidence_refs || []).map(ref =>
+      "- [" + ref.citation_index + "] " + ref.source_title + " · p." + ref.page_number + " · " +
+      ref.char_start + "–" + ref.char_end + " · " + ref.source_id + "\n  " + ref.evidence_text).join("\n");
+    const content = "# " + note.title + "\n\n" + note.content +
+      "\n\n## 原文证据快照\n\n" + (provenance || "暂无") + "\n";
+    const url = URL.createObjectURL(new Blob([content], {type:"text/markdown;charset=utf-8"}));
+    const anchor = document.createElement("a");
+    anchor.href = url; anchor.download = "research-note-" + note.id + ".md"; anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function reset() {
     request += 1;
+    workspaceRequest += 1;
+    workspaceDetailRequest += 1;
+    clearTimeout(workspaceTimer);
+    workspaceOffset = workspaceTotal = 0;
+    workspaceSelected = workspaceNote = null;
+    if (el("notes-workspace-list")) el("notes-workspace-list").textContent = "";
+    if (el("notes-workspace-detail")) el("notes-workspace-detail").textContent = "请选择研究笔记。";
     items = [];
     closeEditor();
     if (el("research-note-list")) {
@@ -295,6 +384,7 @@ window.ResearchNotes = (() => {
       document.dispatchEvent(new Event("research-notes-changed"));
       toast("研究笔记已保存到本地");
       void refresh();
+      if (el("view-notes")?.classList.contains?.("active")) void refreshWorkspace();
     } catch (error) { feedback.textContent = "保存失败。" + error.message; }
     finally { busy = false; el("research-note-form").inert = false; el("research-note-submit").disabled = false; }
   }
@@ -308,6 +398,7 @@ window.ResearchNotes = (() => {
       document.dispatchEvent(new Event("research-notes-changed"));
       toast("研究笔记已删除");
       void refresh();
+      if (el("view-notes")?.classList.contains?.("active")) void refreshWorkspace();
     } catch (error) { el("research-note-error").textContent = "删除失败。" + error.message; }
     finally { busy = false; el("research-note-form").inert = false; }
   }
@@ -337,6 +428,23 @@ window.ResearchNotes = (() => {
       if (button) reviewSuggestion(button.dataset.confirmSuggestion);
     });
     el("research-note-form").addEventListener("submit", submit);
+    el("notes-workspace-new")?.addEventListener("click", () => openEditor({origin:"human",title:"",content:"",citations:[]}));
+    el("notes-workspace-search")?.addEventListener("input", () => {
+      clearTimeout(workspaceTimer);
+      workspaceTimer = setTimeout(() => refreshWorkspace(true), 250);
+    });
+    el("notes-workspace-kind")?.addEventListener("change", () => refreshWorkspace(true));
+    el("notes-workspace-prev")?.addEventListener("click", () => { workspaceOffset = Math.max(0, workspaceOffset - workspaceLimit); refreshWorkspace(); });
+    el("notes-workspace-next")?.addEventListener("click", () => { if (workspaceOffset + workspaceLimit < workspaceTotal) { workspaceOffset += workspaceLimit; refreshWorkspace(); } });
+    el("notes-workspace-list")?.addEventListener("click", event => {
+      const button = event.target.closest("[data-workspace-note]");
+      if (button) previewWorkspace(button.dataset.workspaceNote);
+    });
+    el("notes-workspace-detail")?.addEventListener("click", event => {
+      const action = event.target.closest("[data-workspace-action]")?.dataset.workspaceAction;
+      if (action === "edit" && workspaceSelected) openExisting(workspaceSelected);
+      if (action === "export") exportWorkspaceNote();
+    });
     el("research-note-new").addEventListener("click", () =>
       openEditor({origin:"human",title:"",content:"",citations:[]}));
     el("research-note-list").addEventListener("click", event => {
@@ -373,5 +481,5 @@ window.ResearchNotes = (() => {
     });
   }
 
-  return {bind,refresh,reset,answerAction,openExisting,compose:openEditor};
+  return {bind,refresh,refreshWorkspace,reset,answerAction,openExisting,compose:openEditor};
 })();

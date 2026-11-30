@@ -107,6 +107,7 @@ function showView(name, target) {
     wiki: ["COMPILED KNOWLEDGE", "Wiki 页面"],
     graph: ["RESEARCH KNOWLEDGE MAP", "科研知识地图"],
     ask: ["SOURCE-AWARE QA", "可溯源问答"],
+    notes: ["RESEARCH NOTES", "研究笔记"],
     reviews: ["HUMAN REVIEW", "Review 队列"],
     settings: ["RUNTIME", "系统设置"],
     entities: ["ENTITY GOVERNANCE", "实体去重审核"],
@@ -122,6 +123,7 @@ function showView(name, target) {
   if (name === "settings") loadSettings();
   if (name === "ask") { renderAskHistory(); loadAskPapers(); window.ResearchNotes?.refresh(); }
   if (name === "entities") loadEntityGovernance();
+  if (name === "notes") window.ResearchNotes?.refreshWorkspace();
 }
 
 async function loadHealth() {

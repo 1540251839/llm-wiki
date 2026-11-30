@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..index.database import Database
-from ..notes import create_note, delete_note, get_note, list_notes, update_note
+from ..notes import count_notes, create_note, delete_note, get_note, list_notes, update_note
 
 
 WikiPageKey = Annotated[str, Field(pattern=r"^(paper:[0-9a-f]{64}|(method|dataset|topic):[0-9a-f]{16})$")]
@@ -71,12 +71,13 @@ def register_note_routes(app, config, ingest_lock):
             db.close()
 
     @app.get("/api/research-notes")
-    def notes(limit: int = Query(default=100, ge=1, le=200)):
+    def notes(limit: int = Query(default=100, ge=1, le=200), offset: int = Query(default=0, ge=0),
+              q: str = Query(default="", max_length=300), kind: Optional[NoteKind] = None):
         db = Database(config.db_path)
         try:
             db.conn.execute("BEGIN")
-            items = list_notes(db, limit)
-            return {"items": items, "total": db.conn.execute("SELECT count(*) FROM research_notes").fetchone()[0]}
+            items = list_notes(db, limit, offset=offset, query=q, kind=kind)
+            return {"items": items, "total": count_notes(db, query=q, kind=kind)}
         finally:
             db.close()
 

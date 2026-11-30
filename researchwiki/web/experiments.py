@@ -1,12 +1,14 @@
 """Verified experiment tables for the existing document, Wiki and comparison views."""
 import json
 import re
+from typing import Literal
 from pathlib import Path
 
 from fastapi import HTTPException, Query, Response
 
 from ..extraction.experiments import checked_pdf, extract_tables, read_cache
 from ..graph.experiment_comparison import compare_measurements
+from ..graph.experiment_export import export_comparison
 from ..index.database import Database
 from ..parsing.tables import region_image
 from ..wiki.manager import parse_frontmatter
@@ -73,7 +75,8 @@ def register_experiment_routes(app, config, ingest_lock):
                         headers={"Cache-Control": "no-store"})
 
     @app.get("/api/experiments/compare")
-    def compare_experiments(page_ids: str = Query(max_length=150), choices: str = Query(default="", max_length=1100)):
+    def compare_experiments(page_ids: str = Query(max_length=150), choices: str = Query(default="", max_length=1100),
+                            format: Literal["json", "csv", "latex"] = "json"):
         raw_ids = page_ids.split(",")
         if not 2 <= len(raw_ids) <= 12 or any(not re.fullmatch(r"[1-9]\d{0,9}", p) for p in raw_ids):
             raise HTTPException(422, "请指定 2 到 12 个论文 Wiki 页面")
@@ -101,7 +104,13 @@ def register_experiment_routes(app, config, ingest_lock):
                                "available": cached["available"], "records": cached["records"],
                                "interpretation": {key: info.get(key) for key in ("research_problem", "methodology", "contributions")}
                                if info.get("source_hash") == sid else {}})
-            return compare_measurements(papers, selected)
+            result = compare_measurements(papers, selected)
+            if format != "json":
+                content, media_type, filename = export_comparison(result, format)
+                return Response(content, media_type=media_type,
+                                headers={"Content-Disposition": 'attachment; filename="' + filename + '"',
+                                         "Cache-Control": "no-store"})
+            return result
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         finally:

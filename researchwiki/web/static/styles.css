@@ -1524,3 +1524,11 @@ button.graph-entity-pill { cursor:pointer; }
   .paper-reader[data-mode="compare"] .paper-original { position: static; height: 62vh; }
   .paper-reader[data-mode="compare"] .paper-knowledge { height: auto; overflow: visible; padding-right: 0; }
 }
+
+/* Standalone notes workbench; the existing editor remains the only write path. */
+.notes-workspace-layout { display:grid; grid-template-columns:minmax(230px, 310px) minmax(0,1fr); gap:16px; align-items:start; }
+#notes-workspace-list .research-note-entry { font-size:14px; border-bottom:1px solid var(--line); padding:14px 10px; }
+#notes-workspace-list .research-note-entry strong { font-size:14px; }
+.note-workspace-content { font-size:15px; line-height:1.9; overflow-wrap:anywhere; margin:18px 0; }
+#notes-workspace-detail h2 { overflow-wrap:anywhere; }
+@media(max-width:800px){.notes-workspace-layout{grid-template-columns:minmax(0,1fr);}}
