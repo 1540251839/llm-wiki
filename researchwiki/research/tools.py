@@ -95,14 +95,18 @@ class ResearchTools:
         if scope == "raw":
             self.allowed -= {"read_wiki", "get_claims", "find_related_papers"}
 
-    def acquire(self, query, scope, ids, limit, *, expand=True):
+    def acquire(self, query, scope, ids, limit, *, expand=True, meter=None):
         if ids == []:
             return []
+        # A direct discovery (the pre-plan library shortlist) also consumes
+        # one of the existing tool slots.
+        if meter is None:
+            meter = self.run.tool_slot()
         self.run.read_slot(len(ids) if ids is not None else 1)
         cfg = self.config
         retrieval = {**cfg.retrieval, "evidence_strategy": "A2"}
         for key in ("vector", "rerank"):
-            retrieval[key] = {**(retrieval.get(key) or {}), "_request_meter": self.run}
+            retrieval[key] = {**(retrieval.get(key) or {}), "_request_meter": meter}
         if str(retrieval["rerank"].get("provider") or "").lower() == "llm":
             # Grading passages with the chat model would spend this run's few model requests on every tool call.
             retrieval["rerank"] = {"enabled": False}
@@ -129,13 +133,13 @@ class ResearchTools:
         self.run.check()
         return _current_hits(cfg, hits)
 
-    def discover(self, query, limit, *, whole_library=False):
+    def discover(self, query, limit, *, whole_library=False, meter=None):
         """Rank papers using evidence in originals (including abstracts), Wiki and title hits."""
         ids = [sid for sid, _ in self.catalog.values()]
         if not ids:
             return []
         by_id = {sid: h for h, (sid, _) in self.catalog.items()}
-        hits = self.acquire(query, self.scope, None if whole_library else ids, max(limit, 8), expand=False)
+        hits = self.acquire(query, self.scope, None if whole_library else ids, max(limit, 8), expand=False, meter=meter)
         ranks = {
             r["id"]: 1 / (4 + rank)
             for rank, r in enumerate(
@@ -164,9 +168,9 @@ class ResearchTools:
             or args.keys() - set(TOOLS[name])
         ):
             raise ValueError("工具或参数未获授权")
-        limit = args.get("limit", 4)
+        limit = args.get("limit", 8)
         if type(limit) is not int or not 1 <= limit <= 8:
-            raise ValueError("limit 必须为 1–8")
+            limit = 8
         query = args.get("query", "")
         if (
             not isinstance(query, str)
@@ -214,12 +218,12 @@ class ResearchTools:
         return out
 
     def _execute(self, name, args, query, handle, limit):
-        self.run.tool_slot()
+        meter = self.run.tool_slot()
         sid = self.catalog[handle][0] if handle else None
         if name not in {"search_original", "search_papers", "search_evidence"}:
             self.run.read_slot()
         if name == "search_papers":
-            handles = self.discover(query, limit)
+            handles = self.discover(query, limit, meter=meter)
             papers = []
             for h in handles:
                 entry = {"paper": h, "title": self.catalog[h][1]}
@@ -248,7 +252,7 @@ class ResearchTools:
             return {"papers": papers[:limit]}
         if name in {"search_original", "search_evidence"}:
             ids = [sid] if sid else [owner for owner, _ in self.catalog.values()]
-            hits = self.acquire(query, "raw" if name == "search_original" else self.scope, ids, limit)
+            hits = self.acquire(query, "raw" if name == "search_original" else self.scope, ids, limit, meter=meter)
         elif name == "read_sections":
             result = paper_sections(
                 self.config,
