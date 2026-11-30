@@ -237,11 +237,11 @@ def test_whole_paper_with_no_recognized_methods_reads_verified_body(tmp_path):
     config.retrieval["evidence_strategy"] = "A0"
     config.llm["provider"] = "none"
     path = tmp_path / "unusual.txt"
-    path.write_text("An Unusual Paper on Text\\n\\nAbstract\\nThis study examines text representations.\\n"
-                    "1 Introduction\\nWe examine robust sentiment prediction.\\n"
-                    "2 A Special Design\\nWe encode the text and classify its aspect.\\n"
-                    "3 Conclusion\\nThe evaluation supports the proposed approach.\\n"
-                    "References\\nBibliography only: do not include this text.\\n")
+    path.write_text("An Unusual Paper on Text\n\nAbstract\nThis study examines text representations.\n"
+                    "1 Introduction\nWe examine robust sentiment prediction.\n"
+                    "2 A Special Design\nWe encode the text and classify its aspect.\n"
+                    "3 Conclusion\nThe evaluation supports the proposed approach.\n"
+                    "References\nBibliography only: do not include this text.\n")
     sid = hashlib.sha256(path.read_bytes()).hexdigest()
     app.ingest(config, path, quality_mode="basic")
     trace = []
@@ -249,6 +249,7 @@ def test_whole_paper_with_no_recognized_methods_reads_verified_body(tmp_path):
     with closing(Database(config.db_path)) as db:
         rows = acquisition.acquire_evidence(config, db, "分析这篇论文", None, "raw", trace.append, source_ids=[sid])
     assert rows and any("sentiment prediction" in r["content"] for r in rows)
+    assert any("We encode the text and classify its aspect." in r["content"] for r in rows)
     assert any("evaluation supports" in r["content"] for r in rows)
     outline = next(t for t in trace if t["stage"] == "paper_reading")
     assert not any("Bibliography only" in r["content"] for r in rows)
