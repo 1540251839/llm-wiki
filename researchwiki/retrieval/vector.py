@@ -36,7 +36,8 @@ class EmbeddingClient:
 
     @property
     def available(self) -> bool:
-        return self.enabled and bool(self.api_key)
+        # `local` is a keyless service on this machine, such as tools/bge_service.py.
+        return self.enabled and (bool(self.api_key) or self.provider == "local")
 
     @property
     def index_identity(self) -> str:
@@ -47,8 +48,10 @@ class EmbeddingClient:
         if not self.available:
             raise RuntimeError("vector retrieval is enabled but no embedding API key is configured")
         body = json.dumps({"model": self.model, "input": list(texts)}).encode("utf-8")
-        request = urllib.request.Request(self.base_url + "/embeddings", data=body,
-            headers={"Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = "Bearer " + self.api_key
+        request = urllib.request.Request(self.base_url + "/embeddings", data=body, headers=headers, method="POST")
         hold = self.request_meter.reserve_external("embedding", len(body)) if self.request_meter else 0
         payload = None
         try:

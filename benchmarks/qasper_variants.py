@@ -42,7 +42,20 @@ VARIANTS = {
     "R6": {"scope": "hybrid", "strategy": "A6", "a6": "protect_top3", "label": "A6 保护前 3 条"},
     "R6x": {"scope": "hybrid", "strategy": "A6", "a6": "extend", "label": "A6 追加 3 段"},
     "R7": {"route": True, "label": "自动路由"},
+    # Original text only (A0). `O2+rr` is the hybrid pool graded by the chat model.
+    "O1": {"scope": "raw", "strategy": "A0", "label": "原文检索（BM25）"},
+    "O2": {"scope": "raw", "strategy": "A0", "vector": True, "label": "原文混合检索（BM25 + BGE-M3）"},
+    "O3": {"scope": "raw", "strategy": "A0", "vector": True, "rerank": "bge", "label": "混合检索 + BGE 重排"},
 }
+
+BGE_EMBEDDING, BGE_RERANK = "BAAI/bge-m3", "BAAI/bge-reranker-v2-m3"
+
+
+def bge_settings(url):
+    vector = {"enabled": True, "provider": "local", "model": BGE_EMBEDDING, "base_url": url,
+              "include_sources": True, "timeout_seconds": 120, "batch_size": 32}
+    rerank = {"enabled": True, "base_url": url, "model": BGE_RERANK, "timeout_seconds": 60, "max_candidates": 40}
+    return vector, rerank
 
 
 class CachedClient(LLMClient):
@@ -99,7 +112,7 @@ def recall(rows, paragraphs, gold):
     return max((len(covered & group) / len(group) for group in gold), default=None)
 
 
-def configure(base, variant, grader):
+def configure(base, variant, grader, bge_url=""):
     config = replace(base, retrieval=deepcopy(base.retrieval), qa=dict(base.qa))
     name, graded = (variant[:-3], True) if variant.endswith("+rr") else (variant, False)
     spec = VARIANTS[name]
@@ -108,8 +121,11 @@ def configure(base, variant, grader):
         config.retrieval["a6_preservation"] = spec["a6"]
     if spec.get("ranking"):
         config.retrieval["ranking"] = {**(config.retrieval.get("ranking") or {}), **spec["ranking"]}
+    vector, bge_rerank = bge_settings(bge_url)
+    if spec.get("vector"):
+        config.retrieval["vector"] = vector
     config.retrieval["rerank"] = ({"enabled": True, "provider": "llm", "_client": grader, "max_candidates": 40}
-                                  if graded else {"enabled": False})
+                                  if graded else bge_rerank if spec.get("rerank") == "bge" else {"enabled": False})
     config.qa["knowledge_route"] = bool(spec.get("route"))
     return config, spec
 
@@ -139,6 +155,7 @@ def main():
     parser.add_argument("--cache", type=Path, default=Path("/tmp/rw-grading-cache.json"))
     parser.add_argument("--token-cap", type=int, default=600_000)
     parser.add_argument("--entry", choices=("plan", "product"), default="plan")
+    parser.add_argument("--bge-url", default="http://127.0.0.1:8766/v1", help="tools/bge_service.py")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     if workspace == ROOT or ROOT in workspace.parents:
@@ -177,8 +194,16 @@ def main():
               "imported_now": len(missing), "variants": {}, "cases": []}
     database = Database(base.db_path)
     try:
+        if any(VARIANTS[name[:-3] if name.endswith("+rr") else name].get("vector") for name in args.variants):
+            from researchwiki.retrieval.vector import sync_vector_index
+            started = time.monotonic()
+            indexed = sync_vector_index(database, bge_settings(args.bge_url)[0])
+            report["vector_index"] = {**indexed, "seconds": round(time.monotonic() - started, 1)}
+            print("vector index", json.dumps(report["vector_index"]), flush=True)
+            if indexed.get("error"):
+                raise SystemExit("The BGE-M3 index is incomplete; is tools/bge_service.py running?")
         for variant in args.variants:
-            config, spec = configure(base, variant, grader)
+            config, spec = configure(base, variant, grader, args.bge_url)
             rows_out = []
             for offset, (paper_id, question) in enumerate(selected):
                 gold = gold_sets(paragraphs[paper_id], question)
@@ -188,6 +213,9 @@ def main():
                 route = next((item for item in trace if item.get("stage") == "knowledge_route"), {})
                 statuses = sorted({item.get("rerank_status") for item in trace
                                    if item.get("stage") == "rerank" and item.get("rerank_status")})
+                vector_statuses = sorted({item.get("vector_status") for item in trace
+                                          if item.get("stage") == "parallel_retrieval" and item.get("vector_status")})
+                gold_union = set().union(*gold) if gold else set()
                 rows_out.append({
                     "variant": variant, "index": args.start + offset, "paper": paper_id,
                     "question_id": question["question_id"], "gold_sets": len(gold),
@@ -197,7 +225,11 @@ def main():
                     "claims": sum(row.get("evidence_type") == "supported_claim" for row in rows),
                     "wiki_found": sum("wiki_guided_original" in (row.get("retrieval_signals") or []) for row in rows),
                     "wiki_candidates": stage.get("wiki_candidates"), "judge": stage.get("judge"),
-                    "route": route.get("path"), "rerank": statuses,
+                    "route": route.get("path"), "rerank": statuses, "vector": vector_statuses,
+                    # Per returned passage: the rerank score and whether it covers an annotated paragraph.
+                    "passages": [{"rerank": (row.get("ranking_details") or {}).get("rerank"),
+                                  "gold": bool(covered_paragraphs(row.get("sources") or [], paragraphs[paper_id])
+                                               & gold_union)} for row in rows],
                     "seconds": round(time.monotonic() - started, 3)})
             scored = [row for row in rows_out if row["recall_at_5"] is not None]
             summary = {
@@ -209,7 +241,9 @@ def main():
                 "mean_chars": round(sum(row["chars"] for row in rows_out) / len(rows_out)),
                 "claim_seats": sum(row["claims"] for row in rows_out),
                 "wiki_found_seats": sum(row["wiki_found"] for row in rows_out),
-                "rerank_fallbacks": sum("unavailable_fallback" in row["rerank"] for row in rows_out)}
+                "rerank_fallbacks": sum("unavailable_fallback" in row["rerank"] for row in rows_out),
+                "vector_fallbacks": sum("unavailable_fallback" in row["vector"] for row in rows_out),
+                "mean_seconds": round(sum(row["seconds"] for row in rows_out) / len(rows_out), 3)}
             report["variants"][variant] = summary
             report["cases"].extend(rows_out)
             report["grading_usage"] = dict(grader.usage)
@@ -217,7 +251,7 @@ def main():
             args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(variant, json.dumps({key: summary[key] for key in (
                 "n", "recall_at_5", "recall_all", "mean_returned", "mean_chars", "claim_seats",
-                "wiki_found_seats", "rerank_fallbacks")}), flush=True)
+                "wiki_found_seats", "rerank_fallbacks", "vector_fallbacks", "mean_seconds")}), flush=True)
     finally:
         database.close()
     print("grading usage", json.dumps(grader.usage), flush=True)

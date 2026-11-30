@@ -39,6 +39,7 @@ class PaperModel:
 
 def corpus(tmp_path):
     config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A2"  # Wiki claims and original text together
     source = tmp_path / "sample.txt"
     source.write_text("A Traceable Evidence Study\nAbstract: A method for reliable retrieval.\nKeywords: reliable retrieval\n1. Introduction\n" + "\n".join(FACTS), encoding="utf-8")
     result = ingest(config, source, quality_mode="standard", llm_client=PaperModel())
@@ -78,6 +79,7 @@ def test_hybrid_objects_are_distinct_and_same_source_citations_are_not_collapsed
 
 def test_basic_without_model_can_answer_original_text_and_deep_failure_does_not_hide_it(tmp_path):
     config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A2"  # Wiki claims and original text together
     source = tmp_path / "source.txt"
     source.write_text("An Offline Research Study\nAbstract: DemoSet contains 85 annotated queries for retrieval experiments.\n", encoding="utf-8")
     result = ingest(config, source, quality_mode="basic")
@@ -197,6 +199,7 @@ def test_multiline_original_snippets_are_relevant_exact_substrings_not_cutoff_he
 
 def test_explicit_paper_title_scopes_supported_and_raw_evidence(tmp_path):
     config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A2"  # Wiki claims and original text together
     title = "Unified Browser Acceptance Study"
     target = tmp_path / "browser.txt"
     target.write_text(title + "\nResearcher\nAbstract: This paper reports 17 observations in a controlled experiment.\nKeywords: observations\n", encoding="utf-8")

@@ -161,8 +161,12 @@ def cited_text(row):
 
 
 def checked_rows(row, sources):
-    from .verification import verify_answer
-    checks = verify_answer(cited_text(row), sources)
+    from .verification import statement_sentences, verify_answer
+    # A statement object's evidence ids cover every sentence in it, not only the last one.
+    markers = "".join(f"[{n}]" for n in row["evidence_ids"])
+    text = " ".join(sentence.rstrip("。.!！？?；; ") + " " + markers + "。"
+                    for sentence in statement_sentences(row["text"])) if markers else cited_text(row)
+    checks = verify_answer(text, sources)
     return checks if checks and all(c["status"] in {"partial", "supported"}
                                     and c["source_located"] for c in checks) else []
 

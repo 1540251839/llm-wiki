@@ -56,6 +56,7 @@ def test_many_method_sections_survive_default_top_k(tmp_path):
     from researchwiki.config import load_config
 
     config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A2"  # Wiki claims and original text together
     config.llm["api_key"] = ""
     path = tmp_path / "architecture.md"
     headings = ["Module " + chr(65+i) for i in range(12)]

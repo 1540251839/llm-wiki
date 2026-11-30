@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "benchmarks"))
 
-from qasper_variants import CachedClient
+from qasper_variants import CachedClient, bge_settings
 from research_evidence import score, snapshot, verify_fixture
 from researchwiki.config import load_config
 from researchwiki.index.database import Database
@@ -37,24 +37,34 @@ VARIANTS = {
                      "label": "A6，只用 supported 论断的位置"},
     "A6-names": {"evidence_strategy": "A6", "a6_preservation": "protect_top3", "a6_claim_anchors": "off",
                  "label": "A6，只用页面名称和别名"},
+    # Original text only, planned without Wiki aliases as the application does for A0.
+    # `O2+rr` is the hybrid pool graded by the chat model.
+    "O1": {"evidence_strategy": "A0", "scope": "raw", "aliases": False, "label": "原文检索（BM25）"},
+    "O2": {"evidence_strategy": "A0", "scope": "raw", "aliases": False, "vector": True,
+           "label": "原文混合检索（BM25 + BGE-M3）"},
+    "O3": {"evidence_strategy": "A0", "scope": "raw", "aliases": False, "vector": True, "rerank": "bge",
+           "label": "混合检索 + BGE 重排"},
 }
 
 
-def replay(root, cases, name, grader):
+def replay(root, cases, name, grader, bge_url):
     graded = name.endswith("+rr")
     spec = dict(VARIANTS[name[:-3] if graded else name])
     label, top_k, evidence_scope = spec.pop("label"), spec.pop("top_k", 5), spec.pop("scope", "hybrid")
+    use_aliases, use_vector, reranker = spec.pop("aliases", True), spec.pop("vector", False), spec.pop("rerank", None)
+    vector, bge_rerank = bge_settings(bge_url)
     config = load_config(root)
     config.retrieval.update(query_rewrite=False, graph_expansion=False, experiment_qa=False, evidence_selection=False,
-                            vector={"enabled": False}, evidence_candidate_budget=40, **spec)
+                            vector=vector if use_vector else {"enabled": False}, evidence_candidate_budget=40, **spec)
     config.retrieval["rerank"] = ({"enabled": True, "provider": "llm", "_client": grader, "max_candidates": 40}
-                                  if graded else {"enabled": False})
+                                  if graded else bge_rerank if reranker == "bge" else {"enabled": False})
     database = Database(config.db_path, readonly=True)
     rows, documents = [], {}
     try:
         database.conn.execute("BEGIN")
         aliases = list(database.conn.execute(
-            "SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'"))
+            "SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'")) \
+            if use_aliases else []
         for case in cases:
             if case["type"] in {"experiment", "unanswerable"}:
                 continue
@@ -77,6 +87,11 @@ def replay(root, cases, name, grader):
                          "judge": stage.get("judge"), "out_of_scope": len(outside),
                          "rerank": sorted({item.get("rerank_status") for item in trace
                                            if item.get("stage") == "rerank" and item.get("rerank_status")}),
+                         "vector": sorted({item.get("vector_status") for item in trace
+                                           if item.get("stage") == "parallel_retrieval" and item.get("vector_status")}),
+                         # Per returned passage: the rerank score and whether it covers a reference anchor.
+                         "passages": [{"rerank": (row.get("ranking_details") or {}).get("rerank"),
+                                       "gold": score(case["anchors"], [row], "sources")["recall"] > 0} for row in ranked],
                          "seconds": round(monotonic() - started, 3)})
     finally:
         database.close()
@@ -95,7 +110,9 @@ def replay(root, cases, name, grader):
                "mean_chars": round(mean(row["chars"] for row in rows)),
                "claim_seats": sum(row["claims"] for row in rows), "wiki_found_seats": sum(row["wiki_found"] for row in rows),
                "out_of_scope": sum(row["out_of_scope"] for row in rows),
-               "rerank_fallbacks": sum("unavailable_fallback" in row["rerank"] for row in rows)}
+               "rerank_fallbacks": sum("unavailable_fallback" in row["rerank"] for row in rows),
+               "vector_fallbacks": sum("unavailable_fallback" in row["vector"] for row in rows),
+               "mean_seconds": round(mean(row["seconds"] for row in rows), 3)}
     return {"summary": summary, "cases": rows}
 
 
@@ -109,6 +126,9 @@ def main():
     parser.add_argument("--cache", type=Path, default=Path("/tmp/rw-grading-cache.json"))
     parser.add_argument("--token-cap", type=int, default=600_000)
     parser.add_argument("--split", choices=("all", "dev", "holdout"), default="all")
+    parser.add_argument("--bge-url", default="http://127.0.0.1:8766/v1", help="tools/bge_service.py")
+    parser.add_argument("--index-vectors", action="store_true",
+                        help="build the BGE-M3 index in the copy before the read-only replay")
     args = parser.parse_args()
     workspace = args.workspace.resolve()
     if workspace == ROOT or ROOT in workspace.parents:
@@ -118,6 +138,17 @@ def main():
         raise SystemExit("Unknown variants: " + ", ".join(unknown))
     cases = json.loads(args.fixture.read_text(encoding="utf-8"))["cases"]
     config = load_config(workspace)
+    if args.index_vectors:
+        from researchwiki.retrieval.vector import sync_vector_index
+        database = Database(config.db_path)
+        try:
+            started = monotonic()
+            indexed = sync_vector_index(database, bge_settings(args.bge_url)[0])
+        finally:
+            database.close()
+        print("vector index", json.dumps({**indexed, "seconds": round(monotonic() - started, 1)}), flush=True)
+        if indexed.get("error"):
+            raise SystemExit("The BGE-M3 index is incomplete; is tools/bge_service.py running?")
     before = snapshot(config)
     print(json.dumps({"verified": verify_fixture(config, cases)}), flush=True)
     cases = [case for case in cases if args.split == "all" or case["split"] == args.split]
@@ -128,7 +159,7 @@ def main():
     if report.setdefault("split", args.split) != args.split:
         raise SystemExit("This output file holds another split.")
     for name in args.variants:
-        result = replay(workspace, cases, name, grader)
+        result = replay(workspace, cases, name, grader, args.bge_url)
         report["variants"][name] = result
         report["grading_usage"] = dict(grader.usage)
         args.output.parent.mkdir(parents=True, exist_ok=True)

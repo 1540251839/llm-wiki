@@ -891,7 +891,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     guard = classify_question(question)
     can_resolve = guard and guard["mode"] == "clarification" and (history or source_ids)
     if (not guard and evidence_scope == "hybrid" and config.retrieval.get("experiment_qa", True)
-            and config.retrieval.get("evidence_strategy") not in {"A0", "A1"}
+            and config.retrieval.get("evidence_strategy") != "A1"
             and is_experiment_question(question, experiment_ids)):
         stage = {"stage": "experiment_comparison", "message": "正在核对实验行、指标和可比条件"}
         yield {"event": "status", "data": stage}

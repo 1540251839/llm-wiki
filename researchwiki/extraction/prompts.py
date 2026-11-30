@@ -168,6 +168,16 @@ as general knowledge. Never invent a paper, result, source number or evidence. A
 requested source limitations. Return no introductory or closing text outside those objects."""
 
 
+QA_PAPER_EVIDENCE = """The numbered sources are passages retrieved from the papers for this question,
+each labelled with its paper, section and page. First decide which passages actually bear on the
+question and ignore the rest, including related-work mentions of other studies. Answer every part of
+the question. When no passage covers a part, say that the supplied passages do not report it; do not
+present general knowledge as a finding of these papers. Attribute each paper-specific fact to the paper
+it comes from: when the sources span several papers, name the paper or its method in that statement,
+and never merge results from different papers into one finding. Prefer the sentence that states the
+answer over background. Write concise scientific prose without extraneous information."""
+
+
 QA_COMPACT_OVERVIEW = """For a broad methods overview, lead with a short standalone synthesis of the main approaches.
 When general background is permitted, make this opening general_knowledge with no source numbers.
 Then illustrate two or three distinct mechanisms with paper evidence; usually four to six statements

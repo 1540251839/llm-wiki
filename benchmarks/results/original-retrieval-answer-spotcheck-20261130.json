@@ -1,0 +1,1750 @@
+[
+  {
+    "id": "RW-013",
+    "question": "2014 ABSA 餐馆域训练集有多少英语句子，源自哪项研究？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "fact",
+    "papers": 1,
+    "system": "current",
+    "seconds": 21.6,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "no_evidence",
+    "answer": "本轮资料未能支持对这个问题的具体结论。",
+    "context": [
+      {
+        "n": 1,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=0-1089",
+        "section": "method can analyze large amounts of unstructured",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=0-2289",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=1237-1615",
+        "section": "Conclusions and Future Work",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:1#chars=1259-3440",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "DGLF: A Dual Graph-based Learning Framework for Multi-modal Sarcasm Detection",
+        "locator": "page:10#chars=3061-3440",
+        "section": "2021. Beyond low-frequency information in graph",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=1196-3442",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:11#chars=2575-4540",
+        "section": "2013. SemEval-2013 Task 2: Sentiment Analysis in",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=0-2373",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "RW-013",
+    "question": "2014 ABSA 餐馆域训练集有多少英语句子，源自哪项研究？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "fact",
+    "papers": 1,
+    "system": "original",
+    "seconds": 8.7,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "no_evidence",
+    "answer": "本轮资料未能支持对这个问题的具体结论。",
+    "context": [
+      {
+        "n": 1,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=3379-3754",
+        "section": "Abstract",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 2,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:3#chars=0-2221",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=1237-1615",
+        "section": "Conclusions and Future Work",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:1#chars=1287-1790",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:3#chars=869-3269",
+        "section": "method can analyze large amounts of unstructured",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=1089-2777",
+        "section": "2014 Task 41 (SE-ABSA14) provided datasets of",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=0-2373",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:5#chars=0-2342",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": true
+  },
+  {
+    "id": "RW-017",
+    "question": "Ma 的微博谣言论文怎样区分 GRU 和 LSTM 的门与参数？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "method",
+    "papers": 1,
+    "system": "current",
+    "seconds": 51.0,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "论文还报告，在两个数据集上 GRU 和 LSTM 都比 tanh-RNN 收敛更快、损失更低 [4]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:1#chars=2306-4691",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=2058-4402",
+        "section": "Experiments and Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Hate Speech Detection Based on Sentiment Knowledge Sharing",
+        "locator": "page:6#chars=1015-3403",
+        "section": "300. The category embeddings are initialized ran-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=3967-5468",
+        "section": "Experiments and Results",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:3#chars=0-2338",
+        "section": "Abstract",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 6,
+        "title": "Hate Speech Detection Based on Sentiment Knowledge Sharing",
+        "locator": "page:6#chars=2096-4369",
+        "section": "300. The category embeddings are initialized ran-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:6#chars=78-611",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:2#chars=3813-5849",
+        "section": "method disregards this completely, yet can achieve better per-",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": true
+  },
+  {
+    "id": "RW-017",
+    "question": "Ma 的微博谣言论文怎样区分 GRU 和 LSTM 的门与参数？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "method",
+    "papers": 1,
+    "system": "original",
+    "seconds": 34.9,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "Ma 等人的《Detecting Rumors from Microblogs with Recurrent Neural Networks》在定义 LSTM 时写出输入门 i_t、遗忘门 f_t、输出门 o_t 和记忆单元 c_t 的更新方程：输入门决定新记忆加入记忆单元的程度，遗忘门决定已有记忆被遗忘的程度，输出门给出输出记忆的量 [4]。\n\n论文还指出，门控单元相对于 tanh-RNN 会显著扩大参数规模；它举例说 GRU 因引入重置门和更新门而把原始参数空间增至三倍 [8]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=3967-5468",
+        "section": "Experiments and Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:1#chars=2306-4691",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:2#chars=3813-5849",
+        "section": "method disregards this completely, yet can achieve better per-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:3#chars=0-2338",
+        "section": "Abstract",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 5,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=2058-4402",
+        "section": "Experiments and Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Hate Speech Detection Based on Sentiment Knowledge Sharing",
+        "locator": "page:6#chars=1015-3403",
+        "section": "300. The category embeddings are initialized ran-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:6#chars=78-611",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:4#chars=0-2261",
+        "section": "1 L(i) = ti,ni −ti,1; ` = L(i)",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "RW-036",
+    "question": "Ma 的 RNN 谣言检测与 Bi-GCN 论文列出的树形 GRU 基线分别沿什么结构表征事件？",
+    "scope": [
+      "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+    ],
+    "language": "zh-CN",
+    "type": "cross_method",
+    "papers": 2,
+    "system": "current",
+    "seconds": 22.3,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "Ma 等人的方法通过利用与每个事件相关的不同时间区间内聚合信息的变化来学习 RNN 模型 [3]。\n\nMa 等人的模型结构基于构建的时间序列，使 RNN 的循环单元对应时间区间，并在每个区间以词项 tf-idf 值作为输入 [7]。\n\nBi-GCN 论文将 RvNN 基线描述为基于树结构递归神经网络并带有 GRU 单元，通过传播结构学习谣言表示 [4]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=3967-5468",
+        "section": "Experiments and Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:5#chars=3018-4388",
+        "section": "848 Hours",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 3,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:6#chars=3389-3759",
+        "section": "Conclusion",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:2#chars=2741-5123",
+        "section": "Related Work",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:6#chars=78-611",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:4#chars=0-257",
+        "section": "12. If wi",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:4#chars=0-2261",
+        "section": "1 L(i) = ti,ni −ti,1; ` = L(i)",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:3#chars=4003-5171",
+        "section": "01. Denote Ai ∈{0, 1}ni×ni as an adjacency",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": true
+  },
+  {
+    "id": "RW-036",
+    "question": "Ma 的 RNN 谣言检测与 Bi-GCN 论文列出的树形 GRU 基线分别沿什么结构表征事件？",
+    "scope": [
+      "08ea58fb52c0b495c7f13e4f8e1cd44af54a3d552fbb7329c83349a8fd193745",
+      "8deebd8d4089275a4b949b016b7576e2554c6a940cdba081baa4409ed0f71fb8"
+    ],
+    "language": "zh-CN",
+    "type": "cross_method",
+    "papers": 2,
+    "system": "original",
+    "seconds": 29.6,
+    "strategy": "A0",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "Ma 等人的 RNN 谣言检测沿时间序列表征事件：模型基于构造好的时间序列，让循环单元拟合时间区间，并在每个区间用词项的 tf-idf 值作为输入，输出单元关联最后一个时间步 [3]。\n\nBi-GCN 沿 rumor tree 的双向传播结构表征事件：TD-GCN 从父节点向节点传递信息以表示 rumor propagation，BU-GCN 从子节点向节点聚合信息以表示 rumor dispersion，随后合并传播与分散表示 [2]。\n\nBi-GCN 的消融实验把 UD-GCN、TD-GCN、BU-GCN 分别对应 UnDirected、Top-Down、Bottom-Up 图结构，并将源帖/根特征拼接到各 GCN 层 [8]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:6#chars=611-2992",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:2#chars=288-2635",
+        "section": "Introduction",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:4#chars=0-2261",
+        "section": "1 L(i) = ti,ni −ti,1; ` = L(i)",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:3#chars=4003-5171",
+        "section": "01. Denote Ai ∈{0, 1}ni×ni as an adjacency",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:5#chars=1780-4121",
+        "section": "Experiments and Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:2#chars=2741-5123",
+        "section": "Related Work",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Detecting Rumors from Microblogs with Recurrent Neural Networks",
+        "locator": "page:1#chars=1346-1714",
+        "section": "method outperforms state-of-the-art rumor detec-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:6#chars=2916-4565",
+        "section": "Method",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "RW-040",
+    "question": "ABSA using BERT 与 SemEval-2014 中的 XRCE 如何建立文本和方面类别的联系？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "cross_method",
+    "papers": 2,
+    "system": "current",
+    "seconds": 43.4,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "ABSA using BERT 的结论称，其提出的 ABSA 模型使用预训练语言模型 BERT，并将 BERT 微调为句对分类模型，以预测文本在域内和域外相关的方面 [4]。\n\n该文还称，它用生成的数据训练方面分类器，这些数据由 'related' 和 'unrelated' 标签组成 [4]。\n\n该文进一步把同样思路用于情感分类器：微调模型以寻找方面与文本之间的关系，并让模型学习上下文表示何时显示情感语境 [4]。\n\n该文提出一个组合模型，只用同一个句对分类模型同时分类方面和情感 [4]。\n\n该文在相关工作中引用 Sun et al. (2019) 指出，通过构造辅助句子把 ABSA 作为 BERT 句对分类任务，较此前使用单句分类的 SOTA 模型有提升 [6]。\n\n**一般知识**\n\nBERT 的句对分类通常把两个序列拼接为一个输入，用 segment embedding 和 [SEP] 区分两个序列，再由 [CLS] 或池化表示接分类头；模型内部的自注意力可以建模两个序列之间的上下文交互。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:1#chars=1259-3440",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=1237-1615",
+        "section": "Conclusions and Future Work",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=0-2289",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:8#chars=2500-3281",
+        "section": "Conclusion",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=0-2111",
+        "section": "3. 当然屏幕这么好→{cat: “display#quality”,",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=1196-3442",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=927-1310",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "HateCheck: Functional Tests for Hate Speech Detection Models",
+        "locator": "page:18#chars=0-2371",
+        "section": "2020. The curse of performance instability in analy-",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "RW-040",
+    "question": "ABSA using BERT 与 SemEval-2014 中的 XRCE 如何建立文本和方面类别的联系？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "cross_method",
+    "papers": 2,
+    "system": "original",
+    "seconds": 31.8,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "《Aspect-Based Sentiment Analysis using BERT》以预训练语言模型 BERT 作为上下文词表示的基础，并利用 BERT 的句子对分类（sentence pair classification）模型去寻找文本与方面之间的语义相似性，以此建立二者的联系 [8]。\n\n论文实际实现的 Aspect Category Classifier 采用句子对分类器结构，输入是文本和方面，输出为 'related' 与 'unrelated' 两个标签，用于预测该方面是否与文本相关；由于方面本身作为输入，模型可以处理不在训练方面集合内的 out-of-domain 方面 [2]。\n\n组合模型（combined model）把以文本和方面为输入的句子对分类器扩展为多类分类器：方面与文本相关时返回情感标签，否则返回 unrelated 标签；通过把极性标签映射为 'related'，它也可以充当方面类别模型 [2]。\n\n**研究分析与建议**\n\n在 BERT 方案中，文本与方面（类别）之间的联系之所以能建立，是因为把方面字符串与文本一起送入同一个 BERT 输入，由微调后的句子对分类器直接判定二者是否相关，而不是由模型自行从预定义类别集合中挑选类别标签。\n\n**一般知识**\n\nBERT 句子对分类的一般做法是把两段文本作为两个 segment 拼接、以 [SEP] 分隔，并用 [CLS] 位置的表示接分类层完成二分类或多分类。\n\n**论文依据**\n\n该论文指出 ABSA 在 SemEval-2014（Pontiki et al., 2014）作为 Task 4 首次提出，并在 SemEval-2015 和 SemEval-2016 中再次出现 [3]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:8#chars=2500-3281",
+        "section": "Conclusion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:5#chars=1531-3926",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:1#chars=1259-3440",
+        "section": "Introduction",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "SemEval-2014 Task 4: Aspect Based Sentiment Analysis",
+        "locator": "page:8#chars=927-1310",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=1036-3194",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "SemEval-2016 Task 5: Aspect Based Sentiment Analysis",
+        "locator": "page:2#chars=1089-2777",
+        "section": "2014 Task 41 (SE-ABSA14) provided datasets of",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:4#chars=0-2289",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:2#chars=0-2328",
+        "section": "Abstract",
+        "cited": true,
+        "reference": true
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "RW-055",
+    "question": "BERT 词表示被论文证实为性能提升的因果原因了吗？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "constraint",
+    "papers": 1,
+    "system": "current",
+    "seconds": 24.1,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "在 Inconsistency Matters 的谣言检测实验中，作者报告 BERT 在两个数据集上均优于 Transformer 和 TextGCN，称其“demonstrating its superior capability in capturing the textual semantics for rumor detection”，并把自身模型优于基线的部分原因归于两点，其中第二点是“we adopt BERT as the initial text representation to capture textual semantics” [8]。\n\n该文随即进行的消融实验针对的是其模型自身的组件，例如“w/o Visual: the variant that removes visual information”；摘录中没有出现单独冻结、替换或移除 BERT 词表示、并保持其他条件不变以检验其因果作用的实验 [8]。\n\n在 Hate Speech Detection Based on Sentiment Knowledge Sharing 中，作者观察到“BERT achieves better performance on the DV dataset”，但“both BERT and GPT achieve worse performance on the SE dataset”，并据此认为“the pre-training model is very dependent on the training data”，在缺乏合适且充足数据时难以提供好的特征表示 [5]。\n\nAspect-Based Sentiment Analysis using BERT 一文把 BERT 描述为同时考虑单词左右上下文，并称“it improves results at several NLP tasks such as sentiment analysis and question and answering systems”；这是概括性的表述，该摘录并未提供针对词表示的因果实验 [1]。\n\n在 Flexible Optimal Transport 与 Inconsistency Matters 两文中，BERT（以及 RoBERTa、Bertweet 等）是作为对照基线或初始文本编码器被引入的，摘录列举的是基线选择与超参数设置，而非对 BERT 表示的因果检验 [2][7]。\n\n**一般知识**\n\n在机器学习中，基线之间的性能差异属于观察性证据：两个模型在架构、预训练数据、超参数和训练流程上同时不同，因而更强的表现不能被单独归因于某一组表示。要支持因果主张，需要做受控干预，例如在固定其他条件时替换、冻结或随机化该表示并比较效果。\n\n**研究分析与建议**\n\n就这些材料而言，论文报告的是 BERT 在若干任务上的比较优势，以及作者对自身模型成功因素的解释性归因；这些都不等同于证明“BERT 词表示本身是性能提升的因果原因”。\n\n**论文依据**\n\n相反的证据线索进一步削弱了单一因果解读：BERT 在 SE 数据集上表现更差，且作者认为预训练模型的收益依赖训练数据是否充足、领域是否匹配，这说明收益随数据条件变化，而非由表示本身稳定决定 [5]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:2#chars=1531-3851",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Inconsistency Matters: A Knowledge-guided Dual-inconsistency Network for Multi-m",
+        "locator": "page:11#chars=0-2307",
+        "section": "method for stochastic optimization.",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "HateCheck: Functional Tests for Hate Speech Detection Models",
+        "locator": "page:18#chars=1547-3912",
+        "section": "2020. The curse of performance instability in analy-",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "HateCheck: Functional Tests for Hate Speech Detection Models",
+        "locator": "page:10#chars=2523-4911",
+        "section": "References",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Hate Speech Detection Based on Sentiment Knowledge Sharing",
+        "locator": "page:6#chars=2096-4369",
+        "section": "300. The category embeddings are initialized ran-",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:5#chars=0-2342",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Flexible Optimal Transport With Contrastive Graphical Modeling for Multimodal Ha",
+        "locator": "page:6#chars=299-2546",
+        "section": "IV. EXPERIMENT",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Inconsistency Matters: A Knowledge-guided Dual-inconsistency Network for Multi-m",
+        "locator": "page:7#chars=2500-4112",
+        "section": "Results and Discussion",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "RW-055",
+    "question": "BERT 词表示被论文证实为性能提升的因果原因了吗？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "constraint",
+    "papers": 1,
+    "system": "original",
+    "seconds": 24.6,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "在《Aspect-Based Sentiment Analysis using BERT》中，作者把该模型优于此前最先进模型的一个原因表述为“possible reason … may be that it uses BERT for the word representation”，即使用 BERT 做词表示只是被提出的可能原因，而不是已被证实的因果结论 [4]。\n\n同一段还给出另一个可能原因：用句子对分类比较 aspect 与文本的相似性，而不是像先前最佳模型那样用单句分类判断文本中的 aspect；因此作者并未把性能提升单独、因果地归因于 BERT 词表示 [4]。\n\n在《Inconsistency Matters: A Knowledge-guided Dual-inconsistency Network for Multi-modal Rumor Detection》中，作者称其模型优势可归因于建模两类不一致信息以及采用 BERT 作为初始文本表示，并表示随后用消融实验验证；但所给段落没有报告单独移除或替换 BERT 词表示的消融结果 [5]。\n\n**一般知识**\n\n要证明某个表示是性能提升的因果原因，通常需要控制其他组件和训练条件，并对该表示进行单独干预或消融；仅凭与基线比较或作者的事后解释不足以建立因果关系。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:2#chars=536-2875",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "HateCheck: Functional Tests for Hate Speech Detection Models",
+        "locator": "page:10#chars=2523-4911",
+        "section": "References",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Flexible Optimal Transport With Contrastive Graphical Modeling for Multimodal Ha",
+        "locator": "page:12#chars=6393-8720",
+        "section": "REFERENCES",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:8#chars=325-2500",
+        "section": "Abstract",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 5,
+        "title": "Inconsistency Matters: A Knowledge-guided Dual-inconsistency Network for Multi-m",
+        "locator": "page:7#chars=2500-4112",
+        "section": "Results and Discussion",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:2#chars=1531-3851",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:7#chars=0-2399",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Aspect-Based Sentiment Analysis using BERT",
+        "locator": "page:1#chars=1259-3440",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "RW-069",
+    "question": "Bi-GCN 如何加强根帖子在每一层传播中的影响？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "raw_gap",
+    "papers": 1,
+    "system": "current",
+    "seconds": 22.9,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "Bi-GCN 在结论中明确指出，其效果提升来自在每个 GCL（图卷积层）之后拼接源帖子（source post）的特征 [2]。\n\n部分具体陈述缺少充分的原文依据，暂无法确认。",
+    "context": [
+      {
+        "n": 1,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:3#chars=4003-5171",
+        "section": "01. Denote Ai ∈{0, 1}ni×ni as an adjacency",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:7#chars=1416-2878",
+        "section": "Conclusions",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:4#chars=0-257",
+        "section": "12. If wi",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:5#chars=915-1294",
+        "section": "4 Representations of Propagation and Dispersion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:7#chars=0-1416",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:6#chars=2916-4565",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:4#chars=257-1236",
+        "section": "1 Construct Propagation and Dispersion Graphs",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:6#chars=82-1059",
+        "section": "Method",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "RW-069",
+    "question": "Bi-GCN 如何加强根帖子在每一层传播中的影响？",
+    "scope": null,
+    "language": "zh-CN",
+    "type": "raw_gap",
+    "papers": 1,
+    "system": "original",
+    "seconds": 15.4,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "local_evidence",
+    "answer": "以下为当前资料库中的相关证据摘录：\n\n**Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks**\nTo deal with both propagation and dispersion of rumors, in this paper, we propose a novel Bi-directional GCN (Bi- GCN), which operates on both top-down and bottom-up propagation of rumors. [1][6]\nExperimental results on three real-world datasets show that our Bi-GCN method outperforms several state-of-the-art approaches; and for the task of early detection of rumors, which is quite crucial to identify rumors in real time and prevent them from spreading, Bi-GCN also achieves much higher effectiveness. [1]\nIn this paper, we propose a GCN-based model for rumor de-tection on social media, called Bi-GCN. [2]\nIts inherent GCN model gives the proposed method the ability of processing graph/tree structures and learning higher-level representations more conducive to rumor detection. [2]\nIn this pa-per, we propose a novel bi-directional graph model, named Bi-Directional Graph Convolutional Networks (Bi-GCN), to explore both characteristics by operating on both top-down and bottom-up propagation of rumors. [3]\nIt leverages a GCN with a top-down directed graph of rumor spreading to learn the patterns of rumor propagation; and a GCN with an op-posite directed graph of rumor diffusion to capture the struc-tures of rumor dispersion. [3]\nDTC 0.473 0.254 0.080 0.190 0.482 SVM-RBF 0.553 0.670 0.085 0.117 0.361 SVM-TS 0.574 0.755 0.420 0.571 0.526 SVM-TK 0.732 0.740 0.709 0.836 0.686 RvNN 0.737 0.662 0.743 0.835 0.708 PPC RNN+CNN 0.564 0.591 0.543 0.394 0.674 Bi-GCN 0.880 0.847 0.869 0.937 0.865 models much more. [4]\nTo analyze the effect of each variant of Bi-GCN, we com-pare the proposed method with TD-GCN, BU-GCN, UD- GCN and their variants without the root feature enhancement. [4]\nBi-GCN Rumor Detection Model In this section, we propose an effective GCN-based method for rumor detection based on the rumor propagation and the rumor dispersion, named as Bi-directional Graph Convolutional Networks (Bi-GCN). [5]\nThe core idea of Bi-GCN is to learn suitable high-level representations from both rumor propagation and rumor dispersion. [5]\nAlthough UD-GCN has the abil-ity to handle the global structural features of rumor dispersion, it does not consider the direction of the rumor propa-gation, which however has been shown to be an important clue for rumor detection (Wu, Yang, and Zhu 2015). [6]\nFinally, Bi-GCN is signiﬁcantly superior to the RvNN method. [7]\nConsequently, besides the hidden features from TD-GCN and BU-GCN, we propose an operation of root feature en-hancement to improve the performance of rumor detection as shown in Figure 2. [8]\n\n每条摘录的来源、原文位置和审核状态可在证据卡中查看。\n\nSources\n- [1] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [2] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [3] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [4] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [5] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [6] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [7] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]\n- [8] [[Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks]]",
+    "context": [
+      {
+        "n": 1,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:2#chars=288-2635",
+        "section": "Introduction",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 2,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:7#chars=1416-2878",
+        "section": "Conclusions",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:1#chars=420-1668",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:6#chars=2916-4565",
+        "section": "Method",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:3#chars=4003-5171",
+        "section": "01. Denote Ai ∈{0, 1}ni×ni as an adjacency",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:2#chars=0-2324",
+        "section": "Introduction",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 7,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:6#chars=1550-2614",
+        "section": "method",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Rumor Detection on Social Media with Bi-Directional Graph Convolutional Networks",
+        "locator": "page:4#chars=2077-3107",
+        "section": "3 Root Feature Enhancement",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "b85fc420eb2f77f6f14f375cc1fcc5155eb5c0a8",
+    "question": "Does the paper clearly establish that the challenges listed here exist in this dataset and task?",
+    "scope": [
+      "9db0160233ce801447fe9bab2b539f59dfad59ef60a28ef36275b3e60af25cc7"
+    ],
+    "language": "en",
+    "reference": [
+      "yes"
+    ],
+    "system": "current",
+    "seconds": 31.5,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The paper's abstract explicitly states that text from social media presents challenges that can cause traditional NLP approaches to fail, naming informal language, spelling errors, abbreviations, and special characters as commonplace in social media posts and saying these lead to a prohibitively large vocabulary size for word-level approaches [2].\n\nThe introduction applies this characterization specifically to Twitter, stating that posts are noisy, that heavy slang and abundant misspellings produce many orthographically and semantically similar tokens, and that special characters such as emojis are popular and carry semantic information [7].\n\nFor its own training data, the paper reports that a moderately sized dataset of 2 million tweets contained about 0.92 million unique word types [7].\n\nThe paper frames hashtag prediction as the evaluation task, reporting that it predicts user-annotated hashtags for a held-out test set of posts [1][2].\n\nThe results report that tweet2vec does significantly better than the word model on the rare-word test set and comparably on the frequent-word set [1].\n\nThe paper says selected example predictions were chosen to highlight strengths of the character-based approach, including robustness to word segmentation errors and spelling mistakes and effective interpretation of emojis and other special characters [1].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=12743-15015",
+        "section": "Results",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=73-829",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=4885-7218",
+        "section": "Related Work",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=10065-10660",
+        "section": "Word Level Baseline",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7840-10065",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=829-3193",
+        "section": "Introduction",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 7,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=2504-4885",
+        "section": "Introduction",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 8,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7394-9757",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "b85fc420eb2f77f6f14f375cc1fcc5155eb5c0a8",
+    "question": "Does the paper clearly establish that the challenges listed here exist in this dataset and task?",
+    "scope": [
+      "9db0160233ce801447fe9bab2b539f59dfad59ef60a28ef36275b3e60af25cc7"
+    ],
+    "language": "en",
+    "reference": [
+      "yes"
+    ],
+    "system": "original",
+    "seconds": 22.9,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The paper states that word-level methods require preprocessing to find word boundaries, which it calls non-trivial for a social network domain like Twitter [8].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=12743-15015",
+        "section": "Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7840-10065",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=10660-11554",
+        "section": "Data",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=15015-16011",
+        "section": "Conclusion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=829-3193",
+        "section": "Introduction",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 6,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=2504-4885",
+        "section": "Introduction",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 7,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7218-9535",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=4885-7218",
+        "section": "Related Work",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": true
+  },
+  {
+    "id": "792f6d76d2befba2af07198584aac1b189583ae4",
+    "question": "Is this hashtag prediction task an established task, or something new?",
+    "scope": [
+      "9db0160233ce801447fe9bab2b539f59dfad59ef60a28ef36275b3e60af25cc7"
+    ],
+    "language": "en",
+    "reference": [
+      "established task",
+      [
+        "Hashtag prediction for social media has been addressed earlier"
+      ]
+    ],
+    "system": "current",
+    "seconds": 8.8,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The paper's related-work section states that hashtag prediction for social media has been addressed earlier, for example in BIBREF15 and BIBREF16 [1].\n\nThe paper formulates its training objective to maximize cross-entropy loss at the task of predicting hashtags for a post from its latent representation [7].\n\nThe paper tests character and word-level variants by predicting hashtags for a held-out test set of posts [4].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=4885-7218",
+        "section": "Related Work",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 2,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7840-10065",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=10660-11554",
+        "section": "Data",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=12743-15015",
+        "section": "Results",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=829-3193",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=73-829",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=2504-4885",
+        "section": "Introduction",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7218-9535",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "792f6d76d2befba2af07198584aac1b189583ae4",
+    "question": "Is this hashtag prediction task an established task, or something new?",
+    "scope": [
+      "9db0160233ce801447fe9bab2b539f59dfad59ef60a28ef36275b3e60af25cc7"
+    ],
+    "language": "en",
+    "reference": [
+      "established task",
+      [
+        "Hashtag prediction for social media has been addressed earlier"
+      ]
+    ],
+    "system": "original",
+    "seconds": 20.2,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The Tweet2Vec paper's Related Work section states that hashtag prediction for social media has been addressed earlier, for example in BIBREF15 and BIBREF16 [3].\n\nThe same Related Work passage describes BIBREF15 as using a neural architecture but composing text embeddings from a lookup table of words [3].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=12743-15015",
+        "section": "Results",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=2504-4885",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=4885-7218",
+        "section": "Related Work",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 4,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7840-10065",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=10660-11554",
+        "section": "Data",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=7394-9757",
+        "section": "Tweet2Vec",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=15015-16011",
+        "section": "Conclusion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Tweet2Vec: Character-Based Distributed Representations for Social Media",
+        "locator": "page:1#chars=829-3193",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "71e4ba4e87e6596aeca187127c0d088df6570c57",
+    "question": "What evaluations methods do they take?",
+    "scope": [
+      "8222e6e73793bd6815622682872cae73974fe33470fff33c7af00847d59e6146"
+    ],
+    "language": "en",
+    "reference": [
+      "unanswerable",
+      "unanswerable"
+    ],
+    "system": "current",
+    "seconds": 6.2,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The paper's detection approach starts from the observation that it may be difficult to spot patterns by just looking at a collection of images [1].\n\nOne evaluation method is to tag all descriptions with part-of-speech information, so that it becomes possible to see, for example, which adjectives are most commonly used for particular nouns [1].\n\nUsing this data, the author created a coreference graph by linking all phrases that refer to the same entity [1].\n\nThe author then applied Louvain clustering to the coreference graph, resulting in clusters of expressions that refer to similar entities [1].\n\nLooking at those clusters helps to get a sense of the enormous variation in referring expressions [1].\n\nAs an illustration, a small sample of phrases used to describe beards (cluster 268) includes a scruffy beard, a thick beard, large white beard, a bubble beard, red facial hair, a braided beard and a flaming red beard [1].\n\nThe paper distinguishes two kinds of verbal behavior resulting from stereotypes: linguistic bias and unwarranted inferences [5].\n\nLinguistic bias is defined, following Beukeboom, as a systematic asymmetry in word choice as a function of the social category to which the target belongs, and it becomes visible through the distribution of terms used to describe entities in a particular category [5].\n\nUnwarranted inferences are the result of speculation about the image, where the annotator goes beyond what can be glanced from the image and uses knowledge and expectations about the world to provide an overly specific description [5].\n\nUnwarranted inferences are described as statements about the subject(s) of an image that go beyond what the visual data alone can tell us, based on additional assumptions about the world [8].\n\nExamples of unwarranted inferences include calling many dark-skinned individuals African-American regardless of whether the picture was taken in the USA, and calling people who look Asian Chinese or Japanese [8].\n\nThe paper notes that it has also looked at methods to detect stereotype-driven descriptions, but that due to the richness of language it is difficult to find an automated measure [7].\n\nThe paper states that it is beyond its scope to test whether or not the Flickr30K data suffers from the Stereotypic Explanatory Bias [8].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=10841-12094",
+        "section": "Other methods",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=11157-11534",
+        "section": "Other methods",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=11459-11836",
+        "section": "Other methods",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=11768-12092",
+        "section": "Other methods",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=3108-4129",
+        "section": "Stereotype-driven descriptions",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=608-2857",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=12404-13727",
+        "section": "Conclusion",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=5989-8363",
+        "section": "Unwarranted inferences",
+        "cited": true,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "71e4ba4e87e6596aeca187127c0d088df6570c57",
+    "question": "What evaluations methods do they take?",
+    "scope": [
+      "8222e6e73793bd6815622682872cae73974fe33470fff33c7af00847d59e6146"
+    ],
+    "language": "en",
+    "reference": [
+      "unanswerable",
+      "unanswerable"
+    ],
+    "system": "original",
+    "seconds": 11.5,
+    "strategy": "A0",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "In the abstract of “Stereotyping and Bias in the Flickr30K Dataset,” the author states that the paper presents evidence against the assumption that Flickr30K descriptions focus only on image information, provides a list of biases and unwarranted inferences, and considers methods to find examples of these [4].\n\nIn its section on detecting stereotype-driven descriptions, the paper reports that the author made a browser-based annotation tool that shows images together with their associated descriptions, letting the user leaf through images by clicking “Next” or “Random” until an interesting pattern is found [5].\n\nAmong the “other methods” discussed, the paper proposes tagging all descriptions with part-of-speech information so that, for example, the adjectives most commonly used for particular nouns become visible [3].\n\nThe paper reports that the author used the coreference annotations of Flickr30K Entities to build a coreference graph linking all phrases that refer to the same entity, and then applied Louvain clustering to that graph to obtain clusters of expressions referring to similar entities [3].\n\nIn the conclusion, the author states that methods to detect stereotype-driven descriptions were examined but that, due to the richness of language, it is difficult to find an automated measure [6].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=0-48",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 2,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=608-2857",
+        "section": "Introduction",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=10841-12094",
+        "section": "Other methods",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=48-608",
+        "section": "Abstract",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=8363-8725",
+        "section": "Detecting stereotype-driven descriptions",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=12404-13727",
+        "section": "Conclusion",
+        "cited": true,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=3108-4129",
+        "section": "Stereotype-driven descriptions",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=5989-8363",
+        "section": "Unwarranted inferences",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": false,
+    "context_reference": false
+  },
+  {
+    "id": "7561a968470a8936d10e1ba722d2f38b5a9a4d38",
+    "question": "What is the size of the dataset?",
+    "scope": [
+      "8222e6e73793bd6815622682872cae73974fe33470fff33c7af00847d59e6146"
+    ],
+    "language": "en",
+    "reference": [
+      [
+        "30,000"
+      ],
+      [
+        "collection of over 30,000 images with 5 crowdsourced descriptions each"
+      ]
+    ],
+    "system": "current",
+    "seconds": 4.2,
+    "strategy": "A2",
+    "rerank": [
+      "disabled"
+    ],
+    "relevance_gate": null,
+    "mode": "augmented_answer",
+    "answer": "The Flickr30K dataset is described as a collection of over 30,000 images, with 5 crowdsourced descriptions per image [1].",
+    "context": [
+      {
+        "n": 1,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=625-3020",
+        "section": "Introduction",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 2,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=608-2857",
+        "section": "Introduction",
+        "cited": false,
+        "reference": true
+      },
+      {
+        "n": 3,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=12404-13727",
+        "section": "Conclusion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=3108-4129",
+        "section": "Stereotype-driven descriptions",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=4129-5989",
+        "section": "Linguistic bias",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=5989-8363",
+        "section": "Unwarranted inferences",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=0-48",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=48-608",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  },
+  {
+    "id": "7561a968470a8936d10e1ba722d2f38b5a9a4d38",
+    "question": "What is the size of the dataset?",
+    "scope": [
+      "8222e6e73793bd6815622682872cae73974fe33470fff33c7af00847d59e6146"
+    ],
+    "language": "en",
+    "reference": [
+      [
+        "30,000"
+      ],
+      [
+        "collection of over 30,000 images with 5 crowdsourced descriptions each"
+      ]
+    ],
+    "system": "original",
+    "seconds": 4.1,
+    "strategy": "A0",
+    "rerank": [
+      "applied"
+    ],
+    "relevance_gate": null,
+    "mode": "partial_answer",
+    "answer": "The paper describes the Flickr30K dataset as a collection of over 30,000 images, each with 5 crowdsourced descriptions [1].\n\nSome specific claims could not be confirmed from the available evidence.",
+    "context": [
+      {
+        "n": 1,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=608-2857",
+        "section": "Introduction",
+        "cited": true,
+        "reference": true
+      },
+      {
+        "n": 2,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=8363-8725",
+        "section": "Detecting stereotype-driven descriptions",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 3,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=12404-13727",
+        "section": "Conclusion",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 4,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=8725-10841",
+        "section": "Ethnicity/race",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 5,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=48-608",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 6,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=10841-12094",
+        "section": "Other methods",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 7,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=0-48",
+        "section": "Abstract",
+        "cited": false,
+        "reference": false
+      },
+      {
+        "n": 8,
+        "title": "Stereotyping and Bias in the Flickr30K Dataset",
+        "locator": "page:1#chars=5989-8363",
+        "section": "Unwarranted inferences",
+        "cited": false,
+        "reference": false
+      }
+    ],
+    "cited_reference": true,
+    "context_reference": true
+  }
+]

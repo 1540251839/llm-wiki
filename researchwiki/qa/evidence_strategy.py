@@ -215,6 +215,30 @@ def preserve_original_evidence(base, wiki, top_k, mode, extra=0):
     return (locked + [item for *_, item in sorted(contenders, key=lambda entry: entry[:3])])[:top_k]
 
 
+def relevance_gate(rows, threshold, keep=3):
+    """Drop passages the reranker judged irrelevant to this question, keeping at least `keep`.
+
+    Only an applied rerank score is a relevance judgement. Without one for every
+    passage the rows pass unchanged. Kept rows retain their retrieval order.
+    """
+    value = finite_number(threshold, 0.0, 0.0, 1.0)
+    if not value or not rows:
+        return rows, None
+    scores = [(row.get("ranking_details") or {}).get("rerank") for row in rows]
+    if any(isinstance(score, bool) or not isinstance(score, (int, float)) for score in scores):
+        return rows, {"stage": "evidence_relevance", "status": "skipped", "reason": "no_rerank_scores",
+                      "threshold": value, "kept": len(rows), "dropped": 0}
+    chosen = {index for index, score in enumerate(scores) if score >= value}
+    for index in range(len(rows)):
+        if len(chosen) >= keep:
+            break
+        chosen.add(index)
+    kept = [row for index, row in enumerate(rows) if index in chosen]
+    dropped = [round(float(score), 4) for index, score in enumerate(scores) if index not in chosen]
+    return kept, {"stage": "evidence_relevance", "status": "completed", "threshold": value,
+                  "kept": len(kept), "dropped": len(dropped), "dropped_scores": dropped}
+
+
 def navigation_queries(wiki_hits, scope, run):
     """Read only canonical names/aliases/source membership from compiled, indexed Wiki hits."""
     candidates = {}

@@ -26,6 +26,9 @@ qa:
   # strategy retrieves with A6, and a question recognised as a precise fact gets the short answer.
   knowledge_route: false
   concise_facts: false  # short answer for every question; meant for evaluation
+  # A0 only. Drop passages whose rerank score is below this, keeping at least three.
+  # Off: on held-out QASPER, 32 of 71 returned passages holding annotated evidence scored below 0.01.
+  evidence_min_relevance: 0
 
 retrieval:
   top_k: 8
@@ -35,7 +38,10 @@ retrieval:
   graph_expansion: true
   diagnostics: true
   evidence_selection: false
-  evidence_strategy: A2  # A3 Claim ranking, A4 Wiki guidance, A5 evidence coverage, A6 original text plus Wiki-found passages
+  # A0 retrieves original text only: no Wiki pages, claims, entity aliases or graph relations.
+  # A2 adds supported Wiki claims, A3 Claim ranking, A4 Wiki guidance, A5 evidence coverage,
+  # A6 original text plus Wiki-found passages.
+  evidence_strategy: A0
   # A6 only. Raw retrieval runs unchanged; the Wiki then proposes further original passages.
   a6_preservation: protect_top3  # extend | protect_top3 | fuse
   a6_extra: 3  # extra passages that `extend` may add
@@ -54,13 +60,15 @@ retrieval:
     keyword_weight: 0.3
     vector_weight: 0.7
     graph_weight: 0.05
+  # BGE-M3 and BGE-Reranker-v2-M3 from tools/bge_service.py on this machine. Without the
+  # service, questions fall back to keyword retrieval and the trace records the fallback.
   rerank:
-    enabled: false
-    # provider: llm grades passages with the chat model above (one extra request per question,
-    # and the candidate passages are sent to that provider). Omit it to use a /rerank endpoint.
-    base_url: ""
-    model: ""
-    timeout_seconds: 15
+    enabled: true
+    # provider: llm grades passages with the chat model above instead (one extra request per
+    # question, and the candidate passages are sent to that provider).
+    base_url: http://127.0.0.1:8766/v1
+    model: BAAI/bge-reranker-v2-m3
+    timeout_seconds: 30
     max_candidates: 40
   ranking:
     rerank_weight: 0.6
@@ -73,12 +81,13 @@ retrieval:
     neighbors: 0
     max_chars: 2400
   vector:
-    enabled: false
+    enabled: true  # `rw build` embeds the original-text chunks once; questions embed only the question
     include_sources: true
-    provider: openai
-    model: text-embedding-3-small
-    base_url: https://api.openai.com/v1
-    timeout_seconds: 60
+    provider: local
+    model: BAAI/bge-m3
+    base_url: http://127.0.0.1:8766/v1
+    timeout_seconds: 120
+    batch_size: 32
 
 ingestion:
   quality_mode: basic

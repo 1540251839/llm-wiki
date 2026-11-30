@@ -25,8 +25,14 @@ def acquire_evidence(
     """Return verified candidates without generating an answer or opening another connection."""
     if evidence_scope not in {"hybrid", "wiki", "raw"}:
         raise ValueError("Unknown evidence scope")
+    configured_strategy = str(config.retrieval.get("evidence_strategy") or "A2")
+    if configured_strategy == "A0" and evidence_scope == "wiki":
+        # Original-text retrieval has no Wiki channel; an explicit Wiki scope keeps the parallel strategy.
+        configured_strategy = "A2"
+        config = replace(config, retrieval={**config.retrieval, "evidence_strategy": "A2"})
     alias_sql = "SELECT a.alias,p.title FROM aliases a JOIN wiki_pages p ON p.id=a.entity_id WHERE p.type<>'paper'"
-    if source_only_terms and (evidence_scope == "raw" or source_ids == []):
+    if configured_strategy == "A0" or source_only_terms and (evidence_scope == "raw" or source_ids == []):
+        # Entity aliases come from the Wiki; original-text retrieval plans from the question and paper titles.
         aliases = ()
     elif source_only_terms and source_ids is not None:
         aliases = db.conn.execute(
@@ -55,7 +61,6 @@ def acquire_evidence(
         catalog_titles=catalog_titles,
         model=model,
     )
-    configured_strategy = str(config.retrieval.get("evidence_strategy") or "A2")
     if config.qa.get("knowledge_route"):
         route = knowledge_route(question, plan, evidence_scope=evidence_scope, explicit_strategy=configured_strategy)
         plan["knowledge_route"] = route
@@ -109,6 +114,11 @@ def acquire_evidence(
             on_stage,
             explicit_limit=top_k is not None,
         )
+    if configured_strategy == "A0":
+        from .evidence_strategy import relevance_gate
+        rows, gate = relevance_gate(rows, config.qa.get("evidence_min_relevance"))
+        if on_stage and gate:
+            on_stage(gate)
     if on_stage:
         owners = {row["sources"][0]["source_id"] for row in rows}
         coverage = (

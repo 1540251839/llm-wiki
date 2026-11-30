@@ -29,7 +29,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
            "allow_general_knowledge": True, "strict_paper_facts": True,
            "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete",
            "compact_review": False, "research_coverage": False, "research_max_tokens": None,
-           "knowledge_route": False, "concise_facts": False},
+           "knowledge_route": False, "concise_facts": False, "evidence_min_relevance": 0.0},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -38,7 +38,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "graph_expansion": True,
         "diagnostics": True,
         "evidence_selection": False,
-        "evidence_strategy": "A2",
+        "evidence_strategy": "A0",
         "a6_preservation": "protect_top3",
         "a6_extra": 3,
         "a6_claim_anchors": "located",
@@ -48,18 +48,20 @@ DEFAULT_CONFIG: Dict[str, Any] = {
                      "child_chars": 384, "strategy": "auto"},
         "fusion": {"rank_constant": 60, "keyword_weight": 0.3,
                    "vector_weight": 0.7, "graph_weight": 0.05},
-        "rerank": {"enabled": False, "base_url": "", "model": "",
-                   "timeout_seconds": 15, "max_candidates": 40},
+        # BGE models served by tools/bge_service.py; off until that service runs.
+        "rerank": {"enabled": False, "base_url": "http://127.0.0.1:8766/v1", "model": "BAAI/bge-reranker-v2-m3",
+                   "timeout_seconds": 30, "max_candidates": 40},
         "ranking": {"rerank_weight": 0.6, "retrieval_weight": 0.3,
                     "source_weight": 0.1, "wiki_boost": 0.05, "mmr_lambda": 0.75},
         "expansion": {"parent": True, "neighbors": 0, "max_chars": 2400},
         "vector": {
             "enabled": False,
             "include_sources": True,
-            "provider": "openai",
-            "model": "text-embedding-3-small",
-            "base_url": "https://api.openai.com/v1",
-            "timeout_seconds": 60,
+            "provider": "local",
+            "model": "BAAI/bge-m3",
+            "base_url": "http://127.0.0.1:8766/v1",
+            "timeout_seconds": 120,
+            "batch_size": 32,
         },
     },
     "ingestion": {
@@ -280,6 +282,9 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
     if type(qa.get("knowledge_route", False)) is not bool or type(qa.get("concise_facts", False)) is not bool:
         raise ValueError("qa.knowledge_route and qa.concise_facts must be boolean")
+    gate = qa.get("evidence_min_relevance", 0.0)
+    if isinstance(gate, bool) or not isinstance(gate, (int, float)) or not 0 <= gate <= 1:
+        raise ValueError("qa.evidence_min_relevance must be a number from 0 to 1")
     retrieval = merged["retrieval"] or {}
     if str(retrieval.get("a6_preservation") or "protect_top3") not in {"extend", "protect_top3", "fuse"}:
         raise ValueError("retrieval.a6_preservation must be extend, protect_top3 or fuse")

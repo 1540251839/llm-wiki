@@ -131,7 +131,7 @@ class ResearchWikiWebTest(unittest.TestCase):
                 self.assertEqual(search.status_code, 200)
                 self.assertGreater(search.json()["total"], 0)
 
-                answer = client.post("/api/ask", json={"question": "What makes the knowledge traceable?"})
+                answer = client.post("/api/ask", json={"question": "What makes answers auditable?"})
                 self.assertEqual(answer.status_code, 200)
                 self.assertEqual(answer.json()["mode"], "local_evidence")
                 self.assertTrue(answer.json()["sources"])
@@ -140,7 +140,7 @@ class ResearchWikiWebTest(unittest.TestCase):
                 self.assertTrue(provenance[0]["locator"])
                 self.assertTrue(provenance[0]["evidence_text"])
 
-                streamed = client.post("/api/ask/stream", json={"question": "What makes the knowledge traceable?"})
+                streamed = client.post("/api/ask/stream", json={"question": "What makes answers auditable?"})
                 self.assertEqual(streamed.status_code, 200)
                 self.assertIn("event: status", streamed.text)
                 self.assertIn("event: result", streamed.text)

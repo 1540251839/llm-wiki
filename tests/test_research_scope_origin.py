@@ -49,6 +49,7 @@ def test_history_names_selection_and_whole_library(library):
 
 def test_deep_planner_receives_only_authorized_wiki_aliases(library, monkeypatch):
     cfg, ids = library
+    cfg.retrieval["evidence_strategy"] = "A2"  # deep-analysis tools pin A2, which plans with Wiki aliases
     with closing(Database(cfg.db_path)) as db:
         names = ["Scoped Method", "Unrelated Dataset"]
         for name, sid in zip(names, ids):

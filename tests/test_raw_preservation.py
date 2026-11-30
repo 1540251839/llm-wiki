@@ -436,7 +436,7 @@ def test_the_experimental_path_runs_through_the_api_and_the_stream(library, monk
     config, db, primary, _ = library
     (config.root / "config.yaml").write_text(
         "wiki:\n  language: en\nqa:\n  knowledge_route: true\n  paper_reading: 'off'\n"
-        "retrieval:\n  query_rewrite: false\n  a6_preservation: fuse\n  expansion:\n    parent: false\n    neighbors: 0\n"
+        "retrieval:\n  evidence_strategy: A2\n  query_rewrite: false\n  a6_preservation: fuse\n  expansion:\n    parent: false\n    neighbors: 0\n"
         "  rerank:\n    enabled: true\n    provider: llm\n",
         encoding="utf-8")
     import researchwiki.web.app as web
@@ -500,5 +500,5 @@ def test_new_settings_are_validated(tmp_path):
         load_config(tmp_path)
     (tmp_path / "config.yaml").write_text("retrieval:\n  rerank:\n    enabled: true\n    provider: llm\n", encoding="utf-8")
     config = load_config(tmp_path)
-    assert config.retrieval["evidence_strategy"] == "A2" and config.qa["knowledge_route"] is False
+    assert config.retrieval["evidence_strategy"] == "A0" and config.qa["knowledge_route"] is False
     assert config.qa["concise_facts"] is False and config.retrieval["a6_claim_anchors"] == "located"

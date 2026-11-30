@@ -52,7 +52,8 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
         number = next_number
         label = "SUPPORTED CLAIM" if kind == "supported_claim" else "RAW EXCERPT — original-text location only, NOT independently supported" if kind == "raw_excerpt" else "WIKI EXCERPT"
         header = "SOURCE [" + str(number) + "]: [[" + str(item.get("title") or "")[:180] + "]]\n"
-        if "paper_section" in (item.get("retrieval_signals") or ()):
+        if "paper_section" in (item.get("retrieval_signals") or ()) or (
+                value.get("evidence_strategy") == "A0" and kind == "raw_excerpt" and item.get("section")):
             header += "Original section: " + str(item["section"])[:120] + "\n"
         header += "EVIDENCE TYPE: " + label + "\n"
         source_lines, selected = [], []

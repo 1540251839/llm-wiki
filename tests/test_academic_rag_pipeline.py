@@ -96,6 +96,7 @@ def test_source_vector_recall_uses_one_query_embedding_and_rejects_stale_cache(t
     config, source_id = _source(tmp_path, "A Robust Learning Study\nAbstract: Labels are corrected before fitting the learner.\n")
     config.retrieval["vector"] = {"enabled": True, "api_key": "fixture", "model": "fixture-model", "base_url": "https://fixture.invalid"}
     config.retrieval["expansion"] = {"parent": False, "neighbors": 0}
+    config.retrieval["evidence_strategy"] = "A2"  # the Wiki search embeds the question in parallel
     calls = []
     def embedding(_self, texts):
         calls.extend(texts)

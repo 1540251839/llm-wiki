@@ -4,7 +4,8 @@ import logging
 import re
 from typing import Any, Dict, Iterator, List, Optional
 
-from ..extraction.prompts import QA_AUGMENTED_SYSTEM, QA_COMPACT_OVERVIEW, QA_READING_PROFILES, QA_GENERAL_SYSTEM, QA_SYSTEM, answer_language_rules
+from ..extraction.prompts import (QA_AUGMENTED_SYSTEM, QA_COMPACT_OVERVIEW, QA_PAPER_EVIDENCE, QA_READING_PROFILES,
+                                  QA_GENERAL_SYSTEM, QA_SYSTEM, answer_language_rules)
 from ..llm.client import LLMClient, StructuredOutputError
 from .citation_repair import RepairError, prepare_repair, repair_citations
 from .augmented import general_events, permits_background, organize_answer, read_statements, paper_only
@@ -331,6 +332,8 @@ def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LL
         system += plan_prompt(config["reading_plan"])
     if smart and config.get("compact_review") and not (profile or config.get("reading_plan")):
         system += "\n" + QA_COMPACT_OVERVIEW
+    if config.get("evidence_strategy") == "A0":
+        system += "\n" + QA_PAPER_EVIDENCE
     if smart and ((paper_only(question, config) and not config.get("reading_background")) or config.get("allow_general_knowledge") is False):
         system += "\nThis request is restricted to paper evidence. Use only source_fact statements."
     if smart and dataset_identity_question(question):

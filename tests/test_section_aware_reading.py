@@ -22,6 +22,7 @@ FACTS = {
 @pytest.fixture
 def reading_library(tmp_path):
     config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A2"  # Wiki claims and original text together
     paper = tmp_path / "Signal Alignment.txt"
     paper.write_text(
         "Signal Alignment: Learning from Documents\nAbstract\nThe paper describes a document model.\n"

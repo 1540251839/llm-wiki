@@ -69,6 +69,8 @@ def fuse_rankings(rankings: Sequence[Tuple[str, Sequence[Dict[str, Any]], float]
 
 class RerankClient:
     """Optional /rerank adapter. No enabled flag, endpoint and model: no request."""
+    deepens_pool = True
+
     def __init__(self, config: Optional[Dict[str, Any]] = None):
         value = config if isinstance(config, dict) else {}
         self.request_meter = value.get("_request_meter")
@@ -84,10 +86,14 @@ class RerankClient:
     def available(self) -> bool:
         return self.enabled and bool(self.base_url and self.model)
 
+    @property
+    def label(self) -> str:
+        return "http:" + self.model
+
     def rerank(self, query: str, candidates: Sequence[Dict[str, Any]]) -> List[float]:
         if not self.available:
             raise RuntimeError("rerank_not_configured")
-        documents = [str(item.get("content") or "")[:self.max_document_chars] for item in candidates]
+        documents = [str(_graded_text(item))[:self.max_document_chars] for item in candidates]
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = "Bearer " + self.api_key
@@ -159,15 +165,14 @@ class ChatRerankClient:
         model = self._model()
         return model is not None and bool(getattr(model, "enabled", False))
 
+    @property
+    def label(self) -> str:
+        return "llm"
+
     def rerank(self, query: str, candidates: Sequence[Dict[str, Any]]) -> List[float]:
         if not self.available:
             raise RuntimeError("rerank_not_configured")
-        passages = []
-        for item in candidates:
-            # A parent window can be several times longer than the passage that matched.
-            child = item.get("matched_child") if isinstance(item.get("matched_child"), dict) else item
-            text = re.sub(r"\s+", " ", str(child.get("content") or item.get("content") or "")).strip()
-            passages.append(text[:self.max_document_chars])
+        passages = [re.sub(r"\s+", " ", _graded_text(item)).strip()[:self.max_document_chars] for item in candidates]
         user = "Question:\n" + str(query).strip() + "\n\nPassages:\n" + "\n".join(
             "[" + str(number) + "] " + text for number, text in enumerate(passages, 1))
         model = self._model()
@@ -198,6 +203,27 @@ class ChatRerankClient:
                 raise ValueError("invalid_rerank_score")
             scores.append(int(grade) / 3)
         return scores
+
+
+def _graded_text(item: Dict[str, Any]) -> str:
+    # A parent window can be several times longer than the passage that matched.
+    child = item.get("matched_child") if isinstance(item.get("matched_child"), dict) else item
+    return str(child.get("content") or item.get("content") or "")
+
+
+def _failure_kind(exc: BaseException) -> str:
+    """A category for diagnostics; never the URL, credentials or echoed text."""
+    import socket
+    import urllib.error
+    if isinstance(exc, (TimeoutError, socket.timeout)) or "timed out" in str(getattr(exc, "reason", "")):
+        return "timeout"
+    if isinstance(exc, urllib.error.HTTPError):
+        return "http_" + str(exc.code)
+    if isinstance(exc, (urllib.error.URLError, ConnectionError)):
+        return "unreachable"
+    if isinstance(exc, (ValueError, KeyError, TypeError, AttributeError)):
+        return "invalid_response"
+    return "error"
 
 
 def rerank_client(config: Optional[Dict[str, Any]] = None):
@@ -260,14 +286,19 @@ def rank_evidence(question: str, candidates: Sequence[Dict[str, Any]], top_k: in
     candidates = pool
     scores = None
     status = "disabled" if not client.enabled else "not_configured"
+    trace: Dict[str, Any] = {}
     if client.available and candidates:
         # All candidates receive the same scoring policy; never silently set
         # the unsubmitted candidates' rerank score to zero.
+        import time
+        started = time.monotonic()
         try:
             scores = client.rerank(question, candidates)
             status = "applied"
-        except Exception:
+        except Exception as exc:
             status = "unavailable_fallback"  # Do not leak URLs, credentials or echoed excerpts.
+            trace["rerank_error"] = _failure_kind(exc)
+        trace.update(reranker=client.label, rerank_ms=round((time.monotonic() - started) * 1000))
     rw = finite_number(ranking.get("rerank_weight"), 0.6) if scores is not None else 0.0
     iw = finite_number(ranking.get("retrieval_weight"), 0.3)
     sw = finite_number(ranking.get("source_weight"), 0.1)
@@ -311,4 +342,4 @@ def rank_evidence(question: str, candidates: Sequence[Dict[str, Any]], top_k: in
                 if alternative:
                     selected[-1] = alternative
     return selected, {"rerank_status": status, "candidates": len(candidates),
-                      "selected": len(selected), "diversity": "lexical_and_span_mmr"}
+                      "selected": len(selected), "diversity": "lexical_and_span_mmr", **trace}

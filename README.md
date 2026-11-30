@@ -8,10 +8,10 @@
 | --- | --- |
 | 文档解析 | PDF、DOCX、Markdown、TXT；统一解析接口分别提供原文、结构化 Markdown 和逻辑图片引用 |
 | 结构感知分块 | WeKnora 风格 Profiler + 三层自适应切分与校验回退；独立父块索引、标题上下文与精确原文区间 |
-| 混合检索 | 关键词/FTS/BM25、可选向量、加权 RRF、可选模型重排和 MMR 多样性选择 |
+| 原文检索 | BM25 与 BGE-M3 向量经加权 RRF 融合，BGE-Reranker-v2-M3 重排，MMR 去重，父子块扩展并核对原文位置 |
 | 自动 Wiki | 从结构化缓存编译 Paper、Method、Dataset、Topic 页面，保留来源、论断审核和个人笔记 |
 | 知识图谱与实体治理 | 社区地图、论文一跳与两跳探索、跨论文比较、关系证据与别名审核 |
-| 可追溯问答 | Wiki 受支持论断与原文摘录共同检索，实时显示阶段、独立引用编号和排序依据 |
+| 可追溯问答 | 默认只从论文原文取证，实时显示阶段、独立引用编号和排序依据；Wiki 论断检索仍可按策略选择 |
 
 排序分数表达相关性，不代表结论真实的概率；原文摘录也不自动等于已审核论断。完整实现与 WeKnora 固定版本对照见 [学术检索流水线](docs/academic-rag.md)。
 
@@ -45,8 +45,20 @@ rw web --host 127.0.0.1 --port 8765
 | 用途 | 配置入口 | 启用方式 |
 | --- | --- | --- |
 | 抽取与回答 | `llm.provider`、`llm.base_url`、`llm.model` | 默认提供方为 DeepSeek；设置 `DEEPSEEK_API_KEY` 或在设置页保存 Key |
-| 向量检索 | `retrieval.vector` | 默认关闭；配置兼容 `/embeddings` 的端点和模型、设置 `EMBEDDING_API_KEY`，再将 `enabled` 设为 `true` |
-| 模型重排 | `retrieval.rerank` | 默认关闭；配置兼容 `/rerank` 的端点和模型，再将 `enabled` 设为 `true`；服务需要密钥时设置 `RERANK_API_KEY` |
+| 向量检索 | `retrieval.vector` | `config.yaml` 使用本机 BGE-M3（`provider: local`，无需密钥）；其他兼容 `/embeddings` 的服务设置 `EMBEDDING_API_KEY` |
+| 模型重排 | `retrieval.rerank` | `config.yaml` 使用本机 BGE-Reranker-v2-M3；其他兼容 `/rerank` 的服务需要密钥时设置 `RERANK_API_KEY`；`provider: llm` 改用回答模型打分 |
+
+### 本机 BGE 服务
+
+[tools/bge_service.py](tools/bge_service.py) 用 FlagEmbedding 加载两个模型，提供 `/v1/embeddings` 和 `/v1/rerank`，即上表两个客户端已经调用的接口。它在独立环境运行，主程序不依赖 torch：
+
+```bash
+python3 -m venv .venv-bge
+.venv-bge/bin/pip install torch "FlagEmbedding>=1.3" fastapi uvicorn
+.venv-bge/bin/python tools/bge_service.py --port 8766 --preload
+```
+
+首次运行会从 Hugging Face 下载两个模型，各约 2.3GB。已下载到本地时用 `--embedding-path` 和 `--rerank-path` 指向目录。服务启动后运行一次 `rw build`，为原文分块建立 BGE-M3 索引；之后问答只为问题生成向量。服务未运行时，问答退回关键词检索和未重排的顺序，检索过程里会写明 `vector_status: unavailable_fallback` 和 `rerank_error`。
 
 修改配置或环境变量后重启服务。启用向量后，导入和 `rw build` 会为 Wiki 与原文小块生成嵌入并可能收费；问答只生成问题嵌入，不会自动补建整个资料库。启用重排后，问题与候选证据会发往重排服务。服务缺失或失败时降级使用可用检索信号；界面展示重排与回答降级，向量状态可在 API 返回的检索轨迹中查看。
 
@@ -143,13 +155,15 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 
 ## 检索与问答
 
-问答依次执行：查询理解 → 关键词与可选向量召回 → 原件哈希、解析器身份与引文核验 → 可选模型重排、复合评分和 MMR → 有界父块/邻居扩展并再次核验 → 上下文与引用组装 → 回答。界面可展开检索过程和每条证据的排序依据；上下文预算不足时退回命中的子块，引用位置随实际使用的内容调整。
+默认问答（`retrieval.evidence_strategy: A0`）只从论文原文取证。Wiki 页面、Claim、实体别名和图谱关系不参与检索和排序；Wiki 编译、知识图谱、研究笔记和增量更新照常工作。问答依次执行：查询理解（只用问题本身和所选论文题名）→ BM25 与 BGE-M3 向量召回，加权 RRF 融合 → 原件哈希、解析器身份与原文位置核验 → BGE-Reranker-v2-M3 重排、复合评分和 MMR → 同一篇论文内逐字重复的段落只保留一条 → 有界父块/邻居扩展并再次核验 → 上下文与引用组装 → 回答。不同论文中文字相同的段落仍是各自独立的证据。回答提示要求模型先判断哪些段落与问题有关，逐项回答问题，并把每个具体事实归到它出自的论文；每条证据标出论文、章节和页码。界面可展开检索过程和每条证据的排序依据；上下文预算不足时退回命中的子块，引用位置随实际使用的内容调整。
+
+`qa.evidence_min_relevance` 可以按重排分数去掉低相关段落（至少保留 3 条），默认 0 即关闭：留出 QASPER 题上，BGE 分数低于 0.01 的返回段落里仍有 32 条含标注证据（共 71 条）。A0 下没有按章节通读整篇论文的阅读模式；需要时选择 A2。四种原文检索方案的对照见[原文检索：BM25、BGE-M3 与重排](benchmarks/results/original-retrieval-bge-20261130.md)。
 
 - `GET /api/search`：独立 Wiki 检索，FTS/词法、图关系、可选向量融合；向量默认关闭。
 - `GET /api/source-search?q=术语&top_k=8`：独立原文检索，返回页码、字符区间及原文摘录。原件与解析定位必须匹配。
-- `POST /api/ask` 和 `POST /api/ask/stream` 默认同时检索受支持论断和原文片段，用同一批编号证据生成回答。
+- `POST /api/ask` 和 `POST /api/ask/stream` 默认只检索原文片段；`evidence_strategy: A2` 同时检索受支持论断和原文片段，用同一批编号证据生成回答。`evidence_scope: wiki` 总是检索 Wiki 论断。
 - 网页默认使用**智能科研问答**（`answer_policy: augmented`）。概念解释和研究建议可以使用通用学术知识。论文具体事实需能定位原文，回答中用编号标出。选择论文或要求“仅依据本库”会限制回答范围。
-- **严格文献问答**（`grounded`）只根据本轮文献证据回答。两种方式均可选择 `evidence_scope` 为 `hybrid`、`wiki` 或 `raw`，还可在高级设置中指定混合检索策略。
+- **严格文献问答**（`grounded`）只根据本轮文献证据回答。两种方式均可选择 `evidence_scope` 为 `hybrid`（按检索策略）、`wiki` 或 `raw`，还可在高级设置中指定检索策略。
 - 智能模式逐项核对论文事实。缺引或归因不一致时，最多修订一轮，保留有支持的陈述，并提示哪些内容暂未确认。原文位置、审核状态和语义复核结果可在证据卡及核对明细中查看。
 - 缺少本地依据的通用回答会标明来源性质。模型离线时可返回可核对的本地摘录。停止或断流会清除未完成的回答。保存研究笔记只记录正文和实际引用的证据快照。
 - 在 `config.yaml` 的 `qa` 节中设置默认 `answer_policy`。智能模式的 `augmented_variant` 默认 B3，B4 增加原文筛选，B5 另用科研意图和 Wiki 页面组织候选。检索策略仍由 `retrieval.evidence_strategy` 控制。[十题在线对照与验收记录](benchmarks/results/answer-policies-20261126.md)
@@ -158,11 +172,11 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 
 升级已有资料库时，可先运行 `rw compile --dry-run --claim-report` 查看每篇论文旧论断的去向、触发原因和原文位置。确认后运行 `rw compile --claim-report` 应用复核并重建索引。局部补充保留已有论断和仍在使用的证据位置，资料详情会显示同一陈述的候选差异。
 
-在「可溯源问答 → 高级检索设置」的混合检索策略中，可选并行检索（A2，默认）、论断排序（A3）、Wiki 引导原文（A4）或按缺失要点补查（A5）。API 的 `evidence_strategy` 对单次请求生效。A5 的检索过程会列出各论文的直接依据、背景材料和缺失项，最多补查一次。复现实验的方法和指标见[检索评测说明](benchmarks/README.md)。
+在「可溯源问答 → 高级检索设置」的检索策略中，可选仅原文检索（A0，默认）、并行检索（A2，Wiki 论断与原文）、论断排序（A3）、Wiki 引导原文（A4）或按缺失要点补查（A5）。API 的 `evidence_strategy` 对单次请求生效。A5 的检索过程会列出各论文的直接依据、背景材料和缺失项，最多补查一次。复现实验的方法和指标见[检索评测说明](benchmarks/README.md)。
 
 实验策略 A6「原文为主，Wiki 补充原文段落」先原样执行原文检索，再用 Wiki 页面的名称、别名和已定位论断的引文位置找出更多原文段落。两部分由同一个评分者打分后合并，返回的都是通过原件核验的原文段落，Claim 不参与排序。`retrieval.a6_preservation` 选择合并方式：`protect_top3`（默认）保留原文检索的前 3 条，`fuse` 全部按分数，`extend` 在原文结果后追加最多 `a6_extra` 条。`retrieval.a6_claim_anchors` 可设为 `located`（默认，含待审核但引文已定位的论断）、`supported` 或 `off`；待审核论断只提供位置，措辞不进入回答，状态也不改变。
 
-将 `retrieval.rerank` 设为 `enabled: true` 和 `provider: llm`，会用已配置的回答模型为候选段落打分。每个问题多一次模型请求，候选段落会发送到该模型服务。回复不完整时退回未重排的顺序。深度科研分析的工具不使用这一项。
+将 `retrieval.rerank` 设为 `enabled: true` 和 `provider: llm`，会用已配置的回答模型代替 BGE 为候选段落打分。每个问题多一次模型请求（两套留出题上平均约 3,300 到 4,300 Token），候选段落会发送到该模型服务。回复不完整时退回未重排的顺序。深度科研分析的工具不使用这一项。
 
 `qa.knowledge_route` 和 `qa.concise_facts` 是实验开关，默认关闭。前者让没有指定范围和策略的问题使用 A6，并对识别为精确事实的问题给出简短答案；后者对所有问题使用简短答案，用于评测。简短答案的用词和数字必须出现在所引原文里；Yes/No 只核对依据句真实存在，回答正文会注明这一判断未经独立核验。在两套留出题上的结果、失败案例和用量见[模型重排、A6 修复和简洁回答](benchmarks/results/rerank-a6-concise-20261130.md)。
 

@@ -404,6 +404,8 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
     run = strategy_run
     if run is None:
         name = config.retrieval.get("evidence_strategy", "A2")
+        if name == "A0" and evidence_scope == "wiki":
+            name = "A2"  # An explicit Wiki scope asks for the Wiki channel that A0 leaves out.
         run = StrategyRun(name, residual_question, (), candidate_budget(config.retrieval, name, top_k))
     # A6 is composed in retrieve_plan. Reached directly, it is original text only.
     wiki_enabled = evidence_scope != "raw" and run.name not in {"A0", "A6"}
@@ -508,8 +510,10 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             run.record("raw", len(raw_rows))
         else:
             raw_rows = []
+            # "What is <title>?" leaves no term once the title has chosen the paper; search the paper with the question.
+            scoped_query = residual_question if query_terms(residual_question or "") else question
             for sid in sorted(source_scope):
-                found = database.search_source_chunks(residual_question or question, limit=min(40, recall_k), source_id=sid)
+                found = database.search_source_chunks(scoped_query, limit=min(40, recall_k), source_id=sid)
                 run.record("raw", len(found))
                 raw_rows.extend(found)
         vectors = source_vector_search(database, question, vector_options, recall_k,
@@ -542,6 +546,9 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
         candidates = candidates[:run.budget]
     ranked, ranking_stats = rank_evidence(question, candidates, recall_k, rank_options)
     run.counts["rerank_candidates_total"] += ranking_stats["candidates"]
+    if local_rank_only:
+        # The merged candidates of all queries are reranked once in retrieve_plan.
+        ranking_stats = {**ranking_stats, "rerank_status": "deferred"}
     emit("rerank", **ranking_stats)
     expanded, expanded_keys = [], set()
     for item in ranked:
@@ -550,7 +557,8 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
             continue
         expanded_keys.add(item["retrieval_key"])
         expanded.append(item)
-    expanded = _merge_raw_windows(config, database, expanded, documents)
+    expanded, repeated = drop_repeated_text(_merge_raw_windows(config, database, expanded, documents))
+    run.counts["repeated_text_removed"] += repeated
     selected = expanded[:candidate_limit or top_k]
     ranking_settings = config.retrieval.get("ranking")
     type_quota = not isinstance(ranking_settings, dict) or ranking_settings.get("type_quota") is not False
@@ -562,6 +570,27 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     selected[-1] = alternate
     emit("context_expansion", selected=len(selected), expanded=sum(bool(item.get("expansion")) for item in selected))
     return selected
+
+
+def drop_repeated_text(rows):
+    """Keep the first of original passages whose whole text repeats within one paper.
+
+    Identical wording in two papers is two independent pieces of evidence, so
+    the signature includes the paper. Claims and Wiki rows are left alone.
+    """
+    kept, seen, removed = [], set(), 0
+    for row in rows:
+        spans = row.get("sources") or []
+        if row.get("evidence_type") == "raw_excerpt" and len(spans) == 1:
+            text = " ".join(str(row.get("content") or "").casefold().split())
+            signature = (spans[0].get("source_id"), hashlib.sha256(text.encode("utf-8")).hexdigest()) if text else None
+            if signature in seen:
+                removed += 1
+                continue
+            if signature:
+                seen.add(signature)
+        kept.append(row)
+    return kept, removed
 
 
 def _merge_raw_windows(config, database, ranked, documents):
@@ -700,6 +729,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
                                 {} if validated_documents is None else validated_documents)
         # An explicit raw or Wiki scope leaves nothing to combine.
         strategy_name = "A2"
+    if strategy_name == "A0" and evidence_scope == "wiki":
+        strategy_name = "A2"
     named, residual = named_paper_scope(database, original)
     budget = candidate_budget(config.retrieval, strategy_name, top_k)
     run = StrategyRun(strategy_name, residual, tuple(plan.get("target_sections", [])), budget)
@@ -787,7 +818,8 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
                     relevant_section = any(name in section for name in plan["target_sections"])
                     scores[key] = scores.get(key, 0) + (1.15 if relevant_section else 1) / (constant + rank)
                     items.setdefault(key, row)
-        pools[sid] = [items[k] for k in sorted(items, key=lambda k: -scores[k])]
+        pools[sid], repeated = drop_repeated_text([items[k] for k in sorted(items, key=lambda k: -scores[k])])
+        run.counts["repeated_text_removed"] += repeated
         if target:
             pools[sid] = distinct_method_hits(pools[sid])
         elif datasets:
@@ -803,12 +835,17 @@ def retrieve_plan(config, database, plan, top_k, evidence_scope, source_ids, on_
         ranked, rerank = rank_evidence(plan["standalone_question"], candidates, max(pool_size, len(scopes)),
                                        _rank_options(config))
         run.counts["cross_query_rerank_candidates"] += rerank["candidates"]
+        if on_stage:
+            on_stage({"stage": "rerank", "status": "completed", "scope": "merged_queries", **rerank})
         if source_ids is None:
             selected = ranked[:pool_size]
         else:
-            ranked_keys = {row["retrieval_key"]: i for i,row in enumerate(ranked)}
+            ranked_rows = {row["retrieval_key"]: row for row in ranked}
+            ranked_keys = {key: i for i, key in enumerate(ranked_rows)}
             for pool in pools.values():
                 pool.sort(key=lambda r: ranked_keys.get(r["retrieval_key"], len(ranked)))
+                # The ranked copies carry this ranking's scores, including any rerank judgement.
+                pool[:] = [ranked_rows.get(r["retrieval_key"], r) for r in pool]
             selected = [row for turn in zip_longest(*pools.values()) for row in turn if row is not None][:pool_size]
     plan["coverage"] = [{"source_id": sid, "has_candidate": bool(pool)} for sid,pool in pools.items() if sid]
     if batched_scope is not None:

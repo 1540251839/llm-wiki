@@ -110,6 +110,11 @@ def _answer_lines(answer):
         yield [sentence.strip() for sentence in sentences if re.search(r"\w", sentence)]
 
 
+def statement_sentences(text):
+    """The sentences that `verify_answer` checks one by one in this text."""
+    return [sentence for sentences in _answer_lines(text) for sentence in sentences] or [text]
+
+
 SENTENCE_BREAK = re.compile(r"\n\s*\n|[。！？；;]+|(?<=[.!?])\s+(?=[A-Z\u3400-\u9fff])")
 PAIR_BREAK = re.compile(r"\s+\b(?:and|but|whereas|while|versus|vs\.?)\s+|[,，、]|而|分别为|分别是", re.I)
 NEGATION = re.compile(
@@ -169,6 +174,8 @@ def _number_clauses(sentence):
     return [*clauses, sentence[start:]]
 
 
+_SCORE_TERMS = re.compile("|".join(METRICS.values()) + r"|%|％|\bpercent|百分|\bpoints?\b|个百分点", re.I)
+
 MEASUREMENT_GROUPS = (
     {k: v for k, v in METRICS.items() if k not in ("macro", "micro")},
     {k: METRICS[k] for k in ("macro", "micro")},
@@ -208,10 +215,16 @@ def _numeric_support(statement, sentences):
     """Require each value, unit, metric and named setting in one measurement."""
     if not _numbers(statement):
         return "not_applicable"
-    if not _numbers(_score_text(statement)):
+    wanted = _numbers(_score_text(statement))
+    if not wanted:
         # A claim solely about a model version or a deadline still needs to be
         # verified. Removing qualifiers here must not vacuously confirm it.
         return "unconfirmed"
+    if not _SCORE_TERMS.search(statement):
+        # Counts and sizes are not scores: every value must stand in one cited sentence.
+        # This only reaches "partial"; the statement's meaning is still reviewed.
+        if any(wanted <= _numbers(_score_text(sentence)) for sentence in sentences):
+            return "matched"
     evidence = [(labels, values) for sentence in sentences
                 for labels, values, single_value in _measurements(sentence) if single_value]
     confirmed = True
