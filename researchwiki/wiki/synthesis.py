@@ -5,6 +5,7 @@ A review approves an assembly of those claims; it cannot make a new claim true.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -223,9 +224,97 @@ def confirm(plan, record, token, timestamp, point_id=None):
              "changed_ids": [e["point"]["knowledge_id"] for e in plan["operations"] if e["operation"] != "UNCHANGED"],
              "source_titles": {sid: plan["source_titles"].get(sid, sid) for ids in plan["source_changes"].values() for sid in ids},
              "withdrawn_ids": plan["withdrawn_ids"]}
-    return {"version": 1, "entity_id": plan["entity_id"], "points": points, "sources": plan["source_ids"],
-            "source_titles": {sid: plan["source_titles"][sid] for sid in plan["source_ids"]},
-            "revision": revision, "last_token": token, "history": [*record["history"], event]}
+    result = {"version": 1, "entity_id": plan["entity_id"], "points": points, "sources": plan["source_ids"],
+              "source_titles": {sid: plan["source_titles"][sid] for sid in plan["source_ids"]},
+              "revision": revision, "last_token": token, "history": [*record["history"], event]}
+    return _retain_snapshots(record, result)
+
+
+def _snapshot(record):
+    return copy.deepcopy({key: record.get(key, {} if key == "source_titles" else [])
+                          for key in ("entity_id", "revision", "points", "sources", "source_titles")})
+
+
+def _retain_snapshots(before, after):
+    # Stored in the same atomic compiler record; old events without snapshots
+    # stay visible, but cannot be fabricated or restored.
+    snapshots = copy.deepcopy(before.get("snapshots", {}))
+    if before["revision"]:
+        snapshots.setdefault(str(before["revision"]), _snapshot(before))
+    snapshots[str(after["revision"])] = _snapshot(after)
+    return {**after, "snapshots": snapshots}
+
+
+def history(record):
+    return {"entity_id": record["entity_id"], "current_revision": record["revision"],
+            "items": [{**event, "snapshot_available": event["revision"] == record["revision"]
+                       or str(event["revision"]) in record.get("snapshots", {})}
+                      for event in reversed(record["history"])]}
+
+
+def revision_snapshot(record, revision):
+    if revision == record["revision"] and revision > 0:
+        return _snapshot(record)
+    value = record.get("snapshots", {}).get(str(revision))
+    if (not isinstance(value, dict) or value.get("revision") != revision
+            or value.get("entity_id") != record["entity_id"]
+            or not isinstance(value.get("points"), list) or not isinstance(value.get("sources"), list)):
+        raise ValueError("该历史版本未保存可恢复快照。")
+    return copy.deepcopy(value)
+
+
+def _point_signature(point):
+    return digest([point["statement"], point["category"], point["conditions"],
+                   sorted(_ref_key(r) for r in point["evidence_refs"])])
+
+
+def restore_preview(spec, record, revision):
+    snapshot = revision_snapshot(record, revision)
+    current = _current_points(spec)
+    live = current_approved(snapshot, current)
+    invalid = []
+    for point in snapshot["points"]:
+        restored = live.get(point["knowledge_id"])
+        if restored is None or _point_signature(restored) != _point_signature(point):
+            invalid.append(point["knowledge_id"])
+    before = {p["knowledge_id"]: p for p in record["points"]}
+    after = {p["knowledge_id"]: p for p in snapshot["points"]}
+    added = sorted(after.keys() - before.keys())
+    removed = sorted(before.keys() - after.keys())
+    modified = sorted(pid for pid in before.keys() & after.keys()
+                      if _point_signature(before[pid]) != _point_signature(after[pid]))
+    source_titles = {s.source_id: s.paper.title for s, _, _ in spec["contributors"]}
+    sources = sorted((set(snapshot["sources"]) & source_titles.keys()) |
+                     {sid for p in live.values() for sid in p["source_ids"]})
+    # Bind to the current review record and all revalidated target points.
+    token = digest(["restore", spec["id"], revision, digest(record), live, sources])
+    return {"entity_id": spec["id"], "current_revision": record["revision"],
+            "target_revision": revision, "preview_token": token,
+            "can_restore": not invalid and revision != record["revision"],
+            "invalid_ids": sorted(invalid), "added": [after[p] for p in added],
+            "removed": [before[p] for p in removed],
+            "modified": [{"before": before[p], "after": after[p]} for p in modified],
+            "points": list(live.values()), "sources": sources, "source_titles": source_titles}
+
+
+def restore_confirm(plan, record, token, timestamp):
+    if token != plan["preview_token"]:
+        raise ValueError("版本恢复预览已过期，请重新核对。")
+    if not plan["can_restore"]:
+        raise ValueError("历史知识点的原文或审核状态已失效，或已经是当前版本，不能恢复。")
+    revision = record["revision"] + 1
+    sources = plan["sources"]
+    delta = {"added": sorted(set(sources) - set(record["sources"])),
+             "removed": sorted(set(record["sources"]) - set(sources))}
+    changed = [p["knowledge_id"] for p in plan["added"]] + [p["after"]["knowledge_id"] for p in plan["modified"]]
+    event = {"revision": revision, "time": timestamp, "restored_from": plan["target_revision"],
+             "operations": {"RESTORE": 1}, "sources": delta, "changed_ids": changed,
+             "withdrawn_ids": [p["knowledge_id"] for p in plan["removed"]],
+             "source_titles": {**record.get("source_titles", {}), **plan["source_titles"]}}
+    result = {"version": 1, "entity_id": record["entity_id"], "points": plan["points"],
+              "sources": sources, "source_titles": {sid: plan["source_titles"].get(sid, sid) for sid in sources},
+              "revision": revision, "last_token": token, "history": [*record["history"], event]}
+    return _retain_snapshots(record, result)
 
 
 def render(spec, record, literal):
@@ -264,6 +353,8 @@ def render(spec, record, literal):
     lines.extend(["## 知识变更记录", ""])
     for event in reversed(record["history"]):
         changes = [label + " " + str(event["operations"][op]) for op, label in labels.items() if event["operations"].get(op)]
+        if event.get("restored_from"):
+            changes.append("恢复自第 " + str(event["restored_from"]) + " 版")
         if event["withdrawn_ids"]:
             changes.append("撤回 " + str(len(event["withdrawn_ids"])))
         for key, label in (("added", "新增来源"), ("removed", "移除来源")):

@@ -980,6 +980,46 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             _INGEST_LOCK.release()
 
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history")
+    def knowledge_history(page_id: int):
+        from ..wiki import synthesis
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return synthesis.history(synthesis.read_record(config.root, entity_id))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history/{revision}")
+    def knowledge_revision(page_id: int, revision: int):
+        from ..wiki import synthesis
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return synthesis.revision_snapshot(synthesis.read_record(config.root, entity_id), revision)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history/{revision}/preview")
+    def preview_knowledge_restore(page_id: int, revision: int):
+        try:
+            return CompilationService(config).knowledge_restore_preview(knowledge_entity_for_page(page_id), revision)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/wiki/pages/{page_id}/knowledge/history/{revision}/restore")
+    def restore_knowledge(page_id: int, revision: int, payload: EntityCommitRequest):
+        if not payload.confirm:
+            raise HTTPException(400, "请核对差异后确认恢复历史知识。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "资料库正在更新，请稍后重试。")
+        try:
+            entity_id = knowledge_entity_for_page(page_id)
+            report = CompilationService(config).run(restore=(entity_id, revision, payload.preview_token))
+            if report["status"] != "succeeded":
+                raise HTTPException(409, report.get("error") or "历史版本恢复失败。")
+            return {"ok": True, "entity_id": entity_id, "index": rebuild(config)}
+        finally:
+            _INGEST_LOCK.release()
+
     @app.post("/api/wiki/pages/{page_id}/refine")
     def refine_wiki_page(page_id: int, request: Optional[WikiRefineRequest] = None):
         model = LLMClient(config.llm)

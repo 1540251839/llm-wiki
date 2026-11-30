@@ -769,16 +769,23 @@ class CompilationService:
                 updated.append({"id":spec["id"],"status":"failed","reason":type(exc).__name__})
         return updated
 
-    def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
+    def _knowledge_spec(self, entity_id: str) -> Dict[str, Any]:
+        self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
         sources, _, diagnostics = self._sources()
         if any(item["severity"] == "error" for item in diagnostics):
             raise ValueError("原始资料完整性检查失败，请先处理编译诊断。")
         spec = next((s for s in self._specs(sources) if s["id"] == entity_id and s["type"] in ENTITY_TYPES), None)
         if spec is None:
             raise ValueError("此知识页已失效，请刷新 Wiki。")
-        return knowledge.preview(spec, knowledge.read_record(self.config.root, entity_id))
+        return spec
 
-    def _prepare(self, fusion: Optional[Tuple[str, ...]] = None, *, claim_report: bool = False) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
+    def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
+        return knowledge.preview(self._knowledge_spec(entity_id), knowledge.read_record(self.config.root, entity_id))
+
+    def knowledge_restore_preview(self, entity_id: str, revision: int) -> Dict[str, Any]:
+        return knowledge.restore_preview(self._knowledge_spec(entity_id), knowledge.read_record(self.config.root, entity_id), revision)
+
+    def _prepare(self, fusion: Optional[Tuple[str, ...]] = None, *, restore: Optional[Tuple[str, int, str]] = None, claim_report: bool = False) -> Tuple[Dict[str, Any], Dict[Path, str], Dict[str, Any], List[_Source]]:
         # A service may be reused after inputs change. Seen identities only belong
         # to this preparation, not earlier previews.
         self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
@@ -797,7 +804,10 @@ class CompilationService:
                 diagnostics.append({"severity": "warning", "code": "ambiguous_title", "message": "不同知识对象同名，标题内链可能存在歧义：" + title, "ids": ids})
         changes: Dict[str, List[str]] = {key: [] for key in ("created", "updated", "unchanged", "preserved", "stale")}
         planned, pages, reviewed = {}, [], {}
-        if fusion and not any(s["id"] == fusion[0] and s["type"] in ENTITY_TYPES for s in specs):
+        if fusion and restore:
+            raise ValueError("知识更新与历史恢复不能同时执行。")
+        operation = fusion or restore
+        if operation and not any(s["id"] == operation[0] and s["type"] in ENTITY_TYPES for s in specs):
             raise ValueError("此知识页已失效，请刷新 Wiki。")
         for spec in specs:
             if spec["type"] in ENTITY_TYPES:
@@ -813,6 +823,10 @@ class CompilationService:
                     record = knowledge.confirm(plan, record, fusion[1], _utc(), point_id=fusion[2] if len(fusion) == 3 else None)
                     if record["revision"]:
                         planned[knowledge.record_path(self.config.root, key)] = _json(record)
+                if restore and key == restore[0]:
+                    plan = knowledge.restore_preview(spec, record, restore[1])
+                    record = knowledge.restore_confirm(plan, record, restore[2], _utc())
+                    planned[knowledge.record_path(self.config.root, key)] = _json(record)
                 spec["knowledge_record"] = record
                 if record["revision"]:
                     reviewed[key] = _digest(record)
@@ -928,7 +942,7 @@ class CompilationService:
             lines.append("")
         return "\n".join(lines).rstrip() + "\n"
 
-    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, ...]] = None, claim_report: bool = False) -> Dict[str, Any]:
+    def run(self, source_id: Optional[str] = None, *, fusion: Optional[Tuple[str, ...]] = None, restore: Optional[Tuple[str, int, str]] = None, claim_report: bool = False) -> Dict[str, Any]:
         """Compile the corpus once for both ingestion and explicit rebuilds.
 
         ``source_id`` selects the returned paper path, not a partial aggregation:
@@ -939,7 +953,7 @@ class CompilationService:
         report_path = self.state_dir / "runs" / (run_id + ".json")
         report: Dict[str, Any] = {"id": run_id, "started_at": started, "status": "failed", "raw_unchanged": False}
         try:
-            inventory, planned, manifest, sources = self._prepare(fusion, claim_report=claim_report)
+            inventory, planned, manifest, sources = self._prepare(fusion, restore=restore, claim_report=claim_report)
             report.update(inventory, id=run_id, started_at=started)
             if inventory["status"] != "ready":
                 raise ValueError("没有可编译的资料，或检测到完整性/文件归属冲突；请查看诊断。")

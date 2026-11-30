@@ -1016,7 +1016,7 @@ async function openWikiPage(button, expectedKey) {
         ${sourceCount ? `<button class="secondary" id="wiki-to-ask" type="button">${paper ? "针对本篇论文提问" : "用本页来源论文提问"}</button>` : ''}
         ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button><button class="secondary" id="wiki-paper-document" type="button">资料详情与更多操作</button>' : ""}
         ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
-        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
+        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button><button type="button" class="secondary" id="wiki-history-open">知识版本历史</button>' : ""}
       </header>`;
     const notes = page.stable_id ? `<details class="wiki-supplement" id="wiki-related-notes"${paper ? " open" : ""}><summary>相关研究笔记</summary><div aria-live="polite"></div></details>` : "";
     const trailer = `
@@ -1036,6 +1036,7 @@ async function openWikiPage(button, expectedKey) {
     setPaperShell(paper && state.wiki.paperMode === "compare");
     root.innerHTML = paper ? paperReaderMarkup(page, header, notes, trailer) : `${header}
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <section id="wiki-history-panel" hidden aria-live="polite"></section>
       <div id="wiki-experiments"></div>
       ${notes}
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
@@ -1093,6 +1094,7 @@ async function openWikiPage(button, expectedKey) {
       } catch (err) { toast(err.message); }
       finally { control.disabled = false; }
     });
+    window.WikiHistory?.bind(root, page, () => request === state.wiki.detailRequest, () => openWikiPage(button, page.stable_id));
     $("#wiki-refine", root)?.addEventListener("click", async event => {
       const buttonRef = event.currentTarget;
       buttonRef.disabled = true;
