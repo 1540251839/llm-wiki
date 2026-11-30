@@ -29,6 +29,9 @@ qa:
   # A0 only. Drop passages whose rerank score is below this, keeping at least three.
   # Off: on held-out QASPER, 32 of 71 returned passages holding annotated evidence scored below 0.01.
   evidence_min_relevance: 0
+  # Diagnostic only; never changes retrieval, evidence order or the answer.
+  # llm: one optional ordinary-QA batch judgment; deep research uses rules only.
+  evidence_sufficiency: rules
 
 retrieval:
   top_k: 8

@@ -287,6 +287,17 @@ def _coverage_prompt(needs, language):
 
 def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LLMClient] = None,
                   context_config: Optional[Dict[str, Any]] = None) -> Iterator[Dict[str, Any]]:
+    report = None
+    for event in _answer_events(question, results, llm, context_config):
+        if event["event"] == "status" and event["data"].get("stage") == "evidence_sufficiency":
+            report = event["data"].get("report")
+        if event["event"] == "result" and report is not None:
+            event["data"]["evidence_sufficiency"] = report
+        yield event
+
+
+def _answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LLMClient] = None,
+                   context_config: Optional[Dict[str, Any]] = None) -> Iterator[Dict[str, Any]]:
     """SSE-ready events. `reset` replaces any unvalidated partial generation."""
     guard = classify_question(question)
     if guard:
@@ -363,6 +374,18 @@ def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LL
     overhead = len(system) + len(opening) + len(evidence_label) + len(_coverage_prompt(needs, language))
     context, included, stats = assemble_context(question, ranked, {**config, "prompt_overhead_chars": overhead})
     needs = _packed_needs(needs, included, ranked)
+    assessment_mode = config.get("evidence_sufficiency", "off")
+    if assessment_mode in ("rules", "llm"):
+        from .sufficiency import assess
+        try:
+            report = assess(question, included, source_ids=config.get("sufficiency_source_ids"),
+                            mode=assessment_mode, model=config.get("_sufficiency_client"))
+        except (ValueError, RuntimeError, TypeError, KeyError, OSError):
+            # Diagnostics must not interrupt or alter the established QA path.
+            report = {"mode": "rules", "scope": "packed_context", "slots": [], "counts": {},
+                      "semantic_status": "diagnostic_unavailable", "model_calls": 0}
+        yield {"event": "status", "data": {"stage": "evidence_sufficiency",
+               "message": "已检查当前上下文的科研证据充分性", "report": report}}
     user_prefix = opening + _coverage_prompt(needs, language) + evidence_label
     if not included:
         if (llm and llm.enabled and config.get("fallback_strategy", "model") == "model"

@@ -119,3 +119,53 @@ assert.equal(tabs("plain text without headings").overview.includes("plain text")
 """
     asset = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
     subprocess.run([node, "-e", script, str(asset)], check=True)
+
+
+def test_precise_highlight_uses_offsets_for_repeated_text(tmp_path):
+    path = tmp_path / "repeat.pdf"
+    with pymupdf.open() as pdf:
+        p = pdf.new_page(width=400, height=500)
+        p.insert_text((40, 60), "A Paper on Graphs")
+        p.insert_text((40, 100), "Repeated evidence phrase.")
+        p.insert_text((40, 300), "Repeated evidence phrase.")
+        pdf.save(path)
+    cfg = load_config(tmp_path)
+    sid = _ingest(cfg, path)
+    with TestClient(create_app(tmp_path)) as client:
+        endpoint = f"/api/documents/{sid}/evidence"
+        whole = client.get(endpoint, params={"page": 1}).json()
+        phrase = "Repeated evidence"
+        first = whole["text"].index(phrase)
+        second = whole["text"].rindex(phrase)
+        def locate(start):
+            response = client.get(endpoint, params={"page": 1, "start": start,
+                "end": start + len(phrase), "highlight": True,
+                "parser_id": whole["parser_id"], "parser_version": whole["parser_version"]})
+            assert response.status_code == 200, response.text
+            data = response.json()
+            assert data["text"] == phrase and data["source_hash_verified"]
+            assert data["highlight"]["granularity"] == "text"
+            return data["highlight"]["rects"][0]
+        a, b = locate(first), locate(second)
+        assert a[1] < b[1] and all(0 <= value <= 1 for value in a + b)
+
+
+def test_pdf_location_unknown_parser_and_rotation(tmp_path):
+    from researchwiki.parsing.pdf import parse_file
+    from researchwiki.parsing.pdf_locator import locate_pdf_span
+    path = tmp_path / "rotated.pdf"
+    with pymupdf.open() as pdf:
+        p = pdf.new_page(width=400, height=500)
+        p.insert_text((45, 80), "Rotation marker.")
+        p.set_rotation(90)
+        pdf.save(path)
+    document = parse_file(path)
+    text = document.pages[0].text
+    start = text.index("Rotation")
+    located = locate_pdf_span(path.read_bytes(), document, 1, start, start + 8)
+    assert located["granularity"] == "text"
+    x0, y0, x1, y1 = located["rects"][0]
+    assert 0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1
+    assert x0 > 0.7 and y0 < 0.3
+    document.parser_id = "unsupported"
+    assert locate_pdf_span(path.read_bytes(), document, 1, start, start + 8)["rects"] == []

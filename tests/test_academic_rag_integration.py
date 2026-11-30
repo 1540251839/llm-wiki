@@ -68,7 +68,11 @@ def test_retrieval_status_is_delivered_before_worker_finishes(tmp_path, monkeypa
     finally:
         release.set()
     result = next(event["data"] for event in stream if event["event"] == "result")
-    assert [row["stage"] for row in result["retrieval_trace"]] == ["query_understanding", "evidence_validation"]
+    assert [row["stage"] for row in result["retrieval_trace"]] == [
+        "query_understanding", "evidence_validation", "evidence_sufficiency"]
+    assert result["evidence_sufficiency"]["scope"] == "packed_context"
+    assert result["evidence_sufficiency"]["passages"] == 0
+    assert result["evidence_sufficiency"]["model_calls"] == 0
 
 
 def test_offline_http_qa_exposes_stages_and_parser_bound_evidence(tmp_path):

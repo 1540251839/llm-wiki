@@ -67,6 +67,7 @@ class AskRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=100)
     history: List[AskTurn] = Field(default_factory=list, max_length=6)
     semantic_verification: bool = False
+    evidence_sufficiency: Optional[str] = Field(default=None, pattern="^(off|rules|llm)$")
     evidence_selection: Optional[bool] = None
     evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-6]|5-(?:no-independent|no-retry|untargeted))$")
     experiment_ids: Optional[Dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
@@ -77,6 +78,7 @@ class AskRequest(BaseModel):
                 "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
                 "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
                 "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection,
+                **({"evidence_sufficiency": self.evidence_sufficiency} if self.evidence_sufficiency is not None else {}),
                 **({"answer_policy": self.answer_policy} if self.answer_policy is not None else {}),
                 **({"evidence_strategy": self.evidence_strategy} if self.evidence_strategy is not None else {}),
                 **({"experiment_ids": self.experiment_ids} if self.experiment_ids is not None else {})}
@@ -840,7 +842,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     def get_document_evidence(paper_id: str, page: int = Query(default=1, ge=1),
                              start: int = Query(default=0, ge=0), end: int = Query(default=0, ge=0),
                              parser_id: str = Query(default="", max_length=80),
-                             parser_version: str = Query(default="", max_length=160)) -> Dict[str, Any]:
+                             parser_version: str = Query(default="", max_length=160),
+                             highlight: bool = False) -> Dict[str, Any]:
         response = download_document(paper_id, inline=True)
         path = Path(response.path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != paper_id:
@@ -867,7 +870,14 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         if target is None or start > len(target.text) or (end and (end < start or end > len(target.text))):
             raise HTTPException(status_code=422, detail="Evidence locator is outside the parsed source")
         stop = min(end or start + 4000, len(target.text), start + 10000)
-        return {"source_id": paper_id, "page_number": page, "char_start": start, "char_end": stop,
+        location = {}
+        if highlight and path.suffix.lower() == ".pdf":
+            from ..parsing.pdf_locator import locate_pdf_span
+            content = path.read_bytes()
+            if hashlib.sha256(content).hexdigest() != paper_id:
+                raise HTTPException(409, "Source hash changed; original evidence cannot be verified")
+            location["highlight"] = locate_pdf_span(content, document, page, start, stop)
+        return {**location, "source_id": paper_id, "page_number": page, "char_start": start, "char_end": stop,
                 "text": target.text[start:stop], "source_hash_verified": True,
                 "parser_id": document.parser_id, "parser_version": document.parser_version,
                 "pagination": "physical" if path.suffix.lower() == ".pdf" else "logical",
@@ -968,6 +978,46 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             report = CompilationService(config).run(fusion=(entity_id, payload.preview_token))
             if report["status"] != "succeeded":
                 raise HTTPException(status_code=409, detail=report.get("error") or "知识更新失败。")
+            return {"ok": True, "entity_id": entity_id, "index": rebuild(config)}
+        finally:
+            _INGEST_LOCK.release()
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history")
+    def knowledge_history(page_id: int):
+        from ..wiki import synthesis
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return synthesis.history(synthesis.read_record(config.root, entity_id))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history/{revision}")
+    def knowledge_revision(page_id: int, revision: int):
+        from ..wiki import synthesis
+        entity_id = knowledge_entity_for_page(page_id)
+        try:
+            return synthesis.revision_snapshot(synthesis.read_record(config.root, entity_id), revision)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/wiki/pages/{page_id}/knowledge/history/{revision}/preview")
+    def preview_knowledge_restore(page_id: int, revision: int):
+        try:
+            return CompilationService(config).knowledge_restore_preview(knowledge_entity_for_page(page_id), revision)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/wiki/pages/{page_id}/knowledge/history/{revision}/restore")
+    def restore_knowledge(page_id: int, revision: int, payload: EntityCommitRequest):
+        if not payload.confirm:
+            raise HTTPException(400, "请核对差异后确认恢复历史知识。")
+        if not _INGEST_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "资料库正在更新，请稍后重试。")
+        try:
+            entity_id = knowledge_entity_for_page(page_id)
+            report = CompilationService(config).run(restore=(entity_id, revision, payload.preview_token))
+            if report["status"] != "succeeded":
+                raise HTTPException(409, report.get("error") or "历史版本恢复失败。")
             return {"ok": True, "entity_id": entity_id, "index": rebuild(config)}
         finally:
             _INGEST_LOCK.release()

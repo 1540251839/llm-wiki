@@ -1016,7 +1016,7 @@ async function openWikiPage(button, expectedKey) {
         ${sourceCount ? `<button class="secondary" id="wiki-to-ask" type="button">${paper ? "针对本篇论文提问" : "用本页来源论文提问"}</button>` : ''}
         ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button><button class="secondary" id="wiki-paper-document" type="button">资料详情与更多操作</button>' : ""}
         ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
-        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
+        ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button><button type="button" class="secondary" id="wiki-history-open">知识版本历史</button>' : ""}
       </header>`;
     const notes = page.stable_id ? `<details class="wiki-supplement" id="wiki-related-notes"${paper ? " open" : ""}><summary>相关研究笔记</summary><div aria-live="polite"></div></details>` : "";
     const trailer = `
@@ -1036,6 +1036,7 @@ async function openWikiPage(button, expectedKey) {
     setPaperShell(paper && state.wiki.paperMode === "compare");
     root.innerHTML = paper ? paperReaderMarkup(page, header, notes, trailer) : `${header}
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <section id="wiki-history-panel" hidden aria-live="polite"></section>
       <div id="wiki-experiments"></div>
       ${notes}
       <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
@@ -1093,6 +1094,7 @@ async function openWikiPage(button, expectedKey) {
       } catch (err) { toast(err.message); }
       finally { control.disabled = false; }
     });
+    window.WikiHistory?.bind(root, page, () => request === state.wiki.detailRequest, () => openWikiPage(button, page.stable_id));
     $("#wiki-refine", root)?.addEventListener("click", async event => {
       const buttonRef = event.currentTarget;
       buttonRef.disabled = true;
@@ -1224,13 +1226,14 @@ function bindPaperReader(root, page, request) {
   function showFocus(html) {
     focusBox.hidden = false;
     focusBox.innerHTML = `<button type="button" class="text-button paper-focus-close" aria-label="收起原文片段">收起</button>${html}`;
-    $(".paper-focus-close", focusBox).addEventListener("click", () => { focusBox.hidden = true; });
+    $(".paper-focus-close", focusBox).addEventListener("click", () => { ++focusRequest; focusBox.hidden = true; viewer?.clearHighlight(); });
   }
 
   async function focus(index) {
     const source = (page.sources || []).find(item => Number(item.citation_index) === index);
     if (!source) return toast("该编号没有对应的来源证据");
     const ticket = ++focusRequest;
+    viewer?.clearHighlight();
     const heading = `<p class="paper-focus-meta"><span class="citation-number">${index}</span>${source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : "来源级引用"}</p>`;
     if (source.source_id !== sid) {
       return showFocus(heading + `<p>这条引用来自另一篇论文。</p>${evidenceMarkup(source)}`);
@@ -1247,7 +1250,7 @@ function bindPaperReader(root, page, request) {
     }
     showFocus(heading + '<p class="muted">正在核对原件…</p>');
     try {
-      const evidence = await api(url);
+      const evidence = await api(url + (url.includes("?") ? "&" : "?") + "highlight=true");
       if (ticket !== focusRequest || !live()) return;
       if (!evidence.source_hash_verified || evidence.source_id !== sid) throw new Error("来源身份未通过核对");
       showFocus(`${heading.replace("</p>", ` · 字符 ${Number(evidence.char_start)}–${Number(evidence.char_end)} · <span class="badge ok">已核对原件</span></p>`)}
@@ -1256,7 +1259,15 @@ function bindPaperReader(root, page, request) {
       const text = $(".paper-focus-text", focusBox);
       text.textContent = evidence.text;
       $("[data-paper-excerpt]", focusBox).addEventListener("click", () => excerpt(index, evidence, text));
-      if (evidence.pagination === "physical") viewer?.goTo(Number(evidence.page_number));
+      if (evidence.pagination === "physical") {
+        const location = evidence.highlight || {};
+        const label = {text:"已精确定位文字",block:"已定位版面块（非逐字）",page:"仅能可靠定位页码"}[location.granularity] || "仅定位页码";
+        const hint = document.createElement("small");
+        hint.className = "paper-highlight-label";
+        hint.textContent = label;
+        $(".evidence-actions", focusBox)?.append(hint);
+        viewer?.highlight(Number(evidence.page_number), location.rects, location.granularity);
+      }
     } catch (error) {
       if (ticket !== focusRequest || !live()) return;
       showFocus(heading + `<p class="badge warning">原文核对未通过：${escapeHTML(error.message)}</p><p class="muted">下面是编译时保存的摘录，不能当作已核对的原文，也不会跳转页码。</p><blockquote>${escapeHTML(source.evidence_text || source.quote || "")}</blockquote>`);
@@ -1501,7 +1512,7 @@ const ragStageLabels = {
   query_understanding: "分析问题与论文范围", parallel_retrieval: "检索关键词与语义候选",
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
-  evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
+  evidence_selection: "按研究要点筛选证据", evidence_sufficiency: "科研证据充分性诊断", evidence_flow: "核对召回、上下文与引用",
   paper_reading: "按论文结构读取原文", paper_recheck: "回查缺失的核心章节", paper_recheck_result: "核对补查结果",
   wiki_navigation: "定位相关 Wiki 页面", evidence_refinement: "筛选与问题相关的原文",
   citation_review: "核验陈述与引文",
@@ -1589,7 +1600,7 @@ function renderAnswer(value, result, mode, historical = false, turn = null) {
     const selection = filter ? `<p>${Number(filter.candidates)} 条候选中选入 ${Number(filter.selected)} 条，直接相关 ${Number(filter.roles?.direct || 0)} 条，背景材料 ${Number(filter.roles?.background || 0)} 条。</p>` : "";
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${selection}${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
   }
-  result.insertAdjacentHTML("beforeend", verificationMarkup(value));
+  result.insertAdjacentHTML("beforeend", sufficiencyMarkup(value) + verificationMarkup(value));
   if (value.reason === "ambiguous_experiments") experimentPicker(value, result);
   renderEvidence(value.sources || [], value);
   bindCitations(result);
@@ -1683,9 +1694,37 @@ function askPayload(question) {
   return {question, research_mode: $("#ask-research-mode")?.value || "normal", answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
     ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
+    ...($("#ask-sufficiency")?.value ? {evidence_sufficiency: $("#ask-sufficiency").value} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
     conversation_id: state.askConversation, history,
     semantic_verification: $("#ask-semantic").checked};
+}
+
+function sufficiencyMarkup(value) {
+  const reports = value.evidence_sufficiency_passes?.length ? value.evidence_sufficiency_passes : (value.evidence_sufficiency ? [value.evidence_sufficiency] : []);
+  if (!reports.length) return "";
+  const labels = {direct_candidate:"有直接候选",partial:"部分依据",missing:"缺少依据",uncertain:"待判断",not_supported:"模型未找到直接依据"};
+  const semantic = {not_requested:"规则判断",completed:"规则与模型判断",failed:"模型判断失败，保留规则诊断",invalid_format:"模型结果格式无效",unavailable:"模型不可用，保留规则诊断",disabled_for_deep_budget:"深度分析沿用规则，不增加模型请求",no_evidence:"无可评估原文",diagnostic_unavailable:"诊断不可用"};
+  const valid = new Set((value.sources || []).map(s=>Number(s.citation_index)));
+  const parts = reports.map((report,i)=>{
+    const rows=(report.slots||[]).map(s=>{
+      const title=s.source_title || state.askPapers.find(p=>p.id===s.source_id)?.title || (s.source_id ? s.source_id.slice(0,12) : "当前问题");
+      const refs=(s.citations||[]).filter(n=>Number.isInteger(n)).map(n=>valid.has(n)?
+        '<button type="button" class="text-button" data-citation="'+n+'">['+n+']</button>': '['+n+']（回查）').join(" ");
+      const quotes=(s.model_evidence||[]).map(r=>'<blockquote>'+escapeHTML(r.quote)+'</blockquote>').join("");
+      const model=s.model_status ? '<small>模型：'+escapeHTML(labels[s.model_status] || s.model_status)+'</small>' : "";
+      return '<tr><td>'+escapeHTML(title)+'</td><td>'+escapeHTML(s.label)+'</td><td><span class="sufficiency-state">'+
+        escapeHTML(labels[s.status] || s.status)+'</span>'+model+'</td><td>'+refs+
+        (quotes?'<details><summary>模型匹配的原句</summary>'+quotes+'</details>':'')+'</td></tr>';
+    }).join("");
+    const counts=report.counts||{};
+    return (reports.length>1?'<h4>'+(i===0?"初次上下文":"补查上下文 "+i)+'</h4>':"")+
+      '<p>'+escapeHTML(semantic[report.semantic_status]||"规则诊断")+' · 直接候选 '+Number(counts.direct_candidate||0)+
+      ' / '+Number((report.slots||[]).length)+' 项'+(report.semantic_limited?' · 模型仅检查有界候选':"")+'</p>'+
+      (rows?'<div class="sufficiency-scroll"><table><thead><tr><th>论文</th><th>研究要点</th><th>判断</th><th>候选原文</th></tr></thead><tbody>'+rows+'</tbody></table></div>':
+      '<p class="muted">当前无可显示的证据判断。</p>');
+  }).join("");
+  return '<details class="ranking-detail"><summary>科研证据充分性诊断</summary><p class="muted">仅评价送入回答的原文依据，不代表事实已被核验；不会改变排序、删除候选或自动补查。</p>'+parts+'</details>';
 }
 
 function verificationMarkup(value) {
@@ -1788,7 +1827,7 @@ function syncLibraryIdentity(identity) {
 function saveAnswer(question, result, request, retried = null) {
   const {conversation_id, source_ids, history} = request;
   const options = {research_mode:request.research_mode || "normal", answer_policy: request.answer_policy || result.answer_policy || "grounded"};
-  for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "experiment_ids", "top_k"]) {
+  for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "evidence_sufficiency", "experiment_ids", "top_k"]) {
     if (request[key] != null) options[key] = request[key];
   }
   const turn = {question, result, conversation_id, source_ids, turn_history: history,

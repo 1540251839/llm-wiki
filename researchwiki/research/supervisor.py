@@ -121,6 +121,7 @@ def run_analysis(
     single_worker=False,
     coverage=None,
     followup=None,
+    evidence_sufficiency=None,
     **unused,
 ):
     policy = answer_policy or config.qa["answer_policy"]
@@ -129,6 +130,8 @@ def run_analysis(
     coverage = config.qa.get("research_coverage", False) if coverage is None else coverage
     followup = followup or ("targeted" if coverage else "legacy")
     targets, hits, needs, context = [], [], [], []
+    requested_assessment = evidence_sufficiency if evidence_sufficiency is not None else config.qa.get("evidence_sufficiency", "rules")
+    assessment_mode = "off" if requested_assessment == "off" else "rules"
 
     def finish(result):
         run.check()
@@ -146,6 +149,11 @@ def run_analysis(
             result["research_coverage"] = coverage_record(
                 question, targets, hits, needs, context, result, catalog, outcomes, run.registry
             )
+        if assessment_mode != "off" and "evidence_sufficiency" not in result:
+            from ..qa.sufficiency import assess
+            result["evidence_sufficiency"] = assess(question, [], source_ids=targets or source_ids, mode="rules")
+        if requested_assessment == "llm" and result.get("evidence_sufficiency"):
+            result["evidence_sufficiency"]["semantic_status"] = "disabled_for_deep_budget"
         result.update(
             research_mode="deep",
             run_id=run.id,
@@ -370,6 +378,8 @@ def run_analysis(
         "reading_profile": answer_profile(question, {"research_intent": intent}),
         "research_brief": brief_text[:2400],
         "research_comparison": bool(coverage and len(targets) > 1),
+        "evidence_sufficiency": assessment_mode,
+        "sufficiency_source_ids": targets or source_ids,
         "evidence_needs": needs if coverage else [],
         "fallback_strategy": "evidence",
         "research_verify": lambda: run.status("research_verification", message="正在核对回答与所引原文"),

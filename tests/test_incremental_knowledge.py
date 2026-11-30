@@ -184,3 +184,52 @@ def test_existing_claim_review_remains_authoritative_after_knowledge_review(tmp_
     assert service.run(fusion=(key, revision["preview_token"]))["status"] == "succeeded"
     assert claims.load(paper.source_hash)["audit"] == original_audit
     assert raw.read_bytes() == original
+
+
+def test_version_history_restore_creates_new_revision_and_keeps_audit(tmp_path):
+    from researchwiki.verification import ClaimsService
+    config = load_config(tmp_path)
+    initialize(config)
+    paper, raw = add_paper(config, "Initial Study", [FACT])
+    service = CompilationService(config)
+    assert service.run()["status"] == "succeeded"
+    page = next(p for p in service.manifest()["pages"] if p["type"] == "method")
+    key = page["id"]
+    first = service.knowledge_preview(key)
+    assert service.run(fusion=(key, first["preview_token"]))["status"] == "succeeded"
+    add_paper(config, "Later Study", [EXTENSION])
+    second = service.knowledge_preview(key)
+    assert service.run(fusion=(key, second["preview_token"]))["status"] == "succeeded"
+    record = synthesis.read_record(tmp_path, key)
+    assert synthesis.revision_snapshot(record, 1)["points"] == record["snapshots"]["1"]["points"]
+    assert synthesis.history(record)["current_revision"] == 2
+    assert all(v["snapshot_available"] for v in synthesis.history(record)["items"])
+    restore = service.knowledge_restore_preview(key, 1)
+    assert restore["can_restore"] and restore["removed"]
+    original_bytes = raw.read_bytes()
+    audit = ClaimsService(config).load(paper.source_hash)["audit"]
+    assert service.run(restore=(key, 1, "stale"))["status"] == "failed"
+    assert service.run(restore=(key, 1, restore["preview_token"]))["status"] == "succeeded"
+    current = synthesis.read_record(tmp_path, key)
+    assert current["revision"] == 3 and current["history"][-1]["restored_from"] == 1
+    assert current["points"] == synthesis.revision_snapshot(current, 1)["points"]
+    assert len(synthesis.revision_snapshot(current, 2)["points"]) > len(current["points"])
+    assert raw.read_bytes() == original_bytes
+    assert ClaimsService(config).load(paper.source_hash)["audit"] == audit
+    claim_id = current["points"][0]["claim_ids"][0]
+    ClaimsService(config).review(paper.source_hash, claim_id, "contradicted", "Reviewed withdrawal")
+    # Historical data may be read, but a withdrawn claim cannot be resurrected.
+    blocked = service.knowledge_restore_preview(key, 2)
+    assert not blocked["can_restore"] and blocked["invalid_ids"]
+    assert service.run(restore=(key, 2, blocked["preview_token"]))["status"] == "failed"
+    assert synthesis.read_record(tmp_path, key)["revision"] == 3
+
+
+def test_legacy_history_has_no_invented_snapshot():
+    legacy = {"entity_id": "method:example", "revision": 2, "points": [], "sources": [],
+              "history": [{"revision": 1}, {"revision": 2}]}
+    items = synthesis.history(legacy)["items"]
+    assert items[0]["snapshot_available"] and not items[1]["snapshot_available"]
+    import pytest
+    with pytest.raises(ValueError):
+        synthesis.revision_snapshot(legacy, 1)
