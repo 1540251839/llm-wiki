@@ -90,6 +90,11 @@ function showView(name, target) {
   }
   if (!document.getElementById(`view-${name}`)) name = "documents";
   if(state.activeView==="graph" && name!=="graph")graphStopMotion();
+  if (name !== "wiki") {
+    state.wiki.paperViewer?.destroy();
+    state.wiki.paperViewer = null;
+    setPaperShell(false);
+  }
   state.activeView = name;
   history.replaceState(null, "", name === "wiki" && target?.stableId
     ? "#wiki/" + encodeURIComponent(target.stableId) : `#${name}`);
@@ -221,10 +226,11 @@ async function loadDocuments() {
         <td>${qualityBadge(item.quality)}</td>
         <td>${escapeHTML(authors)}${item.year ? ` · ${escapeHTML(item.year)}` : ""}</td>
         <td>${escapeHTML(formatDate(item.updated_at))}</td>
-        <td><button class="row-action" data-document-id="${escapeHTML(item.id)}">详情</button></td>
+        <td class="row-actions">${item.paper_page_id ? `<button class="row-action primary-action" data-read-paper="${escapeHTML(item.id)}" data-read-mode="${item.file_type === "pdf" ? "compare" : "knowledge"}">论文精读</button>` : ""}<button class="row-action" data-document-id="${escapeHTML(item.id)}">详情</button></td>
       </tr>`;
     }).join("");
     $$('[data-document-id]', body).forEach((button) => button.addEventListener("click", () => openDocument(button.dataset.documentId)));
+    $$('[data-read-paper]', body).forEach((button) => button.addEventListener("click", () => openPaperReading(button.dataset.readPaper, button.dataset.readMode)));
   } catch (error) {
     $("#documents-body").innerHTML = `<tr><td colspan="6"><div class="error-state">资料加载失败：${escapeHTML(error.message)}</div></td></tr>`;
   }
@@ -267,6 +273,14 @@ function renderBibliographicDetails(item) {
     '<p class="muted">这些定位用于核对书目信息，不表示研究论断已获支持。</p></details>';
 }
 
+// The library and the Wiki open the same Paper page through the source hash, never a title.
+function openPaperReading(sourceId, mode = "compare") {
+  if (!/^[0-9a-f]{64}$/.test(String(sourceId || ""))) return;
+  $("#document-dialog")?.close();
+  state.wiki.paperMode = mode;
+  return showView("wiki/" + encodeURIComponent("paper:" + sourceId));
+}
+
 async function openDocument(id) {
   state.documentDetailId = id;
   const dialog = $("#document-dialog");
@@ -284,7 +298,17 @@ async function openDocument(id) {
     const supplementChanges = extraction.extraction_meta?.last_supplement?.claim_changes;
     const supplementConflicts = Object.values(extraction.extraction_meta?.supplement_conflicts || {});
     const linkedPages = (item.wiki_pages || []).map((page) => `<button class="source-card" type="button" data-related-page="${page.id}" data-related-title="${escapeHTML(page.title)}"><strong>${escapeHTML(page.title)}</strong><br>${escapeHTML(page.type)} · ${escapeHTML(page.path)}</button>`).join("");
+    const paperPage = (item.wiki_pages || []).find((page) => page.stable_id === "paper:" + item.id);
+    const idle = !["PENDING", "RUNNING"].includes(job.status);
+    const basicOnly = !extraction.extraction_mode || extraction.extraction_mode === "basic";
+    const canEnrich = item.status === "INDEXED" && state.modelConfigured && idle;
     root.innerHTML = `
+      <div class="document-reading-entry">
+        ${paperPage ? `<button class="primary" type="button" id="read-paper">论文精读</button><small>打开这篇论文的 Paper Wiki：${item.file_type === "pdf" ? "左侧原文 PDF，右侧结构化解读" : "结构化解读与核对后的原文片段"}。与 Wiki 中的同一页面内容一致。</small>` : '<small>这篇资料还没有 Paper Wiki，导入并编译完成后即可精读。</small>'}
+        ${basicOnly && canEnrich ? '<button class="secondary" type="button" id="enrich-document">使用模型深度分析</button>' : ""}
+        ${basicOnly && item.status === "INDEXED" && !state.modelConfigured ? '<small>尚未深度解读。配置模型密钥后可在这里发起深度解读。</small>' : ""}
+        ${basicOnly && !idle ? '<small>深度解读正在队列中。</small>' : ""}
+      </div>
       ${supplementChanges ? `<details class="ranking-detail"><summary>最近补充 · 新增 ${supplementChanges.added.length} 条论断 · 待核对差异 ${supplementConflicts.length} 项</summary>${supplementConflicts.map(c => `<p><strong>${escapeHTML(c.statement)}</strong></p><blockquote>${escapeHTML(c.previous.quote || "原记录未提供引文")}</blockquote><blockquote>${escapeHTML(c.candidate.quote || "候选未提供引文")}</blockquote>`).join("") || "<p>本轮补充未发现同一论断的证据冲突。</p>"}</details>` : ""}
       <div class="detail-grid">
         <div class="detail-cell"><span>处理状态</span><strong>${escapeHTML(statusLabels[item.status] || item.status)}</strong></div>
@@ -298,28 +322,33 @@ async function openDocument(id) {
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
       ${renderBibliographicDetails(item)}
-      <div id="document-chunks"></div>
-      <div id="document-structure"></div>
       <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
       ${item.error_message || job.error_message || job.last_error ? `<div class="detail-section"><h3>失败日志</h3><pre class="failure-log">${escapeHTML(item.error_message || job.error_message || job.last_error)}</pre></div>` : ""}
-      <div class="detail-section"><h3>结构化抽取</h3>
+      <details class="wiki-supplement"><summary>抽取结果摘要（与 Paper Wiki 共用同一份抽取缓存）</summary>
         <p>${escapeHTML(extraction.abstract || "暂无摘要")}</p>
         <p><strong>关键词：</strong>${escapeHTML((extraction.keywords || []).join("、") || "—")}</p>
         <p><strong>方法：</strong>${escapeHTML((extraction.methods || []).map((x) => x.name || x).join("、") || "—")}</p>
         <p><strong>数据集：</strong>${escapeHTML((extraction.datasets || []).map((x) => x.name || x).join("、") || "—")}</p>
         <p><strong>主题：</strong>${escapeHTML((extraction.topics || []).join("、") || "—")}</p>
-      </div>
+      </details>
       ${linkedPages ? `<div class="detail-section"><h3>关联 Wiki</h3><div class="source-list">${linkedPages}</div></div>` : ""}
       ${reviews.length ? `<div class="detail-section"><h3>待审核</h3><div class="review-list">${reviews.map((review) => `<div class="review-item"><div><span class="badge ${review.severity === "error" ? "error" : "warning"}">${escapeHTML(review.kind)}</span><p>${escapeHTML(review.message)}</p></div><button class="row-action" data-resolve-review="${review.id}">标为已处理</button></div>`).join("")}</div></div>` : ""}
       <div class="dialog-actions">
         ${item.raw_name ? `<a class="secondary" target="_blank" rel="noopener" href="/api/documents/${encodeURIComponent(item.id)}/file">查看原始资料 ↗</a>` : ""}
-        ${item.status === "INDEXED" && state.modelConfigured && !["PENDING", "RUNNING"].includes(job.status) ? `<button class="primary" id="enrich-document">${extraction.extraction_mode === "basic" ? "使用模型深度分析" : "继续深度分析（复用断点）"}</button>` : ""}
-        ${item.original_text_indexed && state.modelConfigured && !["PENDING", "RUNNING"].includes(job.status) ? `<button class="secondary" data-supplement-focus="method">只补方法</button><button class="secondary" data-supplement-focus="experiment">只补实验</button><button class="secondary" data-supplement-focus="overview">只补研究概览</button><button class="secondary" id="reextract-document">重新完整抽取（标准）</button><button class="secondary" id="reextract-document-high">重新完整抽取（高质量）</button>` : ""}
-        <button class="danger" id="delete-document">移到回收区</button>
-        ${item.retryable ? `<button class="secondary" id="retry-document-high">高质量重试</button><button class="primary" id="retry-document">标准重试</button>` : ""}
-      </div>`;
+        ${item.retryable ? '<button class="primary" id="retry-document">标准重试</button>' : ""}
+        <details class="more-actions"><summary class="secondary">更多操作</summary><div class="more-actions-menu">
+          ${!basicOnly && canEnrich ? '<button class="secondary" id="enrich-document">继续深度分析（复用断点）</button>' : ""}
+          ${item.original_text_indexed && state.modelConfigured && idle ? `<button class="secondary" data-supplement-focus="method">只补方法</button><button class="secondary" data-supplement-focus="experiment">只补实验</button><button class="secondary" data-supplement-focus="overview">只补研究概览</button><button class="secondary" id="reextract-document">重新完整抽取（标准）</button><button class="secondary" id="reextract-document-high">重新完整抽取（高质量）</button>` : ""}
+          ${item.retryable ? '<button class="secondary" id="retry-document-high">高质量重试</button>' : ""}
+          <button class="secondary" type="button" id="document-compilation">知识编译管理</button>
+          <button class="danger" id="delete-document">移到回收区</button>
+        </div></details>
+      </div>
+      ${item.file_type === "pdf" || (item.chunk_preview_enabled && item.original_text_indexed) ? '<details class="wiki-supplement document-diagnostics"><summary>分块诊断与解析结构</summary><div id="document-chunks"></div><div id="document-structure"></div></details>' : ""}`;
+    $("#read-paper", root)?.addEventListener("click", () => openPaperReading(item.id, item.file_type === "pdf" ? "compare" : "knowledge"));
+    $("#document-compilation", root)?.addEventListener("click", () => { dialog.close(); showView("compilation"); });
     if (item.file_type === "pdf") window.ResearchExperiments?.documentPanel($("#document-experiments"), item.id);
     if (item.file_type === "pdf") window.ResearchStructure?.mount($("#document-structure"), item.id);
     if (item.chunk_preview_enabled && item.original_text_indexed) window.ResearchDiagnostics?.mount($("#document-chunks"), item.id);
@@ -851,6 +880,37 @@ function renderWikiReading(markdown, type, granularity = "standard") {
   }).join("");
 }
 
+const paperTabs = [["overview", "论文概览"], ["method", "方法原理"], ["experiment", "实验分析"], ["limitation", "研究局限"], ["notes", "研究笔记"]];
+
+function paperSectionTab(name, parent = "") {
+  if (/^我的笔记/.test(name)) return "notes";
+  if (/局限|Limitations?/i.test(name)) return "limitation";
+  if (/实验|关键发现|结果|Results|Key Findings|Experiments?/i.test(name)) return "experiment";
+  if (/方法原理|方法框架|关键机制|核心方法|Core Methods?|Methodology/i.test(name) || (parent && /^方法$/.test(name))) return "method";
+  return "overview";
+}
+
+// Every heading lands in exactly one tab; unrecognised headings stay in the overview.
+function renderPaperTabs(markdown, granularity = "standard") {
+  const body = String(markdown || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+  const groups = Object.fromEntries(paperTabs.map(([key]) => [key, []]));
+  const headings = [...body.matchAll(/^##\s+(.+)$/gm)];
+  if (!headings.length && body.trim()) groups.overview.push(body);
+  headings.forEach((match, index) => {
+    const name = match[1].trim();
+    const section = body.slice(match.index + match[0].length, headings[index + 1]?.index ?? body.length);
+    const parts = /^(已核验事实|更多已核对知识)/.test(name) ? [...section.matchAll(/^###\s+(.+)$/gm)] : [];
+    if (!parts.length) return groups[paperSectionTab(name)].push(`## ${name}\n${section.trim()}`);
+    const lead = section.slice(0, parts[0].index).trim();
+    if (lead) groups.overview.push(`## ${name}\n${lead}`);
+    parts.forEach((part, i) => {
+      const text = section.slice(part.index + part[0].length, parts[i + 1]?.index ?? section.length).trim();
+      groups[paperSectionTab(part[1].trim(), name)].push(`## ${name} · ${part[1].trim()}\n${text}`);
+    });
+  });
+  return Object.fromEntries(paperTabs.map(([key]) => [key, groups[key].length ? renderWikiReading(groups[key].join("\n\n"), "paper", granularity) : ""]));
+}
+
 function sourceFileURL(source) {
   const rawURL = source.file_url || (source.source_id ? `/api/documents/${encodeURIComponent(source.source_id)}/file?inline=true` : "");
   if (!rawURL || !rawURL.startsWith("/api/documents/")) return "";
@@ -915,6 +975,8 @@ function bindRelatedNotes(panel, page) {
 
 async function openWikiPage(button, expectedKey) {
   const request = ++state.wiki.detailRequest;
+  state.wiki.paperViewer?.destroy();
+  state.wiki.paperViewer = null;
   state.wiki.selectedId = String(button.dataset.pageId);
   $$(".wiki-item").forEach((node) => node.classList.toggle("active", node === button));
   const root = $("#wiki-detail");
@@ -938,23 +1000,24 @@ async function openWikiPage(button, expectedKey) {
     const synthesisName = page.type === "topic" && state.modelConfigured && sourceCount >= 2 ? "跨论文综述" : "知识综合";
     const refineLabel = forceRefine ? `重新生成${synthesisName}（调用模型）` : `生成${synthesisName}`;
     const nativeTitle = displayTitle !== page.title ? `<p class="wiki-original-title">原始名称：${escapeHTML(page.title)}</p>` : "";
-    root.innerHTML = `
+    const paper = page.type === "paper" && /^[0-9a-f]{64}$/.test(String(page.experiment_source_id || ""));
+    const header = `
       <header class="wiki-reading-header">
         <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
         ${page.refined_items ? '<p class="wiki-original-title">文献综合解读 · 引用编号可定位到原文</p>' : ""}
         ${page.refinement_status === "outdated" ? '<p class="wiki-original-title">来源或综合配置已变化，可重新生成本页综合。</p>' : ""}
+        ${paper ? paperModeSwitch() : ""}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
-        ${sourceCount ? '<button class="secondary" id="wiki-to-ask" type="button">用本页来源论文提问</button>' : ''}
+        ${sourceCount ? `<button class="secondary" id="wiki-to-ask" type="button">${paper ? "针对本篇论文提问" : "用本页来源论文提问"}</button>` : ''}
+        ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button><button class="secondary" id="wiki-paper-document" type="button">资料详情与更多操作</button>' : ""}
         ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button>' : ""}
-      </header>
-      <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
-      <div id="wiki-experiments"></div>
-      ${page.stable_id ? '<details class="wiki-supplement" id="wiki-related-notes"><summary>相关研究笔记</summary><div aria-live="polite"></div></details>' : ""}
-      <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
+      </header>`;
+    const notes = page.stable_id ? `<details class="wiki-supplement" id="wiki-related-notes"${paper ? " open" : ""}><summary>相关研究笔记</summary><div aria-live="polite"></div></details>` : "";
+    const trailer = `
       <details class="wiki-supplement">
         <summary>查看来源、原文定位与证据片段（${(page.sources || []).length}）</summary>
         <div class="evidence-strip">${sourceCards || '<p class="muted">尚无可回查来源，请先审核。</p>'}</div>
@@ -968,6 +1031,13 @@ async function openWikiPage(button, expectedKey) {
         <p class="wiki-location">${escapeHTML(page.path)}</p>
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
+    setPaperShell(paper && state.wiki.paperMode === "compare");
+    root.innerHTML = paper ? paperReaderMarkup(page, header, notes, trailer) : `${header}
+      <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <div id="wiki-experiments"></div>
+      ${notes}
+      <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
+      ${trailer}`;
     if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
     const notesPanel = $("#wiki-related-notes", root);
     if (notesPanel) bindRelatedNotes(notesPanel, page);
@@ -1032,7 +1102,9 @@ async function openWikiPage(button, expectedKey) {
       } catch (err) { toast(err.message); }
       finally { buttonRef.disabled = false; buttonRef.textContent = refineLabel; }
     });
+    const reader = paper ? bindPaperReader(root, page, request) : null;
     $$('[data-wiki-citation]', root).forEach((citation) => citation.addEventListener("click", () => {
+      if (reader?.comparing()) return reader.focus(Number(citation.dataset.wikiCitation));
       const card = $(`#wiki-source-${citation.dataset.wikiCitation}`, root);
       if (!card) return toast("该编号没有对应的来源证据");
       const panel = card.closest("details");
@@ -1045,6 +1117,222 @@ async function openWikiPage(button, expectedKey) {
   } catch (error) {
     if (request === state.wiki.detailRequest) root.innerHTML = `<div class="empty-state">读取失败：${escapeHTML(error.message)}</div>`;
   }
+}
+
+function paperModeSwitch() {
+  const mode = state.wiki.paperMode === "compare" ? "compare" : "knowledge";
+  return `<div class="paper-mode-switch" role="group" aria-label="阅读模式">${[["knowledge", "知识阅读"], ["compare", "原文对照"]]
+    .map(([key, label]) => `<button type="button" data-paper-mode="${key}" aria-pressed="${key === mode}">${label}</button>`).join("")}</div>`;
+}
+
+// Original-text mode folds the app navigation and the Wiki directory away.
+function setPaperShell(compare) {
+  $(".shell")?.classList.toggle("reader-focus", Boolean(compare));
+  $("#view-wiki")?.classList.toggle("paper-compare", Boolean(compare));
+}
+
+function paperReaderMarkup(page, header, notes, trailer) {
+  const tabs = renderPaperTabs(page.content, page.extraction_granularity);
+  const current = paperTabs.some(([key]) => key === state.wiki.paperTab) ? state.wiki.paperTab : "overview";
+  const empty = '<p class="muted paper-tab-empty">本篇 Wiki 暂无这一栏的内容。</p>';
+  const panel = (key, body) => `<section class="paper-tab-panel" id="paper-tab-${key}" role="tabpanel" aria-labelledby="paper-tab-button-${key}"${key === current ? "" : " hidden"}>${body}</section>`;
+  return `<div class="paper-reader" data-mode="${state.wiki.paperMode === "compare" ? "compare" : "knowledge"}">
+    <section class="paper-original" aria-label="论文原文">
+      <div class="paper-original-bar">
+        <strong class="paper-page-indicator" aria-live="polite">原文</strong>
+        <div class="paper-original-tools">
+          <button type="button" class="secondary" data-pdf-step="-1" aria-label="上一页">‹</button>
+          <button type="button" class="secondary" data-pdf-step="1" aria-label="下一页">›</button>
+          <button type="button" class="secondary" data-pdf-zoom="-1" aria-label="缩小">−</button>
+          <button type="button" class="secondary" data-pdf-zoom="1" aria-label="放大">＋</button>
+          <a class="secondary paper-original-open" target="_blank" rel="noopener" hidden>新窗口打开 ↗</a>
+        </div>
+      </div>
+      <div class="paper-evidence-focus" aria-live="polite" hidden></div>
+      <div class="paper-pdf-pages"><div class="empty-state">正在核对论文原件…</div></div>
+    </section>
+    <div class="paper-knowledge">
+      ${header}
+      <div class="paper-state" aria-live="polite"></div>
+      <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
+      <div class="paper-tabs" role="tablist" aria-label="论文解读栏目">${paperTabs.map(([key, label]) =>
+        `<button type="button" role="tab" id="paper-tab-button-${key}" data-paper-tab="${key}" aria-controls="paper-tab-${key}" aria-selected="${key === current}">${label}</button>`).join("")}</div>
+      <article class="wiki-reading-body paper-tab-body">
+        ${panel("overview", tabs.overview || empty)}
+        ${panel("method", tabs.method || empty)}
+        ${panel("experiment", (tabs.experiment || empty) + '<div id="wiki-experiments"></div>')}
+        ${panel("limitation", tabs.limitation || empty)}
+        ${panel("notes", `<p class="muted paper-note-rule">研究笔记保存在本机，不进入正式知识区。文献事实笔记只有在方法、数据集或主题页逐条确认后，才会写入 Wiki。</p>${notes}${tabs.notes}`)}
+      </article>
+      ${trailer}
+    </div>
+  </div>`;
+}
+
+function codePointOffset(text, units) { return Array.from(String(text).slice(0, units)).length; }
+
+function bindPaperReader(root, page, request) {
+  const sid = String(page.experiment_source_id);
+  const reader = $(".paper-reader", root), original = $(".paper-original", root);
+  const pages = $(".paper-pdf-pages", root), focusBox = $(".paper-evidence-focus", root);
+  const indicator = $(".paper-page-indicator", root), openLink = $(".paper-original-open", root);
+  const title = page.display_title || page.title;
+  const pageRef = {stable_id: page.stable_id, type: "paper", title: page.title, display_title: title};
+  let reading = null, viewer = null, focusRequest = 0;
+  const live = () => request === state.wiki.detailRequest && root.contains(reader);
+  const comparing = () => reader.dataset.mode === "compare";
+  const pdfReady = () => reading?.original === "verified" && reading.file_type === "pdf";
+
+  function showState() {
+    const notices = [];
+    if (reading.original !== "verified") notices.push(`<div class="notice paper-notice-error">原文已失效：${reading.original === "changed" ? "文件内容与登记的哈希不一致" : "原始文件缺失"}。原文对照不显示 PDF，也不跳转页码；引用片段只是编译时保存的摘录，不能当作已核对的原文。</div>`);
+    else if (reading.file_type !== "pdf") notices.push(`<div class="notice">这份资料是 ${escapeHTML(reading.file_type.toUpperCase() || "非 PDF")} 文件。原文对照显示经过核对的原文片段，不提供分页阅读。</div>`);
+    if (!reading.deep_read) notices.push(`<div class="notice paper-notice-basic">本篇只完成了快速导入，方法原理、实验分析和研究局限需要深度解读后才会生成。${["PENDING", "RUNNING"].includes(reading.job_status) ? "深度解读正在队列中。" : '<button type="button" class="secondary" data-paper-extract>前往深度解读</button>'}</div>`);
+    $(".paper-state", root).innerHTML = notices.join("");
+    $(".paper-state [data-paper-extract]", root)?.addEventListener("click", () => openDocument(sid));
+    if (!reading.deep_read) ["method", "experiment", "limitation"].forEach(key => {
+      const hint = $(`#paper-tab-${key} .paper-tab-empty`, root);
+      if (hint) hint.textContent = "尚未深度解读，这一栏需要深度解读后生成。";
+    });
+    if (pdfReady()) { openLink.href = reading.file_url; openLink.hidden = false; }
+    else {
+      $$("[data-pdf-step], [data-pdf-zoom]", original).forEach(button => { button.disabled = true; });
+      const download = reading.original === "verified" ? `<a href="/api/documents/${encodeURIComponent(sid)}/file" target="_blank" rel="noopener">下载原件 ↗</a>` : "";
+      pages.innerHTML = `<div class="empty-state">${reading.original === "verified" ? "非 PDF 资料：点击正文中的引用编号，可在上方查看核对后的原文片段。" : "原文已失效，无法显示原件。"} ${download}</div>`;
+    }
+  }
+
+  function startViewer() {
+    if (viewer || !pdfReady() || !comparing()) return;
+    if (!window.PaperReader) { pages.innerHTML = '<div class="empty-state">PDF 阅读器未加载。</div>'; return; }
+    viewer = window.PaperReader.mount(pages, reading.file_url, {
+      onPage: (number, total) => { indicator.textContent = `原文 · 第 ${number} / ${total} 页`; },
+    });
+    state.wiki.paperViewer = viewer;
+  }
+
+  function setMode(mode) {
+    state.wiki.paperMode = mode;
+    reader.dataset.mode = mode;
+    $$("[data-paper-mode]", root).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.paperMode === mode)));
+    setPaperShell(mode === "compare");
+    if (mode === "compare") startViewer();
+  }
+
+  function showFocus(html) {
+    focusBox.hidden = false;
+    focusBox.innerHTML = `<button type="button" class="text-button paper-focus-close" aria-label="收起原文片段">收起</button>${html}`;
+    $(".paper-focus-close", focusBox).addEventListener("click", () => { focusBox.hidden = true; });
+  }
+
+  async function focus(index) {
+    const source = (page.sources || []).find(item => Number(item.citation_index) === index);
+    if (!source) return toast("该编号没有对应的来源证据");
+    const ticket = ++focusRequest;
+    const heading = `<p class="paper-focus-meta"><span class="citation-number">${index}</span>${source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : "来源级引用"}</p>`;
+    if (source.source_id !== sid) {
+      return showFocus(heading + `<p>这条引用来自另一篇论文。</p>${evidenceMarkup(source)}`);
+    }
+    if (source.table_id && String(source.evidence_url || "").startsWith("/api/documents/")) {
+      if (!pdfReady()) return showFocus(heading + '<p class="badge warning">原文未通过核对，不显示原表区域。</p>');
+      showFocus(heading + `<p class="muted">原文表格单元格（按表格坐标裁切）</p><img class="paper-table-region" alt="原文表格区域" src="${escapeHTML(source.evidence_url)}">`);
+      if (source.page_number) viewer?.goTo(Number(source.page_number));
+      return;
+    }
+    const url = String(source.evidence_url || "");
+    if (!url.startsWith("/api/documents/") || !source.page_number) {
+      return showFocus(heading + `<p class="badge warning">这条引用没有精确的原文位置，只能阅读编译时保存的摘录。</p><blockquote>${escapeHTML(source.evidence_text || source.quote || "")}</blockquote>`);
+    }
+    showFocus(heading + '<p class="muted">正在核对原件…</p>');
+    try {
+      const evidence = await api(url);
+      if (ticket !== focusRequest || !live()) return;
+      if (!evidence.source_hash_verified || evidence.source_id !== sid) throw new Error("来源身份未通过核对");
+      showFocus(`${heading.replace("</p>", ` · 字符 ${Number(evidence.char_start)}–${Number(evidence.char_end)} · <span class="badge ok">已核对原件</span></p>`)}
+        <blockquote class="paper-focus-text"></blockquote>
+        <div class="evidence-actions"><button type="button" class="secondary" data-paper-excerpt>摘入研究笔记</button><small>可先在片段中选中一部分文字。</small></div>`);
+      const text = $(".paper-focus-text", focusBox);
+      text.textContent = evidence.text;
+      $("[data-paper-excerpt]", focusBox).addEventListener("click", () => excerpt(index, evidence, text));
+      if (evidence.pagination === "physical") viewer?.goTo(Number(evidence.page_number));
+    } catch (error) {
+      if (ticket !== focusRequest || !live()) return;
+      showFocus(heading + `<p class="badge warning">原文核对未通过：${escapeHTML(error.message)}</p><p class="muted">下面是编译时保存的摘录，不能当作已核对的原文，也不会跳转页码。</p><blockquote>${escapeHTML(source.evidence_text || source.quote || "")}</blockquote>`);
+    }
+  }
+
+  function excerpt(index, evidence, node) {
+    const full = String(evidence.text || "");
+    let start = 0, end = full.length;
+    const selection = typeof window.getSelection === "function" ? window.getSelection() : null;
+    if (selection && !selection.isCollapsed && node.contains(selection.anchorNode) && node.contains(selection.focusNode)) {
+      const range = selection.getRangeAt(0), prefix = range.cloneRange();
+      prefix.selectNodeContents(node);
+      prefix.setEnd(range.startContainer, range.startOffset);
+      start = prefix.toString().length;
+      end = start + range.toString().length;
+    }
+    while (start < end && /\s/.test(full[start])) start++;
+    while (end > start && /\s/.test(full[end - 1])) end--;
+    const quote = full.slice(start, end);
+    if (!quote) return toast("请选择原文片段中的文字");
+    const offset = Number(evidence.char_start);
+    window.ResearchNotes?.compose({
+      origin: "human", note_kind: "literature_fact",
+      title: `${title} · 第 ${evidence.page_number} 页摘录`.slice(0, 200),
+      content: `${quote} [${index}]`,
+      wiki_pages: [pageRef],
+      citations: [{citation_index: index, title, provenance: [{
+        source_id: sid, page_number: Number(evidence.page_number),
+        char_start: offset + codePointOffset(full, start), char_end: offset + codePointOffset(full, end),
+        parser_id: evidence.parser_id || "", parser_version: evidence.parser_version || "", evidence_text: quote,
+      }]}],
+    });
+  }
+
+  $$("[data-paper-mode]", root).forEach(button => button.addEventListener("click", () => setMode(button.dataset.paperMode)));
+  $$("[data-paper-tab]", root).forEach(button => button.addEventListener("click", () => {
+    state.wiki.paperTab = button.dataset.paperTab;
+    $$("[data-paper-tab]", root).forEach(tab => tab.setAttribute("aria-selected", String(tab === button)));
+    $$(".paper-tab-panel", root).forEach(panel => { panel.hidden = panel.id !== `paper-tab-${button.dataset.paperTab}`; });
+    if (button.dataset.paperTab === "notes") $("#wiki-related-notes", root)?.dispatchEvent(new Event("refresh-notes"));
+  }));
+  $$("[data-pdf-step]", original).forEach(button => button.addEventListener("click", () => viewer?.step(Number(button.dataset.pdfStep))));
+  $$("[data-pdf-zoom]", original).forEach(button => button.addEventListener("click", () => viewer?.zoom(Number(button.dataset.pdfZoom))));
+  $$(".wiki-source-card", root).forEach(card => {
+    const index = Number(card.id.replace("wiki-source-", ""));
+    const actions = $(".evidence-actions", card);
+    if (!actions) return;
+    const locate = Object.assign(document.createElement("button"), {type: "button", className: "text-button", textContent: "在原文中定位"});
+    locate.addEventListener("click", () => { setMode("compare"); focus(index); });
+    actions.prepend(locate);
+  });
+  $("#wiki-experiments", root)?.addEventListener("click", event => {
+    const link = event.target.closest("a[href^='/api/documents/']");
+    if (!link || !comparing() || !pdfReady()) return;
+    const href = link.getAttribute("href");
+    const pageMatch = href.match(/\/file\?inline=true#page=(\d+)$/);
+    if (pageMatch) { event.preventDefault(); viewer?.goTo(Number(pageMatch[1])); }
+    else if (href.includes("/experiments/") && href.includes("/region")) {
+      event.preventDefault();
+      showFocus(`<p class="muted">原文表格区域（按表格坐标裁切）</p><img class="paper-table-region" alt="原文表格区域" src="${escapeHTML(href)}">`);
+    }
+  });
+  $("#wiki-paper-note", root)?.addEventListener("click", () => window.ResearchNotes?.compose({origin: "human", note_kind: "interpretation", title: "", content: "", citations: [], wiki_pages: [pageRef]}));
+  $("#wiki-paper-document", root)?.addEventListener("click", () => openDocument(sid));
+  api(`/api/documents/${encodeURIComponent(sid)}/reading`).then(value => {
+    if (!live()) return;
+    if (value.paper_page?.stable_id !== page.stable_id) throw new Error("论文身份与知识页不一致");
+    reading = value;
+    showState();
+    startViewer();
+  }).catch(error => {
+    if (!live()) return;
+    reading = {original: "missing", file_type: "", deep_read: true};
+    $(".paper-state", root).innerHTML = `<div class="notice paper-notice-error">无法读取论文原件状态：${escapeHTML(error.message)}</div>`;
+    pages.innerHTML = '<div class="empty-state">论文原件状态未知，不显示 PDF。</div>';
+  });
+  return {comparing, focus};
 }
 
 function openUpload() {
@@ -1222,7 +1510,7 @@ const ragStageLabels = {
 function rankingMarkup(source) {
   const scores = source.ranking_details;
   if (!scores || !Number.isFinite(scores.composite)) return "";
-  const signals = {weighted_lexical: "词项", fts: "BM25", vector: "语义", graph: "图谱邻居", original_text: "原文", raw_fts: "原文关键词", raw_vector: "原文语义"};
+  const signals = {weighted_lexical: "词项", fts: "BM25", vector: "语义", graph: "图谱邻居", original_text: "原文", raw_fts: "原文关键词", raw_vector: "原文语义", source_vector: "原文语义"};
   const signalText = (source.retrieval_signals || []).map(value => signals[value] || value).join("、");
   const expansions = {parent: "已补充所在段落", neighbors: "已补充邻近片段", matched_child: "按预算保留命中片段", answer_passage: "已定位到相关原句"};
   const expansion = expansions[source.expansion?.kind] || "";

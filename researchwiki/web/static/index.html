@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261126-answer-policy" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261130-paper-reader" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261125-graph-evolution" />
   </head>
   <body>
@@ -85,8 +85,8 @@
               <option value="FAILED">失败</option>
             </select>
             <select id="type-filter" aria-label="资料类型"><option value="">全部格式</option><option value="pdf">PDF</option><option value="docx">Word</option><option value="md">Markdown</option><option value="txt">TXT</option></select>
-            <button class="secondary" data-jump="compilation">高级：知识编译</button>
             <button class="secondary" data-jump="reviews">待核对事项</button>
+            <details class="more-actions toolbar-more"><summary class="secondary">更多操作</summary><div class="more-actions-menu"><button type="button" class="secondary" data-jump="compilation">知识编译管理</button></div></details>
             <button class="primary" id="documents-upload">＋ 导入资料</button>
           </div>
           <article class="panel table-panel">
@@ -171,8 +171,8 @@
                   <div id="ask-source-list"></div>
                 </details>
                 <details class="ask-scope ask-advanced"><summary>高级检索设置</summary>
-                <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">Wiki ＋ 原文</option><option value="wiki">仅已支持 Wiki</option><option value="raw">仅论文原文</option></select></label>
-                <label for="ask-strategy">混合检索策略 <select id="ask-strategy"><option value="">跟随系统设置</option><option value="A2">并行检索</option><option value="A3">按论断内容排序</option><option value="A4">Wiki 引导原文检索</option><option value="A5">Wiki 引导并补查缺失要点</option><option value="A6">原文为主，Wiki 补充原文段落（实验）</option></select></label>
+                <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">按检索策略</option><option value="wiki">仅已支持 Wiki</option><option value="raw">仅论文原文</option></select></label>
+                <label for="ask-strategy">检索策略 <select id="ask-strategy"><option value="">跟随系统设置</option><option value="A0">仅原文检索</option><option value="A2">并行检索（Wiki 论断 ＋ 原文）</option><option value="A3">按论断内容排序</option><option value="A4">Wiki 引导原文检索</option><option value="A5">Wiki 引导并补查缺失要点</option><option value="A6">原文为主，Wiki 补充原文段落（实验）</option></select></label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-semantic"> 使用模型复核语义支持（额外请求）</label>
                 <label class="ask-verifier"><input type="checkbox" id="ask-evidence-selection"> 按研究要点筛选证据（本地）</label>
                 </details>
@@ -457,7 +457,8 @@
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261127-note-selection" defer></script>
-  <script src="/assets/app.js?v=20261127-wiki-reading" defer></script>
+  <script src="/assets/research-notes.js?v=20261130-paper-reader" defer></script>
+  <script src="/assets/paper-reader.js?v=20261130-paper-reader" defer></script>
+  <script src="/assets/app.js?v=20261130-paper-reader" defer></script>
   </body>
 </html>

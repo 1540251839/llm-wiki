@@ -35,4 +35,4 @@ testpaths = ["tests"]
 include = ["researchwiki*"]
 
 [tool.setuptools.package-data]
-"researchwiki.web" = ["static/*"]
+"researchwiki.web" = ["static/*", "static/vendor/pdfjs/*", "static/vendor/pdfjs/*/*"]

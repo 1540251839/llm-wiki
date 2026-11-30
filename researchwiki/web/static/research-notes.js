@@ -202,7 +202,9 @@ window.ResearchNotes = (() => {
     el("research-note-status").textContent = fromAI ?
       (editing ? "AI 来源 · 可编辑的个人草稿；原始回答和证据快照保持不变。" :
         "来源：科研问答 · AI 草稿，尚未经人工核验。") :
-      "人工笔记 · 仅用于个人研究积累";
+      !editing && value.citations?.length ?
+        "原文选摘 · 保存时逐条回到原件核对；笔记不会直接写入正式知识区。" :
+        "人工笔记 · 仅用于个人研究积累";
     el("research-note-delete").classList.toggle("hidden", !editing);
     const refs = editing ? (value.evidence_refs || []) : flattened(value.citations || []);
     showEvidence(refs);
@@ -371,5 +373,5 @@ window.ResearchNotes = (() => {
     });
   }
 
-  return {bind,refresh,reset,answerAction,openExisting};
+  return {bind,refresh,reset,answerAction,openExisting,compose:openEditor};
 })();

@@ -464,8 +464,12 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         db = Database(config.db_path)
         try:
             result = db.list_papers(query=q, status=status, page=page, page_size=page_size, file_type=file_type)
+            keys = ["paper:" + str(paper.get("id") or "") for paper in result["items"]]
+            pages = {row["stable_id"]: int(row["id"]) for row in db.conn.execute(
+                "SELECT id,stable_id FROM wiki_pages WHERE stable_id IN (%s)" % ",".join("?" * len(keys)), keys)} if keys else {}
             result["items"] = [
-                _document(config, paper, job=db.latest_ingest_job(str(paper.get("id") or "")))
+                {**_document(config, paper, job=db.latest_ingest_job(str(paper.get("id") or ""))),
+                 "paper_page_id": pages.get("paper:" + str(paper.get("id") or ""))}
                 for paper in result["items"]
             ]
         finally:
@@ -868,6 +872,51 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "parser_id": document.parser_id, "parser_version": document.parser_version,
                 "pagination": "physical" if path.suffix.lower() == ".pdf" else "logical",
                 "file_url": f"/api/documents/{paper_id}/file?inline=true#page={page}"}
+
+    @app.get("/api/documents/{paper_id}/reading")
+    def get_document_reading(paper_id: str) -> Dict[str, Any]:
+        """Paper Wiki reader state. Reads the library only; never calls a model."""
+        if not re.fullmatch(r"[0-9a-f]{64}", paper_id):
+            raise HTTPException(status_code=404, detail="Document not found")
+        db = Database(config.db_path)
+        try:
+            paper = db.get_paper(paper_id)
+            page = db.conn.execute("SELECT id,stable_id,title FROM wiki_pages WHERE stable_id=?",
+                                   ("paper:" + paper_id,)).fetchone()
+            job = db.latest_ingest_job(paper_id) if paper else None
+        finally:
+            db.close()
+        if not paper or paper.get("status") == "DELETED":
+            raise HTTPException(status_code=404, detail="Document not found")
+        raw_path = Path(str(paper.get("raw_path") or ""))
+        file_type = raw_path.suffix.lower().lstrip(".")
+        original = "missing"
+        try:
+            resolved = raw_path.resolve()
+            if paper.get("raw_path") and resolved.is_file() and resolved.is_relative_to((config.root / "raw" / "papers").resolve()):
+                digest = hashlib.sha256()
+                with resolved.open("rb") as handle:
+                    for part in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(part)
+                original = "verified" if digest.hexdigest() == paper_id else "changed"
+        except OSError:
+            original = "missing"
+        mode = None
+        cache = config.root / "data" / "extractions" / (paper_id + ".json")
+        try:
+            payload = json.loads(cache.read_text(encoding="utf-8")) if cache.is_file() else {}
+            if isinstance(payload, dict) and payload.get("source_hash") == paper_id:
+                mode = payload.get("extraction_mode") or None
+        except (OSError, ValueError):
+            mode = None
+        return {
+            "source_id": paper_id, "title": str(paper.get("title") or ""), "status": str(paper.get("status") or ""),
+            "file_type": file_type, "original": original,
+            "file_url": f"/api/documents/{paper_id}/file?inline=true" if original == "verified" else "",
+            "extraction_mode": mode, "deep_read": mode in {"deep", "high"},
+            "job_status": (job or {}).get("status"),
+            "paper_page": {"id": int(page["id"]), "stable_id": page["stable_id"], "title": page["title"]} if page else None,
+        }
 
     @app.get("/api/compilation")
     def get_compilation() -> Dict[str, Any]:

@@ -154,14 +154,12 @@ def create_note(db, config, *, title: str, content: str, origin: str,
         raise ValueError("笔记来源类型无效")
     if not title.strip() or not content.strip():
         raise ValueError("研究笔记的标题和内容不能为空")
-    if origin == "human" and citations:
-        raise ValueError("人工笔记暂不支持直接附加未经核验的引用")
     if selected_only:
         used = {int(i) for i in re.findall(r"\[(\d{1,3})\]", content)}
         citations = [c for c in (citations or []) if isinstance(c, dict) and c.get("citation_index") in used]
         if used - {c.get("citation_index") for c in citations}:
             raise ValueError("选段中有缺失的原文引用")
-    evidence = _verified_evidence(db, config, citations or []) if origin == "ai" else []
+    evidence = _verified_evidence(db, config, citations or [])
     if selected_only and used - {ref["citation_index"] for ref in evidence}:
         raise ValueError("选段中有未核对的原文引用")
     if note_kind == "literature_fact" and not evidence:
