@@ -14,7 +14,7 @@ window.PaperReader = (() => {
 
   function mount(host, url, {onPage} = {}) {
     let task = null, doc = null, destroyed = false, zoom = 1, width = 0, current = 1;
-    let observer = null, resizeTimer = null;
+    let observer = null, resizeTimer = null, highlightTicket = 0;
     const slots = [], sizes = [];
     host.innerHTML = '<div class="empty-state">正在加载 PDF…</div>';
 
@@ -96,6 +96,35 @@ window.PaperReader = (() => {
       setTimeout(() => slots[index]?.node.classList.remove("is-target"), 1800);
     }
 
+    function clearHighlight() {
+      ++highlightTicket;
+      slots.forEach(slot => slot.node.querySelector(".paper-pdf-highlight")?.remove());
+    }
+
+    function highlight(number, rects, granularity) {
+      clearHighlight();
+      const ticket = highlightTicket;
+      return ready.then(() => {
+        if (destroyed || ticket !== highlightTicket || !slots[number - 1]) return;
+        const slot = slots[number - 1];
+        const valid = (Array.isArray(rects) ? rects : []).filter(r =>
+          Array.isArray(r) && r.length === 4 && r.every(n => Number.isFinite(n) && n >= 0 && n <= 1)
+          && r[2] > r[0] && r[3] > r[1]);
+        if (!valid.length || !["text", "block"].includes(granularity)) { goTo(number); return; }
+        const layer = document.createElement("div");
+        layer.className = "paper-pdf-highlight " + (granularity === "block" ? "is-block" : "is-text");
+        layer.setAttribute("aria-hidden", "true");
+        for (const [x0,y0,x1,y1] of valid) {
+          const mark = document.createElement("span");
+          Object.assign(mark.style, {left: x0*100+"%", top: y0*100+"%", width: (x1-x0)*100+"%", height: (y1-y0)*100+"%"});
+          layer.append(mark);
+        }
+        slot.node.append(layer);
+        const top = Math.min(...valid.map(r => r[1]));
+        host.scrollTo({top: Math.max(0, slot.node.offsetTop + slot.node.offsetHeight * top - 45), behavior:"smooth"});
+      });
+    }
+
     const ready = pdfjs().then(async lib => {
       if (destroyed) return 0;
       task = lib.getDocument({url, cMapUrl: base + "cmaps/", cMapPacked: true,
@@ -141,6 +170,8 @@ window.PaperReader = (() => {
     return {
       ready,
       goTo: number => ready.then(() => goTo(number)),
+      clearHighlight,
+      highlight,
       step: delta => ready.then(() => goTo(current + delta, false)),
       zoom: direction => ready.then(() => {
         const page = current;
@@ -150,6 +181,7 @@ window.PaperReader = (() => {
       }),
       destroy() {
         destroyed = true;
+        clearHighlight();
         clearTimeout(resizeTimer);
         observer?.disconnect();
         slots.resize?.disconnect();

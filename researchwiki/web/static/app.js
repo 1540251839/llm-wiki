@@ -1224,13 +1224,14 @@ function bindPaperReader(root, page, request) {
   function showFocus(html) {
     focusBox.hidden = false;
     focusBox.innerHTML = `<button type="button" class="text-button paper-focus-close" aria-label="收起原文片段">收起</button>${html}`;
-    $(".paper-focus-close", focusBox).addEventListener("click", () => { focusBox.hidden = true; });
+    $(".paper-focus-close", focusBox).addEventListener("click", () => { ++focusRequest; focusBox.hidden = true; viewer?.clearHighlight(); });
   }
 
   async function focus(index) {
     const source = (page.sources || []).find(item => Number(item.citation_index) === index);
     if (!source) return toast("该编号没有对应的来源证据");
     const ticket = ++focusRequest;
+    viewer?.clearHighlight();
     const heading = `<p class="paper-focus-meta"><span class="citation-number">${index}</span>${source.page_number ? `第 ${escapeHTML(source.page_number)} 页` : "来源级引用"}</p>`;
     if (source.source_id !== sid) {
       return showFocus(heading + `<p>这条引用来自另一篇论文。</p>${evidenceMarkup(source)}`);
@@ -1247,7 +1248,7 @@ function bindPaperReader(root, page, request) {
     }
     showFocus(heading + '<p class="muted">正在核对原件…</p>');
     try {
-      const evidence = await api(url);
+      const evidence = await api(url + (url.includes("?") ? "&" : "?") + "highlight=true");
       if (ticket !== focusRequest || !live()) return;
       if (!evidence.source_hash_verified || evidence.source_id !== sid) throw new Error("来源身份未通过核对");
       showFocus(`${heading.replace("</p>", ` · 字符 ${Number(evidence.char_start)}–${Number(evidence.char_end)} · <span class="badge ok">已核对原件</span></p>`)}
@@ -1256,7 +1257,15 @@ function bindPaperReader(root, page, request) {
       const text = $(".paper-focus-text", focusBox);
       text.textContent = evidence.text;
       $("[data-paper-excerpt]", focusBox).addEventListener("click", () => excerpt(index, evidence, text));
-      if (evidence.pagination === "physical") viewer?.goTo(Number(evidence.page_number));
+      if (evidence.pagination === "physical") {
+        const location = evidence.highlight || {};
+        const label = {text:"已精确定位文字",block:"已定位版面块（非逐字）",page:"仅能可靠定位页码"}[location.granularity] || "仅定位页码";
+        const hint = document.createElement("small");
+        hint.className = "paper-highlight-label";
+        hint.textContent = label;
+        $(".evidence-actions", focusBox)?.append(hint);
+        viewer?.highlight(Number(evidence.page_number), location.rects, location.granularity);
+      }
     } catch (error) {
       if (ticket !== focusRequest || !live()) return;
       showFocus(heading + `<p class="badge warning">原文核对未通过：${escapeHTML(error.message)}</p><p class="muted">下面是编译时保存的摘录，不能当作已核对的原文，也不会跳转页码。</p><blockquote>${escapeHTML(source.evidence_text || source.quote || "")}</blockquote>`);

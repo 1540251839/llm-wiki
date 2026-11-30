@@ -840,7 +840,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     def get_document_evidence(paper_id: str, page: int = Query(default=1, ge=1),
                              start: int = Query(default=0, ge=0), end: int = Query(default=0, ge=0),
                              parser_id: str = Query(default="", max_length=80),
-                             parser_version: str = Query(default="", max_length=160)) -> Dict[str, Any]:
+                             parser_version: str = Query(default="", max_length=160),
+                             highlight: bool = False) -> Dict[str, Any]:
         response = download_document(paper_id, inline=True)
         path = Path(response.path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != paper_id:
@@ -867,7 +868,14 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         if target is None or start > len(target.text) or (end and (end < start or end > len(target.text))):
             raise HTTPException(status_code=422, detail="Evidence locator is outside the parsed source")
         stop = min(end or start + 4000, len(target.text), start + 10000)
-        return {"source_id": paper_id, "page_number": page, "char_start": start, "char_end": stop,
+        location = {}
+        if highlight and path.suffix.lower() == ".pdf":
+            from ..parsing.pdf_locator import locate_pdf_span
+            content = path.read_bytes()
+            if hashlib.sha256(content).hexdigest() != paper_id:
+                raise HTTPException(409, "Source hash changed; original evidence cannot be verified")
+            location["highlight"] = locate_pdf_span(content, document, page, start, stop)
+        return {**location, "source_id": paper_id, "page_number": page, "char_start": start, "char_end": stop,
                 "text": target.text[start:stop], "source_hash_verified": True,
                 "parser_id": document.parser_id, "parser_version": document.parser_version,
                 "pagination": "physical" if path.suffix.lower() == ".pdf" else "logical",

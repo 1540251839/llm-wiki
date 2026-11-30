@@ -1532,3 +1532,8 @@ button.graph-entity-pill { cursor:pointer; }
 .note-workspace-content { font-size:15px; line-height:1.9; overflow-wrap:anywhere; margin:18px 0; }
 #notes-workspace-detail h2 { overflow-wrap:anywhere; }
 @media(max-width:800px){.notes-workspace-layout{grid-template-columns:minmax(0,1fr);}}
+
+.paper-pdf-highlight { position:absolute; inset:0; z-index:1; pointer-events:none; }
+.paper-pdf-highlight span { position:absolute; box-sizing:border-box; background:rgba(255,205,48,.32); border-bottom:1px solid #c88a13; mix-blend-mode:multiply; }
+.paper-pdf-highlight.is-block span { background:rgba(255,205,48,.14); border:2px dashed #c88a13; }
+.paper-highlight-label { color:var(--muted); margin-left:6px; }
