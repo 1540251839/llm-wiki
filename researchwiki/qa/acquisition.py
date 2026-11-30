@@ -77,12 +77,20 @@ def acquire_evidence(
     from .dataset_relevance import dataset_identity_question
 
     limit = top_k or config.top_k
+    # A0 is original-only even when a legacy UI calls it "hybrid".
+    # Restore section reading without admitting Wiki cues or claims.
+    original_only = configured_strategy == "A0"
+    reading_scope = "raw" if original_only else evidence_scope
+    section_question = (
+        plan["reading_depth"] == "section"
+        and knowledge_route(question, plan)["knowledge_use"] != "precise_fact"
+    )
     adaptive = (
         expand
         and config.qa.get("paper_reading") != "off"
         and evidence_scope != "wiki"
         # Routing changes where passages come from, not whether a paper is read section by section.
-        and configured_strategy == "A2"
+        and (configured_strategy == "A2" or original_only and section_question)
         and not handling_target(question)
         and not dataset_identity_question(question)
     )
@@ -93,6 +101,11 @@ def acquire_evidence(
         return []
     adaptive = adaptive and (target is not None or config.qa.get("augmented_variant") == "B3")
     scope = [target["source_id"]] if target else source_ids
+    if original_only and adaptive and not target:
+        from .retrieval import named_paper_scope
+        named, _ = named_paper_scope(db, plan["standalone_question"])
+        if named:
+            scope = sorted(named) if scope is None else [sid for sid in scope if sid in named]
     cache = documents if documents is not None else {}
     pool = max(limit, min(24, limit * 2)) if adaptive and plan["reading_depth"] == "section" else limit
     rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
@@ -106,7 +119,7 @@ def acquire_evidence(
             db,
             rows,
             plan,
-            evidence_scope,
+            reading_scope,
             scope,
             target,
             limit,

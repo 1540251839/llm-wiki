@@ -111,3 +111,21 @@ def test_invalid_provenance_never_becomes_a_note_source(tmp_path):
         assert still.status_code == 200
         assert still.json()["evidence_refs"][0]["source_available"] is False
         assert client.get("/api/research-notes").json()["total"] == 2
+
+
+def test_note_workspace_search_kind_and_pagination(tmp_path):
+    _library(tmp_path)
+    with TestClient(create_app(tmp_path)) as client:
+        entries = [("First", "UniqueToken and 50% text", "hypothesis"),
+                   ("Second", "uniquetoken", "interpretation"),
+                   ("Third", "Other text", "hypothesis")]
+        for title, body, kind in entries:
+            assert client.post("/api/research-notes", json={"title": title, "content": body, "note_kind": kind}).status_code == 201
+        response = client.get("/api/research-notes", params={"q": "UNIQUETOKEN", "kind": "hypothesis"}).json()
+        assert response["total"] == 1 and response["items"][0]["title"] == "First"
+        assert client.get("/api/research-notes", params={"q": "%"}).json()["total"] == 1
+        assert client.get("/api/research-notes", params={"q": "' OR 1=1 --"}).json()["total"] == 0
+        first = client.get("/api/research-notes", params={"limit": 1, "kind": "hypothesis"}).json()
+        second = client.get("/api/research-notes", params={"limit": 1, "offset": 1, "kind": "hypothesis"}).json()
+        assert first["total"] == second["total"] == 2 and first["items"][0]["id"] != second["items"][0]["id"]
+        assert client.get("/api/research-notes", params={"kind": "invalid"}).status_code == 422

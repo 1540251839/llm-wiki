@@ -967,7 +967,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         navigation = None
         if variant == "B5":
             intent = plan.get("research_intent") or classify_research_intent(standalone)
-            if results and evidence_scope != "raw":
+            if results and evidence_scope != "raw" and config.retrieval.get("evidence_strategy") != "A0":
                 try:
                     db = Database(config.db_path)
                     try:
@@ -1013,7 +1013,8 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     events = answer_events(standalone, results, llm, context_config=options)
     if options.get("reading_plan"):
         from .qa.paper_explanation import finish_reading
-        events = finish_reading(events, config, standalone, outline["target"], outline, evidence_scope, options, llm, top_k)
+        reading_scope = "raw" if config.retrieval.get("evidence_strategy") == "A0" else evidence_scope
+        events = finish_reading(events, config, standalone, outline["target"], outline, reading_scope, options, llm, top_k)
     for item in events:
         if item["event"] == "status" and item["data"].get("stage") in {"paper_recheck", "paper_recheck_result"}:
             trace.append(item["data"])
