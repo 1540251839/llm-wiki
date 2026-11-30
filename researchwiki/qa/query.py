@@ -38,7 +38,30 @@ def classify_research_intent(question):
     return "research_overview"
 
 
+# Whole-paper requests are navigation commands once their source is bound,
+# not topical queries. Keep this deliberately narrow so questions about one
+# metric, dataset, or mechanism retain their existing retrieval path.
+_PAPER_COMMAND = r"(?:请|帮我|给我|为我|麻烦)?\s*(?:详细|全面|系统|简要)?\s*(?:分析|解读|介绍|总结|概述|讲解|梳理|精读)(?:一下)?"
+_PAPER_OBJECT = r"(?:这(?:一)?篇|该(?:篇)?|本|这份|所选|当前)(?:论文|文章|文献|研究)"
+_EN_PAPER_COMMAND = r"(?:please\s+)?(?:analy[sz]e|summari[sz]e|explain|review|read|describe|give (?:me )?an overview of)"
+_EN_PAPER_OBJECT = r"(?:this|the selected|the current|the)\s+(?:paper|article|study)"
+
+
+def whole_paper_question(question, *, allow_implicit=False):
+    text = question.strip().strip("。！？?!.,，；;：:《》\"' \t")
+    if re.fullmatch(_PAPER_COMMAND + r"\s*" + _PAPER_OBJECT, text, re.I):
+        return True
+    if re.fullmatch(_PAPER_OBJECT + r"(?:主要)?(?:讲了什么|研究了什么|讲的是什么|做了什么|的主要内容是什么)", text, re.I):
+        return True
+    if re.fullmatch(_EN_PAPER_COMMAND + r"\s+" + _EN_PAPER_OBJECT, text, re.I):
+        return True
+    return bool(allow_implicit and (re.fullmatch(_PAPER_COMMAND, text, re.I)
+                or re.fullmatch(_EN_PAPER_COMMAND, text, re.I)))
+
+
 def reading_depth(question, intent):
+    if whole_paper_question(question):
+        return "section"
     if re.search(r"多少|数值|准确率|哪一年|几小时|哪(?:个|种)数据集|作者(?:是谁|是哪些)|发表于|发表年份|样本量|\b(?:how many|how much|who (?:wrote|authored)|what accuracy|what year)\b", question, re.I):
         return "sentence"
     if re.search(r"模块|具体机制|损失函数|编码器|什么是|定义|\b(?:module|encoder|definition)\b", question, re.I):
@@ -162,6 +185,11 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
     anchors = list(dict.fromkeys([*current, *previous]))
     subject = "、".join(a for a in anchors if a.casefold() not in question.casefold())
     standalone = (subject + " — " if subject else "") + question
+    whole_paper = whole_paper_question(question, allow_implicit=len(titles) == 1)
+    # Short commands such as "总结一下" are resolvable when the user has
+    # already selected a single paper; bind its title for the answer guard.
+    if whole_paper and len(titles) == 1 and titles[0].casefold() not in standalone.casefold():
+        standalone = titles[0] + " — " + standalone
     intent = "literature_comparison" if COMPARISON.search(question) else "paper_question"
     zh = [word for word in ACADEMIC_TERMS if word in question]
     en = list(dict.fromkeys(term for word in zh for term in ACADEMIC_TERMS[word]))
@@ -200,6 +228,7 @@ def plan_question(question, *, history=(), titles=(), aliases=(), catalog_titles
         except (ValueError, TypeError, AttributeError, RuntimeError, OSError):
             strategy = "rules_fallback"
     return {"original_question": question, "standalone_question": standalone, "intent": intent,
-            "research_intent": research_intent, "reading_depth": reading_depth(question, research_intent), "research_facets": research_facets,
+            "research_intent": "paper_analysis" if whole_paper else research_intent,
+            "reading_depth": "section" if whole_paper else reading_depth(question, research_intent), "research_facets": research_facets,
             "keywords_zh": zh, "keywords_en": en, "entities": anchors,
             "queries": list(dict.fromkeys(queries)), "target_sections": sections, "strategy": strategy}

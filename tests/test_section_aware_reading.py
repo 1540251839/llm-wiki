@@ -201,3 +201,69 @@ def test_structured_reading_accepts_only_unambiguous_numeric_citation_strings():
     for value in ("4:S2", "4-6", "04", "0", "[4]", True):
         with pytest.raises(ValueError):
             parse([value])
+
+
+@pytest.mark.parametrize("question", [
+    "分析这篇论文", "帮我分析这篇文章", "总结这篇论文", "介绍一下这篇论文",
+    "这篇论文主要讲了什么？", "Analyze this paper", "总结一下",
+])
+def test_selected_whole_paper_reads_even_when_search_would_miss(reading_library, monkeypatch, question):
+    from researchwiki.qa import acquisition
+    config, sid = reading_library
+    config.retrieval["evidence_strategy"] = "A0"
+    config.llm["provider"] = "none"
+    trace = []
+
+    def unexpected_search(*args, **kwargs):
+        pytest.fail("a bound whole-paper command must read the selected original directly")
+
+    monkeypatch.setattr(acquisition, "retrieve_plan", unexpected_search)
+    from contextlib import closing
+    with closing(Database(config.db_path)) as db:
+        rows = acquisition.acquire_evidence(config, db, question, None, "hybrid", trace.append, source_ids=[sid])
+    assert rows and all(row["evidence_type"] == "raw_excerpt" for row in rows)
+    assert all(s["source_id"] == sid and s["source_hash_verified"] for row in rows for s in row["sources"])
+    outline = next(stage for stage in trace if stage["stage"] == "paper_reading")
+    assert outline["intent"] == "detailed" and outline["wiki_sections"] == []
+    assert {"Introduction", "Token Alignment", "Prediction Layer", "Experiments"} <= {r["section"] for r in rows}
+    assert not any("bibliography must not" in r["content"] for r in rows)
+    result = app.do_ask_with_metadata(config, question, source_ids=[sid])
+    assert result["mode"] == "local_evidence" and result["sources"], result
+
+
+def test_whole_paper_with_no_recognized_methods_reads_verified_body(tmp_path):
+    from researchwiki.qa import acquisition
+    config = load_config(tmp_path)
+    config.retrieval["evidence_strategy"] = "A0"
+    config.llm["provider"] = "none"
+    path = tmp_path / "unusual.txt"
+    path.write_text("An Unusual Paper on Text\\n\\nAbstract\\nThis study examines text representations.\\n"
+                    "1 Introduction\\nWe examine robust sentiment prediction.\\n"
+                    "2 A Special Design\\nWe encode the text and classify its aspect.\\n"
+                    "3 Conclusion\\nThe evaluation supports the proposed approach.\\n"
+                    "References\\nBibliography only: do not include this text.\\n")
+    sid = hashlib.sha256(path.read_bytes()).hexdigest()
+    app.ingest(config, path, quality_mode="basic")
+    trace = []
+    from contextlib import closing
+    with closing(Database(config.db_path)) as db:
+        rows = acquisition.acquire_evidence(config, db, "分析这篇论文", None, "raw", trace.append, source_ids=[sid])
+    assert rows and any("sentiment prediction" in r["content"] for r in rows)
+    assert any("evaluation supports" in r["content"] for r in rows)
+    assert not any("Bibliography only" in r["content"] for r in rows)
+    outline = next(t for t in trace if t["stage"] == "paper_reading")
+    assert "methods" not in outline["section_roles"].values()
+
+
+def test_whole_paper_missing_source_stays_ambiguous_or_unavailable(reading_library):
+    from researchwiki.qa.acquisition import acquire_evidence
+    config, sid = reading_library
+    config.retrieval["evidence_strategy"] = "A0"
+    config.llm["provider"] = "none"
+    from contextlib import closing
+    with closing(Database(config.db_path)) as db:
+        trace = []
+        assert not acquire_evidence(config, db, "分析这篇论文", None, "hybrid", trace.append)
+        assert any(t["stage"] == "paper_clarification" for t in trace)
+        (config.root / "raw/papers" / (sid + ".txt")).write_text("Changed original")
+        assert not acquire_evidence(config, db, "分析这篇论文", None, "hybrid", source_ids=[sid])

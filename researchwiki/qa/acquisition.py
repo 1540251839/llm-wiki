@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 
-from .query import REFERENCE, knowledge_route, plan_question
+from .query import REFERENCE, knowledge_route, plan_question, whole_paper_question
 from .retrieval import retrieve_plan
 
 
@@ -108,8 +108,18 @@ def acquire_evidence(
             scope = sorted(named) if scope is None else [sid for sid in scope if sid in named]
     cache = documents if documents is not None else {}
     pool = max(limit, min(24, limit * 2)) if adaptive and plan["reading_depth"] == "section" else limit
-    rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
-    if adaptive:
+    direct_read = bool(original_only and adaptive and target and target["intent"] == "detailed"
+                       and whole_paper_question(question, allow_implicit=True))
+    # A bound whole-paper command does not require a successful semantic or
+    # lexical search first. Use the current, hash-verified original directly.
+    # This still uses the ordinary context budget and never widens source scope.
+    if direct_read:
+        rows = expand_plan(config, db, [], plan, reading_scope, scope, target, limit, cache,
+                           on_stage, explicit_limit=top_k is not None)
+        plan["coverage"] = [{"source_id": target["source_id"], "has_candidate": bool(rows)}]
+    else:
+        rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
+    if adaptive and not direct_read:
         if history and not target and REFERENCE.search(question) and len(plan.get("entities", [])) == 1:
             prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]
             if prior_scope:
