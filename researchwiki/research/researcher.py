@@ -83,8 +83,8 @@ def investigate(config, run, task, scope, *, fixed=False, turns=4):
                         ),
                         max_output_tokens=850,
                     )
-                except BudgetExceeded:
-                    gaps.append("后续取证预算已用尽")
+                except BudgetExceeded as exc:
+                    gaps.append(str(exc))
                     break
             kind = action.get("action")
             if isinstance(kind, str) and kind in tools.allowed and isinstance(action.get("args"), dict):
@@ -99,8 +99,8 @@ def investigate(config, run, task, scope, *, fixed=False, turns=4):
                 calls += 1
                 try:
                     out = tools.call(action.get("tool"), action.get("args"))
-                except BudgetExceeded:
-                    gaps.append("后续取证预算已用尽")
+                except BudgetExceeded as exc:
+                    gaps.append(str(exc))
                     break
                 except (ValueError, sqlite3.Error, OSError) as exc:
                     out = {"error": str(exc)[:160]}
@@ -154,10 +154,10 @@ def investigate(config, run, task, scope, *, fixed=False, turns=4):
             status = "completed" if findings and not gaps else "partial"
     except Cancelled:
         raise
-    except (BudgetExceeded, RuntimeError, ValueError, TypeError, sqlite3.Error, OSError) as exc:
-        gaps.append(
-            "研究预算已用尽" if isinstance(exc, BudgetExceeded) else "子任务未完成：" + type(exc).__name__
-        )
+    except BudgetExceeded as exc:
+        gaps.append(str(exc))
+    except (RuntimeError, ValueError, TypeError, sqlite3.Error, OSError) as exc:
+        gaps.append("子任务未完成：" + type(exc).__name__)
     finally:
         run.release_worker(task["id"])
         db.close()

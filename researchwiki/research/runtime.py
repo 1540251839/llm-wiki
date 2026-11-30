@@ -17,6 +17,43 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class ToolRetrievalMeter:
+    """One executed tool may make at most one embedding and one rerank request."""
+
+    def __init__(self, run):
+        self.run = run
+        self.used = set()
+
+    def reserve_external(self, kind, size):
+        run = self.run
+        with run.lock:
+            run.check()
+            if kind not in {"embedding", "rerank"}:
+                raise ValueError("Unknown retrieval request kind")
+            if kind in self.used:
+                entry = run.external[kind]
+                entry["skipped_by_tool_limit"] = entry.get("skipped_by_tool_limit", 0) + 1
+                # Existing retrieval clients fall back to available lexical/
+                # ranking signals; do not abort the tool.
+                raise RuntimeError("retrieval request limit for this tool")
+            hold = 0
+            if run.max_tokens is not None:
+                # Preserve the optional total Token cap and protected synthesis
+                # allowances; do not spend model-request or model-context slots.
+                hold = size + 256
+                ceiling = run.max_tokens * 2 // 3 - run.submission_tokens * len(run.submissions)
+                if run.tokens_charged + run.token_holds + hold > ceiling:
+                    raise BudgetExceeded("本轮模型 Token 预算已用尽")
+                run.token_holds += hold
+            self.used.add(kind)
+            entry = run.external.setdefault(kind, {"requests": 0, "reported_tokens": 0, "usage_reports": 0})
+            entry["requests"] += 1
+            return hold
+
+    def record_external_usage(self, kind, usage, hold=0):
+        self.run.record_external_usage(kind, usage, hold)
+
+
 class ResearchRun:
     """A single request owns its evidence namespace, cancellation and ledger."""
 
@@ -106,14 +143,6 @@ class ResearchRun:
         self.tokens_charged += tokens if known else hold
         self.unknown_usage += int(not known)
 
-    def reserve_external(self, kind, size):
-        """The embedding/reranking JSON body byte length bounds its tokenized input."""
-        hold, _ = self.reserve(kind, size, prompt_bound=size + 256)
-        with self.lock:
-            entry = self.external.setdefault(kind, {"requests": 0, "reported_tokens": 0, "usage_reports": 0})
-            entry["requests"] += 1
-        return hold
-
     def record_external_usage(self, kind, usage, hold=0):
         usage = usage if isinstance(usage, dict) else {}
         tokens = usage.get("total_tokens", usage.get("prompt_tokens"))
@@ -160,6 +189,7 @@ class ResearchRun:
             if self.tools >= self.max_tools:
                 raise BudgetExceeded("本轮工具预算已用尽")
             self.tools += 1
+        return ToolRetrievalMeter(self)
 
     def read_slot(self, count=1):
         with self.lock:

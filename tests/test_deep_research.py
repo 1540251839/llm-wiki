@@ -56,7 +56,7 @@ def test_tools_authority_validation_registry_and_reread(library):
             ("execute_sql", {}),
             ("search_original", {**args, "source_id": "P2"}),
             ("search_original", {**args, "path": "/etc/passwd"}),
-            ("search_original", {**args, "limit": True}),
+            ("search_original", {**args, "query": ""}),
         ]:
             with pytest.raises(ValueError):
                 tools.call(name, params)
@@ -72,6 +72,40 @@ def test_tools_authority_validation_registry_and_reread(library):
         assert not tools.expose([{**bad, "sources": [{**bad["sources"][0], "char_start": 90000}]}])[
             "evidence"
         ]
+
+
+def test_tool_normalizes_missing_and_out_of_range_limits(library, monkeypatch):
+    cfg, ids = library
+    run = ResearchRun(cfg)
+    run.scope = frozenset(ids[:1])
+    with closing(Database(cfg.db_path, readonly=True)) as db:
+        tools = ResearchTools(cfg, db, run, resolve_scope(db, "encoder", ids[:1]), "raw")
+        executed = []
+        original = tools._execute
+
+        def track(name, args, query, handle, limit):
+            executed.append(limit)
+            return original(name, args, query, handle, limit)
+
+        monkeypatch.setattr(tools, "_execute", track)
+        args = {"source_id": "P1", "query": "encoder"}
+        expected = tools.call("search_original", args)["evidence"]
+        assert expected
+        for limit in (0, -1, 9, 100, None, True, "9", 2.5, 8):
+            assert tools.call("search_original", {**args, "limit": limit})["evidence"] == expected
+        assert executed == [8]
+        for limit in (1, 4):
+            assert tools.call("search_original", {**args, "limit": limit})["evidence"]
+        assert executed == [8, 1, 4]
+        for name, params in [
+            ("execute_sql", {"limit": 99}),
+            ("search_original", {**args, "query": " ", "limit": 99}),
+            ("search_original", {**args, "source_id": "P2", "limit": 99}),
+            ("search_original", {**args, "path": "/etc/passwd", "limit": 99}),
+        ]:
+            with pytest.raises(ValueError):
+                tools.call(name, params)
+        assert executed == [8, 1, 4]
 
 
 def test_tool_failure_and_unobserved_ids_are_local(library, monkeypatch):

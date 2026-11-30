@@ -483,6 +483,9 @@ def test_deep_analysis_tools_keep_their_pinned_retrieval(library, monkeypatch):
         def read_slot(self, _count):
             pass
 
+        def tool_slot(self):
+            return self
+
         def check(self):
             pass
 

@@ -19,7 +19,7 @@ from ..graph.retrieval import _current_hits
 from .coverage import assess, gap_target, coverage_record
 from .prompts import PLAN
 from .researcher import investigate
-from .runtime import ResearchRun, ResearchClient, Cancelled
+from .runtime import BudgetExceeded, ResearchRun, ResearchClient, Cancelled
 from .tools import resolve_scope_with_origin, ResearchTools
 
 
@@ -315,6 +315,8 @@ def run_analysis(
                 )
             except Cancelled:
                 raise
+            except BudgetExceeded as exc:
+                missing["gaps"].append(str(exc))
             except (ValueError, RuntimeError, sqlite3.Error, OSError):
                 missing["gaps"].append("补查未取得资料")
         # Interleave independently collected evidence; revalidate just before publication context is built.
