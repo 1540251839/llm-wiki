@@ -110,11 +110,19 @@ def test_normal_import_manual_supplement_region_and_deletion(tmp_path):
         assert client.get(region_url,params={"row":900,"column":2}).status_code==404
         comparison=client.get("/api/experiments/compare",params={"page_ids":",".join(map(str,pages))}).json()
         assert len(comparison["papers"])==2 and not comparison["ranking"]
+        params={"page_ids":",".join(map(str,pages))}
+        csv=client.get("/api/experiments/compare",params={**params,"format":"csv"})
+        latex=client.get("/api/experiments/compare",params={**params,"format":"latex"})
+        assert csv.status_code==200 and "attachment" in csv.headers["content-disposition"]
+        assert one in csv.text and "comparability" in csv.text and "source_id" in csv.text
+        assert latex.status_code==200 and "\\toprule" in latex.text and "\\bottomrule" in latex.text
+        assert one in latex.text and "Comparability" in latex.text
         assert client.get("/api/experiments/compare",params={"page_ids":",".join(map(str,pages)),"choices":"bad,"}).status_code==422
         raw=next((tmp_path/"raw"/"papers").glob(one[:12]+"*"))
         raw.write_bytes(b"replaced source")
         assert client.get(url).status_code==409 and client.get(region_url).status_code==409
         assert client.get("/api/experiments/compare",params={"page_ids":",".join(map(str,pages))}).status_code==409
+        assert client.get("/api/experiments/compare",params={**params,"format":"csv"}).status_code==409
         raw.write_bytes((tmp_path/"Cell Matrix Experiment.pdf").read_bytes())
         delete_source(config,one)
         assert client.get(url).status_code==404
