@@ -166,6 +166,10 @@ def finish_reading(events, config, question, target, outline, scope, options, ll
             prior = answer.get("sources", [])
             supplement = {
                 **options,
+                # The optional semantic judge is limited to one call per
+                # ordinary question; supplementary reading is diagnosed locally.
+                "evidence_sufficiency": "rules" if options.get("evidence_sufficiency") in ("rules", "llm") else "off",
+                "_sufficiency_client": None,
                 "reading_plan": {**outline, "targets": missing},
                 "reading_background": False,
                 "source_restricted": True,

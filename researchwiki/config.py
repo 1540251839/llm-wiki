@@ -29,7 +29,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
            "allow_general_knowledge": True, "strict_paper_facts": True,
            "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete",
            "compact_review": False, "research_coverage": False, "research_max_tokens": None,
-           "knowledge_route": False, "concise_facts": False, "evidence_min_relevance": 0.0},
+           "knowledge_route": False, "concise_facts": False, "evidence_min_relevance": 0.0,
+           "evidence_sufficiency": "rules"},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -282,6 +283,8 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
     if type(qa.get("knowledge_route", False)) is not bool or type(qa.get("concise_facts", False)) is not bool:
         raise ValueError("qa.knowledge_route and qa.concise_facts must be boolean")
+    if qa.get("evidence_sufficiency", "rules") not in ("off", "rules", "llm"):
+        raise ValueError("qa.evidence_sufficiency must be off, rules or llm")
     gate = qa.get("evidence_min_relevance", 0.0)
     if isinstance(gate, bool) or not isinstance(gate, (int, float)) or not 0 <= gate <= 1:
         raise ValueError("qa.evidence_min_relevance must be a number from 0 to 1")

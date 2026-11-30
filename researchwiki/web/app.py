@@ -67,6 +67,7 @@ class AskRequest(BaseModel):
     conversation_id: Optional[str] = Field(default=None, max_length=100)
     history: List[AskTurn] = Field(default_factory=list, max_length=6)
     semantic_verification: bool = False
+    evidence_sufficiency: Optional[str] = Field(default=None, pattern="^(off|rules|llm)$")
     evidence_selection: Optional[bool] = None
     evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-6]|5-(?:no-independent|no-retry|untargeted))$")
     experiment_ids: Optional[Dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
@@ -77,6 +78,7 @@ class AskRequest(BaseModel):
                 "source_ids": list(dict.fromkeys(self.source_ids)) if self.source_ids is not None else None,
                 "history": [turn.model_dump() for turn in self.history], "conversation_id": self.conversation_id,
                 "semantic_verification": self.semantic_verification, "evidence_selection": self.evidence_selection,
+                **({"evidence_sufficiency": self.evidence_sufficiency} if self.evidence_sufficiency is not None else {}),
                 **({"answer_policy": self.answer_policy} if self.answer_policy is not None else {}),
                 **({"evidence_strategy": self.evidence_strategy} if self.evidence_strategy is not None else {}),
                 **({"experiment_ids": self.experiment_ids} if self.experiment_ids is not None else {})}

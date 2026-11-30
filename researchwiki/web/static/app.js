@@ -1512,7 +1512,7 @@ const ragStageLabels = {
   query_understanding: "分析问题与论文范围", parallel_retrieval: "检索关键词与语义候选",
   evidence_validation: "核对原文与证据状态", rerank: "重排与去除重复",
   context_expansion: "补充上下文", context_assembly: "整理证据与引用",
-  evidence_selection: "按研究要点筛选证据", evidence_flow: "核对召回、上下文与引用",
+  evidence_selection: "按研究要点筛选证据", evidence_sufficiency: "科研证据充分性诊断", evidence_flow: "核对召回、上下文与引用",
   paper_reading: "按论文结构读取原文", paper_recheck: "回查缺失的核心章节", paper_recheck_result: "核对补查结果",
   wiki_navigation: "定位相关 Wiki 页面", evidence_refinement: "筛选与问题相关的原文",
   citation_review: "核验陈述与引文",
@@ -1600,7 +1600,7 @@ function renderAnswer(value, result, mode, historical = false, turn = null) {
     const selection = filter ? `<p>${Number(filter.candidates)} 条候选中选入 ${Number(filter.selected)} 条，直接相关 ${Number(filter.roles?.direct || 0)} 条，背景材料 ${Number(filter.roles?.background || 0)} 条。</p>` : "";
     result.insertAdjacentHTML("beforeend", `<details class="ranking-detail"><summary>查看检索过程</summary><p>${steps.map(escapeHTML).join(" → ")}</p>${selection}${window.ResearchDiagnostics?.trace(value.retrieval_trace) || ""}</details>`);
   }
-  result.insertAdjacentHTML("beforeend", verificationMarkup(value));
+  result.insertAdjacentHTML("beforeend", sufficiencyMarkup(value) + verificationMarkup(value));
   if (value.reason === "ambiguous_experiments") experimentPicker(value, result);
   renderEvidence(value.sources || [], value);
   bindCitations(result);
@@ -1694,9 +1694,37 @@ function askPayload(question) {
   return {question, research_mode: $("#ask-research-mode")?.value || "normal", answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
     ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
+    ...($("#ask-sufficiency")?.value ? {evidence_sufficiency: $("#ask-sufficiency").value} : {}),
     source_ids: state.askSources.size ? [...state.askSources] : null,
     conversation_id: state.askConversation, history,
     semantic_verification: $("#ask-semantic").checked};
+}
+
+function sufficiencyMarkup(value) {
+  const reports = value.evidence_sufficiency_passes?.length ? value.evidence_sufficiency_passes : (value.evidence_sufficiency ? [value.evidence_sufficiency] : []);
+  if (!reports.length) return "";
+  const labels = {direct_candidate:"有直接候选",partial:"部分依据",missing:"缺少依据",uncertain:"待判断",not_supported:"模型未找到直接依据"};
+  const semantic = {not_requested:"规则判断",completed:"规则与模型判断",failed:"模型判断失败，保留规则诊断",invalid_format:"模型结果格式无效",unavailable:"模型不可用，保留规则诊断",disabled_for_deep_budget:"深度分析沿用规则，不增加模型请求",no_evidence:"无可评估原文",diagnostic_unavailable:"诊断不可用"};
+  const valid = new Set((value.sources || []).map(s=>Number(s.citation_index)));
+  const parts = reports.map((report,i)=>{
+    const rows=(report.slots||[]).map(s=>{
+      const title=s.source_title || state.askPapers.find(p=>p.id===s.source_id)?.title || (s.source_id ? s.source_id.slice(0,12) : "当前问题");
+      const refs=(s.citations||[]).filter(n=>Number.isInteger(n)).map(n=>valid.has(n)?
+        '<button type="button" class="text-button" data-citation="'+n+'">['+n+']</button>': '['+n+']（回查）').join(" ");
+      const quotes=(s.model_evidence||[]).map(r=>'<blockquote>'+escapeHTML(r.quote)+'</blockquote>').join("");
+      const model=s.model_status ? '<small>模型：'+escapeHTML(labels[s.model_status] || s.model_status)+'</small>' : "";
+      return '<tr><td>'+escapeHTML(title)+'</td><td>'+escapeHTML(s.label)+'</td><td><span class="sufficiency-state">'+
+        escapeHTML(labels[s.status] || s.status)+'</span>'+model+'</td><td>'+refs+
+        (quotes?'<details><summary>模型匹配的原句</summary>'+quotes+'</details>':'')+'</td></tr>';
+    }).join("");
+    const counts=report.counts||{};
+    return (reports.length>1?'<h4>'+(i===0?"初次上下文":"补查上下文 "+i)+'</h4>':"")+
+      '<p>'+escapeHTML(semantic[report.semantic_status]||"规则诊断")+' · 直接候选 '+Number(counts.direct_candidate||0)+
+      ' / '+Number((report.slots||[]).length)+' 项'+(report.semantic_limited?' · 模型仅检查有界候选':"")+'</p>'+
+      (rows?'<div class="sufficiency-scroll"><table><thead><tr><th>论文</th><th>研究要点</th><th>判断</th><th>候选原文</th></tr></thead><tbody>'+rows+'</tbody></table></div>':
+      '<p class="muted">当前无可显示的证据判断。</p>');
+  }).join("");
+  return '<details class="ranking-detail"><summary>科研证据充分性诊断</summary><p class="muted">仅评价送入回答的原文依据，不代表事实已被核验；不会改变排序、删除候选或自动补查。</p>'+parts+'</details>';
 }
 
 function verificationMarkup(value) {
@@ -1799,7 +1827,7 @@ function syncLibraryIdentity(identity) {
 function saveAnswer(question, result, request, retried = null) {
   const {conversation_id, source_ids, history} = request;
   const options = {research_mode:request.research_mode || "normal", answer_policy: request.answer_policy || result.answer_policy || "grounded"};
-  for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "experiment_ids", "top_k"]) {
+  for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "evidence_sufficiency", "experiment_ids", "top_k"]) {
     if (request[key] != null) options[key] = request[key];
   }
   const turn = {question, result, conversation_id, source_ids, turn_history: history,

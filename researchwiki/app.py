@@ -854,7 +854,8 @@ def _evidence_flow(results, context_sources, answer):
 
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
                      *, source_ids=None, history=(), conversation_id=None, semantic_verification=False,
-                     evidence_selection=None, evidence_strategy=None, experiment_ids=None, answer_policy=None):
+                     evidence_selection=None, evidence_strategy=None, experiment_ids=None, answer_policy=None,
+                     evidence_sufficiency=None):
     from .qa.augmented import paper_only
 
     policy = config.qa["answer_policy"] if answer_policy is None else answer_policy
@@ -1009,13 +1010,27 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     if outline and config.qa["paper_reading"] in {"planned", "complete"}:
         options["reading_plan"] = outline
         options["reading_background"] = not any(paper_only(q, {}) for q in (question, *(turn["question"] for turn in history or ())))
+    assessment_mode = evidence_sufficiency if evidence_sufficiency is not None else config.qa.get("evidence_sufficiency", "rules")
+    if assessment_mode not in ("off", "rules", "llm"):
+        raise ValueError("Unknown evidence sufficiency mode")
+    options["evidence_sufficiency"] = assessment_mode
+    options["sufficiency_source_ids"] = source_ids if source_ids is not None else (
+        [outline["target"]["source_id"]] if outline and outline.get("target", {}).get("source_id") else None)
+    if assessment_mode == "llm":
+        options["_sufficiency_client"] = LLMClient({**config.llm, "max_retries": 0, "json_max_retries": 0})
     llm = LLMClient(config.llm)
+    sufficiency_passes = []
     events = answer_events(standalone, results, llm, context_config=options)
     if options.get("reading_plan"):
         from .qa.paper_explanation import finish_reading
         reading_scope = "raw" if config.retrieval.get("evidence_strategy") == "A0" else evidence_scope
         events = finish_reading(events, config, standalone, outline["target"], outline, reading_scope, options, llm, top_k)
     for item in events:
+        if item["event"] == "status" and item["data"].get("stage") == "evidence_sufficiency":
+            report = item["data"]["report"]
+            sufficiency_passes.append(report)
+            trace.append({"stage": "evidence_sufficiency", "counts": report.get("counts", {}),
+                          "mode": report.get("mode"), "model_calls": report.get("model_calls", 0)})
         if item["event"] == "status" and item["data"].get("stage") in {"paper_recheck", "paper_recheck_result"}:
             trace.append(item["data"])
         if item["event"] == "sources":
@@ -1023,6 +1038,9 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         if item["event"] == "result":
             answer = item["data"]
             answer["answer_policy"] = policy
+            if sufficiency_passes:
+                answer["evidence_sufficiency"] = sufficiency_passes[0]
+                answer["evidence_sufficiency_passes"] = sufficiency_passes
             if candidates and config.retrieval.get("diagnostics", True):
                 stage = _evidence_flow(candidates, context_sources, answer)
                 trace.append(stage)

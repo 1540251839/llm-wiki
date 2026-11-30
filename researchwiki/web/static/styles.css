@@ -1543,3 +1543,9 @@ button.graph-entity-pill { cursor:pointer; }
 .wiki-history-list { display:grid; align-content:start; gap:8px; }
 .wiki-history-detail { overflow-wrap:anywhere; }
 @media(max-width:800px){.wiki-history-grid{grid-template-columns:1fr;}}
+
+.sufficiency-scroll { overflow-x:auto; }
+.sufficiency-scroll table { width:100%; min-width:440px; font-size:.84rem; }
+.sufficiency-scroll td { vertical-align:top; overflow-wrap:anywhere; }
+.sufficiency-scroll td small { display:block; color:var(--muted); }
+.sufficiency-state { font-weight:600; }
