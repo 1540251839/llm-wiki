@@ -22,8 +22,10 @@ qa:
   compact_review: false  # experimental shorter overview and numbered-sentence review
   paper_reading: complete  # off | sections | planned | complete
   augmented_variant: B3  # B4 adds evidence filtering; B5 also uses Wiki navigation
-  knowledge_route: false  # precise facts stay on raw text; synthesis may use A6
-  concise_facts: false  # short factual answers; off until a held-out comparison selects it
+  # Experimental, off by default. With knowledge_route on, a question with no chosen scope or
+  # strategy retrieves with A6, and a question recognised as a precise fact gets the short answer.
+  knowledge_route: false
+  concise_facts: false  # short answer for every question; meant for evaluation
 
 retrieval:
   top_k: 8
@@ -33,8 +35,11 @@ retrieval:
   graph_expansion: true
   diagnostics: true
   evidence_selection: false
-  evidence_strategy: A2  # A3 Claim ranking, A4 Wiki guidance, A5 evidence coverage, A6 raw preservation
-  a6_preservation: protect_top3  # extend | protect_top3 | fuse; used only when strategy is A6
+  evidence_strategy: A2  # A3 Claim ranking, A4 Wiki guidance, A5 evidence coverage, A6 original text plus Wiki-found passages
+  # A6 only. Raw retrieval runs unchanged; the Wiki then proposes further original passages.
+  a6_preservation: protect_top3  # extend | protect_top3 | fuse
+  a6_extra: 3  # extra passages that `extend` may add
+  a6_claim_anchors: located  # located | supported | off; which claim quote locations may point into a paper
   evidence_candidate_budget: auto  # A0–A2 retain their original depth; A3–A5 use 40.
   experiment_qa: true
   # Retrieval chunks are independent from the 12,000-character deep-read blocks.
@@ -51,6 +56,8 @@ retrieval:
     graph_weight: 0.05
   rerank:
     enabled: false
+    # provider: llm grades passages with the chat model above (one extra request per question,
+    # and the candidate passages are sent to that provider). Omit it to use a /rerank endpoint.
     base_url: ""
     model: ""
     timeout_seconds: 15

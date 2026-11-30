@@ -1378,7 +1378,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 "chunking": chunk_settings(chunking),
                 "fusion": fusion_settings(config.retrieval.get("fusion")),
                 "rerank_enabled": rerank.get("enabled") is True,
-                "rerank_configured": bool(rerank.get("base_url") and rerank.get("model")),
+                "rerank_configured": (llm.enabled if str(rerank.get("provider") or "").lower() == "llm"
+                                      else bool(rerank.get("base_url") and rerank.get("model"))),
                 "mmr_enabled": True,
                 "parent_context_enabled": bool((config.retrieval.get("expansion") or {}).get("parent", True)),
             },

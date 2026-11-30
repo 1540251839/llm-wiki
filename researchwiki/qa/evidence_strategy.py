@@ -185,37 +185,34 @@ def _same_span(left, right):
     return shortest > 0 and overlap >= 0.8 * shortest
 
 
-def preserve_original_evidence(base, supplements, top_k, mode):
-    """Keep a raw shortlist intact. Wiki hits may add passages; they do not take its seats."""
+def preserve_original_evidence(base, wiki, top_k, mode, extra=0):
+    """Combine raw retrieval's own result with original passages found through the Wiki.
+
+    `base` is already in raw retrieval's order. Every item carries `a6_score`
+    from one shared judge. A Wiki-found passage needs a positive score, and it
+    replaces a base passage only with a strictly higher one.
+
+    extend        the base result, then up to `extra` Wiki-found passages
+    protect_top3  the first three base passages stay; the other seats go by score
+    fuse          every seat goes by score
+    """
     if mode not in PRESERVATION_MODES:
         raise ValueError("a6_preservation must be extend, protect_top3 or fuse")
     if top_k < 1:
         return []
 
-    def accept(items, occupied):
-        chosen = []
-        for item in items:
-            key = evidence_span_key(item)
-            if any(_same_span(key, previous) for previous in occupied):
-                continue
-            occupied.add(key)
-            chosen.append(item)
-        return chosen
+    def score(item):
+        return float(item.get("a6_score") or 0)
 
-    def by_score(items):
-        return sorted(items, key=lambda item: (
-            -float(item.get("ranking_score") or item.get("normalized_retrieval_score") or 0),
-            evidence_span_key(item)))
-
+    head = list(base[:top_k])
+    relevant = [item for item in wiki if score(item) > 0]
+    ranked_wiki = [item for _, item in sorted(enumerate(relevant), key=lambda pair: (-score(pair[1]), pair[0]))]
     if mode == "extend":
-        head = list(base[:top_k])
-        return head + accept(supplements, {evidence_span_key(item) for item in head})[:top_k]
-    if mode == "protect_top3":
-        locked = list(base[:min(3, top_k)])
-        occupied = {evidence_span_key(item) for item in locked}
-        rest = accept(by_score(list(base[len(locked):]) + list(supplements)), occupied)
-        return (locked + rest)[:top_k]
-    return accept(by_score(list(base) + list(supplements)), set())[:top_k]
+        return head + ranked_wiki[:max(0, int(extra))]
+    locked = head[:3] if mode == "protect_top3" else []
+    contenders = [(-score(item), 0, position, item) for position, item in enumerate(head[len(locked):])]
+    contenders += [(-score(item), 1, position, item) for position, item in enumerate(ranked_wiki)]
+    return (locked + [item for *_, item in sorted(contenders, key=lambda entry: entry[:3])])[:top_k]
 
 
 def navigation_queries(wiki_hits, scope, run):

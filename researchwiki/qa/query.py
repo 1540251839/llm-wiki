@@ -64,26 +64,30 @@ _PER_PAPER_FACT = re.compile(r"各自|每篇|分别|each paper|respective|per pa
 
 
 def knowledge_route(question, plan=None, *, evidence_scope="hybrid", explicit_strategy=None):
-    """Choose raw, wiki-first, or collaborative evidence without replacing an explicit choice."""
+    """Say how a question will use knowledge, without replacing an explicit scope or strategy.
+
+    The class chooses the answer style: only a question recognised as a precise
+    fact gets the short answer. Retrieval for every unlocked question is
+    `original_plus_wiki` (A6), which keeps raw retrieval's own leading passages.
+    """
     intent = (plan or {}).get("research_intent") or classify_research_intent(question)
     depth = (plan or {}).get("reading_depth") or reading_depth(question, intent)
-    if evidence_scope == "wiki":
-        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": "explicit_wiki", "locked": True}
-    if evidence_scope == "raw":
-        return {"knowledge_use": "precise_fact", "path": "raw", "reason": "explicit_raw", "locked": True}
+    if _PRECISE_FACT.search(question) or _PER_PAPER_FACT.search(question) or depth == "sentence":
+        use, reason = "precise_fact", "precise_fact"
+    elif _MECHANISM.search(question) and not _EXPLICIT_COMPARE.search(question):
+        use, reason = "knowledge_explanation", "mechanism"
+    elif intent in {"literature_comparison", "research_ideation"}:
+        use, reason = "research_synthesis", intent
+    elif intent in {"concept_explanation", "knowledge_inventory"}:
+        use, reason = "knowledge_explanation", intent
+    else:
+        use, reason = "unclassified", "uncertain"
+    if evidence_scope in {"wiki", "raw"}:
+        return {"knowledge_use": use, "path": evidence_scope, "reason": "explicit_" + evidence_scope, "locked": True}
     if explicit_strategy not in (None, "", "A2"):
-        return {"knowledge_use": "research_synthesis", "path": "explicit", "reason": "explicit_strategy",
-                "locked": True, "strategy": explicit_strategy}
-    precise = bool(_PRECISE_FACT.search(question) or _PER_PAPER_FACT.search(question) or depth == "sentence")
-    if precise:
-        return {"knowledge_use": "precise_fact", "path": "raw", "reason": "precise_fact", "locked": False}
-    if _MECHANISM.search(question) and not _EXPLICIT_COMPARE.search(question):
-        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": "mechanism", "locked": False}
-    if intent in {"literature_comparison", "research_ideation"}:
-        return {"knowledge_use": "research_synthesis", "path": "collaborative", "reason": intent, "locked": False}
-    if intent in {"concept_explanation", "knowledge_inventory"}:
-        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": intent, "locked": False}
-    return {"knowledge_use": "precise_fact", "path": "raw", "reason": "uncertain", "locked": False}
+        return {"knowledge_use": use, "path": "explicit", "reason": "explicit_strategy", "locked": True,
+                "strategy": explicit_strategy}
+    return {"knowledge_use": use, "path": "original_plus_wiki", "reason": reason, "locked": False}
 
 
 def answer_profile(question, plan):

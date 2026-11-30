@@ -6,7 +6,7 @@ import re
 import sqlite3
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ..wiki.manager import WikiManager, normalize_name, parse_frontmatter, wiki_links
 from .source_text import source_chunks, chunk_settings, chunker_identity
@@ -597,6 +597,23 @@ class Database:
             return {}
         center["neighbors"] = [item for item in values if item and item["chunk_index"] != chunk_index]
         return center
+
+    def source_chunks_covering(self, source_id: str, spans: Iterable[Tuple[int, int, int]]) -> List[Dict[str, Any]]:
+        """For each (page, start, end), the verified indexed child that overlaps it most, if any."""
+        cache: Dict[Any, Any] = {}
+        found = []
+        for page_number, start, end in spans:
+            row = self.conn.execute("""SELECT c.*,p.title,s.original_name,s.raw_path,s.sha256
+                FROM source_chunks c JOIN sources s ON s.id=c.source_id LEFT JOIN papers p ON p.id=c.source_id
+                WHERE c.source_id=? AND c.page_number=? AND c.char_start<? AND c.char_end>?
+                AND s.deleted_at IS NULL AND COALESCE(p.status,'')<>'DELETED'
+                ORDER BY MIN(c.char_end,?)-MAX(c.char_start,?) DESC,c.chunk_index LIMIT 1""",
+                (source_id, int(page_number), int(end), int(start), int(end), int(start))).fetchone()
+            item = self._validated_source_chunk(dict(row), cache) if row else {}
+            if item:
+                item["title"] = item.get("title") or item.get("original_name") or str(source_id)[:12]
+                found.append(item)
+        return found
 
     def read_source_sections(self, source_id, sections, max_chars):
         """Return bounded, located children spread across matching indexed headings."""

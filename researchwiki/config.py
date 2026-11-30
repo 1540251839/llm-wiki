@@ -40,6 +40,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "evidence_selection": False,
         "evidence_strategy": "A2",
         "a6_preservation": "protect_top3",
+        "a6_extra": 3,
+        "a6_claim_anchors": "located",
         "evidence_candidate_budget": "auto",
         "experiment_qa": True,
         "chunking": {"max_chars": 512, "overlap_chars": 80, "parent_chars": 4096,
@@ -278,9 +280,14 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
     if type(qa.get("knowledge_route", False)) is not bool or type(qa.get("concise_facts", False)) is not bool:
         raise ValueError("qa.knowledge_route and qa.concise_facts must be boolean")
-    preservation = str((merged["retrieval"] or {}).get("a6_preservation") or "protect_top3")
-    if preservation not in {"extend", "protect_top3", "fuse"}:
+    retrieval = merged["retrieval"] or {}
+    if str(retrieval.get("a6_preservation") or "protect_top3") not in {"extend", "protect_top3", "fuse"}:
         raise ValueError("retrieval.a6_preservation must be extend, protect_top3 or fuse")
+    if str(retrieval.get("a6_claim_anchors") or "located") not in {"located", "supported", "off"}:
+        raise ValueError("retrieval.a6_claim_anchors must be located, supported or off")
+    provider = (retrieval.get("rerank") or {}).get("provider") if isinstance(retrieval.get("rerank"), dict) else None
+    if str(provider or "http").strip().lower() not in {"http", "llm"}:
+        raise ValueError("retrieval.rerank.provider must be http or llm")
     return Config(
         root=root_path,
         llm=merged["llm"],

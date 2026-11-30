@@ -160,6 +160,12 @@ Claim 状态为 supported、pending_review、insufficient、contradicted。自�
 
 在「可溯源问答 → 高级检索设置」的混合检索策略中，可选并行检索（A2，默认）、论断排序（A3）、Wiki 引导原文（A4）或按缺失要点补查（A5）。API 的 `evidence_strategy` 对单次请求生效。A5 的检索过程会列出各论文的直接依据、背景材料和缺失项，最多补查一次。复现实验的方法和指标见[检索评测说明](benchmarks/README.md)。
 
+实验策略 A6「原文为主，Wiki 补充原文段落」先原样执行原文检索，再用 Wiki 页面的名称、别名和已定位论断的引文位置找出更多原文段落。两部分由同一个评分者打分后合并，返回的都是通过原件核验的原文段落，Claim 不参与排序。`retrieval.a6_preservation` 选择合并方式：`protect_top3`（默认）保留原文检索的前 3 条，`fuse` 全部按分数，`extend` 在原文结果后追加最多 `a6_extra` 条。`retrieval.a6_claim_anchors` 可设为 `located`（默认，含待审核但引文已定位的论断）、`supported` 或 `off`；待审核论断只提供位置，措辞不进入回答，状态也不改变。
+
+将 `retrieval.rerank` 设为 `enabled: true` 和 `provider: llm`，会用已配置的回答模型为候选段落打分。每个问题多一次模型请求，候选段落会发送到该模型服务。回复不完整时退回未重排的顺序。深度科研分析的工具不使用这一项。
+
+`qa.knowledge_route` 和 `qa.concise_facts` 是实验开关，默认关闭。前者让没有指定范围和策略的问题使用 A6，并对识别为精确事实的问题给出简短答案；后者对所有问题使用简短答案，用于评测。简短答案的用词和数字必须出现在所引原文里；Yes/No 只核对依据句真实存在，回答正文会注明这一判断未经独立核验。在两套留出题上的结果、失败案例和用量见[模型重排、A6 修复和简洁回答](benchmarks/results/rerank-a6-concise-20261130.md)。
+
 在问答页选中要对照的论文并指定方法、数据集和指标。例如选择 Ma 和 Bian 两篇谣言检测论文，比较 Weibo 上的 DTC Accuracy。若有多个匹配的实验行，可从回答下方选择单元格重新比较。答案右侧可打开原表区域，条件不齐时会列出缺项。普通问答与 SSE 共用此流程。`retrieval.experiment_qa` 控制跨论文实验比较。
 
 ### 分块预览、解析增强与证据筛选

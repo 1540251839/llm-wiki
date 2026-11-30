@@ -1,0 +1,5774 @@
+{
+  "dataset_slice": {
+    "start": 1,
+    "count": 20
+  },
+  "workspace": "/private/tmp/rw-qasper-compare-20261130/researchwiki",
+  "entry": "product",
+  "imported_now": 0,
+  "variants": {
+    "R0": {
+      "label": "原文检索（基础 RAG）",
+      "n": 20,
+      "recall_at_5": 0.6333,
+      "recall_all": 0.6333,
+      "mean_returned": 5.0,
+      "mean_chars": 9019,
+      "claim_seats": 0,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R0k8": {
+      "label": "原文检索，8 段",
+      "n": 20,
+      "recall_at_5": 0.6333,
+      "recall_all": 0.7,
+      "mean_returned": 7.95,
+      "mean_chars": 14362,
+      "claim_seats": 0,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R1": {
+      "label": "当前默认 A2",
+      "n": 20,
+      "recall_at_5": 0.375,
+      "recall_all": 0.375,
+      "mean_returned": 5.0,
+      "mean_chars": 2304,
+      "claim_seats": 79,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R4": {
+      "label": "A4 Wiki 引导",
+      "n": 20,
+      "recall_at_5": 0.4667,
+      "recall_all": 0.4667,
+      "mean_returned": 5.0,
+      "mean_chars": 4294,
+      "claim_seats": 51,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R5": {
+      "label": "A6 按分数融合",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.6667,
+      "mean_returned": 5.0,
+      "mean_chars": 8774,
+      "claim_seats": 0,
+      "wiki_found_seats": 18,
+      "rerank_fallbacks": 0
+    },
+    "R6": {
+      "label": "A6 保护前 3 条",
+      "n": 20,
+      "recall_at_5": 0.65,
+      "recall_all": 0.65,
+      "mean_returned": 5.0,
+      "mean_chars": 8886,
+      "claim_seats": 0,
+      "wiki_found_seats": 8,
+      "rerank_fallbacks": 0
+    },
+    "R6x": {
+      "label": "A6 追加 3 段",
+      "n": 20,
+      "recall_at_5": 0.6333,
+      "recall_all": 0.75,
+      "mean_returned": 7.3,
+      "mean_chars": 12214,
+      "claim_seats": 0,
+      "wiki_found_seats": 46,
+      "rerank_fallbacks": 0
+    },
+    "R7": {
+      "label": "自动路由",
+      "n": 20,
+      "recall_at_5": 0.65,
+      "recall_all": 0.65,
+      "mean_returned": 5.0,
+      "mean_chars": 8886,
+      "claim_seats": 0,
+      "wiki_found_seats": 8,
+      "rerank_fallbacks": 0
+    },
+    "R0+rr": {
+      "label": "原文检索（基础 RAG），加模型重排",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.6667,
+      "mean_returned": 5.0,
+      "mean_chars": 8983,
+      "claim_seats": 0,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R0k8+rr": {
+      "label": "原文检索，8 段，加模型重排",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.7167,
+      "mean_returned": 7.95,
+      "mean_chars": 13795,
+      "claim_seats": 0,
+      "wiki_found_seats": 0,
+      "rerank_fallbacks": 0
+    },
+    "R5+rr": {
+      "label": "A6 按分数融合，加模型重排",
+      "n": 20,
+      "recall_at_5": 0.7167,
+      "recall_all": 0.7167,
+      "mean_returned": 5.0,
+      "mean_chars": 8667,
+      "claim_seats": 0,
+      "wiki_found_seats": 7,
+      "rerank_fallbacks": 0
+    },
+    "R6+rr": {
+      "label": "A6 保护前 3 条，加模型重排",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.6667,
+      "mean_returned": 5.0,
+      "mean_chars": 8843,
+      "claim_seats": 0,
+      "wiki_found_seats": 4,
+      "rerank_fallbacks": 0
+    },
+    "R6x+rr": {
+      "label": "A6 追加 3 段，加模型重排",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.7167,
+      "mean_returned": 6.65,
+      "mean_chars": 11236,
+      "claim_seats": 0,
+      "wiki_found_seats": 33,
+      "rerank_fallbacks": 0
+    },
+    "R7+rr": {
+      "label": "自动路由，加模型重排",
+      "n": 20,
+      "recall_at_5": 0.6667,
+      "recall_all": 0.6667,
+      "mean_returned": 5.0,
+      "mean_chars": 8843,
+      "claim_seats": 0,
+      "wiki_found_seats": 4,
+      "rerank_fallbacks": 0
+    }
+  },
+  "cases": [
+    {
+      "variant": "R0",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 5,
+      "chars": 9169,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.071
+    },
+    {
+      "variant": "R0",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.021
+    },
+    {
+      "variant": "R0",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.139
+    },
+    {
+      "variant": "R0",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10163,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.087
+    },
+    {
+      "variant": "R0",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8074,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.018
+    },
+    {
+      "variant": "R0",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8687,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.026
+    },
+    {
+      "variant": "R0",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8251,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.099
+    },
+    {
+      "variant": "R0",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10283,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.022
+    },
+    {
+      "variant": "R0",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9876,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.017
+    },
+    {
+      "variant": "R0",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 7335,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.015
+    },
+    {
+      "variant": "R0",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6039,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.02
+    },
+    {
+      "variant": "R0",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 9582,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.032
+    },
+    {
+      "variant": "R0",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.034
+    },
+    {
+      "variant": "R0",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11769,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.026
+    },
+    {
+      "variant": "R0",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 7514,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.024
+    },
+    {
+      "variant": "R0",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7416,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.044
+    },
+    {
+      "variant": "R0",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8672,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.008
+    },
+    {
+      "variant": "R0",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10942,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.023
+    },
+    {
+      "variant": "R0",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8078,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.021
+    },
+    {
+      "variant": "R0",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8587,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.047
+    },
+    {
+      "variant": "R0k8",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 8,
+      "chars": 16179,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.043
+    },
+    {
+      "variant": "R0k8",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14708,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.024
+    },
+    {
+      "variant": "R0k8",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 18684,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.139
+    },
+    {
+      "variant": "R0k8",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 17181,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.096
+    },
+    {
+      "variant": "R0k8",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 12795,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.022
+    },
+    {
+      "variant": "R0k8",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14939,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "variant": "R0k8",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 13905,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.099
+    },
+    {
+      "variant": "R0k8",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14705,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.025
+    },
+    {
+      "variant": "R0k8",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 16846,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.02
+    },
+    {
+      "variant": "R0k8",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 11373,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.018
+    },
+    {
+      "variant": "R0k8",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 8646,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.024
+    },
+    {
+      "variant": "R0k8",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.3333333333333333,
+      "returned": 8,
+      "chars": 13661,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.036
+    },
+    {
+      "variant": "R0k8",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 16518,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.039
+    },
+    {
+      "variant": "R0k8",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 15411,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "variant": "R0k8",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 11389,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.029
+    },
+    {
+      "variant": "R0k8",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14552,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R0k8",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 11630,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.008
+    },
+    {
+      "variant": "R0k8",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 17997,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.023
+    },
+    {
+      "variant": "R0k8",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 14026,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.025
+    },
+    {
+      "variant": "R0k8",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 12105,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.047
+    },
+    {
+      "variant": "R1",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2717,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.064
+    },
+    {
+      "variant": "R1",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1068,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.037
+    },
+    {
+      "variant": "R1",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2827,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.147
+    },
+    {
+      "variant": "R1",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1474,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.096
+    },
+    {
+      "variant": "R1",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 964,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.031
+    },
+    {
+      "variant": "R1",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 2876,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.039
+    },
+    {
+      "variant": "R1",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2687,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.118
+    },
+    {
+      "variant": "R1",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 2538,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.033
+    },
+    {
+      "variant": "R1",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1126,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R1",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2255,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.026
+    },
+    {
+      "variant": "R1",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2664,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.031
+    },
+    {
+      "variant": "R1",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1463,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R1",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 2738,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.048
+    },
+    {
+      "variant": "R1",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2814,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.039
+    },
+    {
+      "variant": "R1",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2768,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.038
+    },
+    {
+      "variant": "R1",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 0.5,
+      "recall_all": 0.5,
+      "returned": 5,
+      "chars": 2823,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.066
+    },
+    {
+      "variant": "R1",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 2926,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.022
+    },
+    {
+      "variant": "R1",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5226,
+      "claims": 3,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.034
+    },
+    {
+      "variant": "R1",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 1076,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.034
+    },
+    {
+      "variant": "R1",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1059,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.068
+    },
+    {
+      "variant": "R4",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6049,
+      "claims": 2,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.098
+    },
+    {
+      "variant": "R4",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 3282,
+      "claims": 3,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R4",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2870,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.251
+    },
+    {
+      "variant": "R4",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1739,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.154
+    },
+    {
+      "variant": "R4",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5081,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.055
+    },
+    {
+      "variant": "R4",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5864,
+      "claims": 2,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.062
+    },
+    {
+      "variant": "R4",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 3104,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.187
+    },
+    {
+      "variant": "R4",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 4481,
+      "claims": 2,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.062
+    },
+    {
+      "variant": "R4",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9315,
+      "claims": 1,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.044
+    },
+    {
+      "variant": "R4",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 3499,
+      "claims": 3,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.036
+    },
+    {
+      "variant": "R4",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 5609,
+      "claims": 1,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.038
+    },
+    {
+      "variant": "R4",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 6077,
+      "claims": 1,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.076
+    },
+    {
+      "variant": "R4",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1845,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.071
+    },
+    {
+      "variant": "R4",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 1482,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.06
+    },
+    {
+      "variant": "R4",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 2905,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R4",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 3573,
+      "claims": 3,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.088
+    },
+    {
+      "variant": "R4",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 3115,
+      "claims": 3,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.031
+    },
+    {
+      "variant": "R4",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9061,
+      "claims": 1,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.048
+    },
+    {
+      "variant": "R4",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 4688,
+      "claims": 1,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R4",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 2246,
+      "claims": 4,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.079
+    },
+    {
+      "variant": "R5",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 5,
+      "chars": 9169,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.076
+    },
+    {
+      "variant": "R5",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9103,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 4,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R5",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11102,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.225
+    },
+    {
+      "variant": "R5",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10250,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.157
+    },
+    {
+      "variant": "R5",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8074,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.048
+    },
+    {
+      "variant": "R5",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7878,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R5",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10155,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.142
+    },
+    {
+      "variant": "R5",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9103,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R5",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9876,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.04
+    },
+    {
+      "variant": "R5",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 7492,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R5",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6039,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.038
+    },
+    {
+      "variant": "R5",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 8693,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.077
+    },
+    {
+      "variant": "R5",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8183,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.073
+    },
+    {
+      "variant": "R5",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8457,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.06
+    },
+    {
+      "variant": "R5",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R5",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7416,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R5",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8672,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.027
+    },
+    {
+      "variant": "R5",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10942,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R5",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8078,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R5",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 8499,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R6",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 5,
+      "chars": 9169,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.075
+    },
+    {
+      "variant": "R6",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R6",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11833,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.224
+    },
+    {
+      "variant": "R6",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10250,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.156
+    },
+    {
+      "variant": "R6",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8074,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.048
+    },
+    {
+      "variant": "R6",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7878,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R6",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7491,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.145
+    },
+    {
+      "variant": "R6",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10283,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R6",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9876,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R6",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 7492,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R6",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6039,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.038
+    },
+    {
+      "variant": "R6",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 7381,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.077
+    },
+    {
+      "variant": "R6",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.074
+    },
+    {
+      "variant": "R6",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11769,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.061
+    },
+    {
+      "variant": "R6",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.06
+    },
+    {
+      "variant": "R6",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7416,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R6",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8672,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R6",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10942,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R6",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8078,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.043
+    },
+    {
+      "variant": "R6",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8587,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R6x",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 7,
+      "chars": 10906,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.079
+    },
+    {
+      "variant": "R6x",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 11142,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 4,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.047
+    },
+    {
+      "variant": "R6x",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 18157,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.225
+    },
+    {
+      "variant": "R6x",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15522,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.158
+    },
+    {
+      "variant": "R6x",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 11475,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.049
+    },
+    {
+      "variant": "R6x",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14141,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R6x",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14564,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.146
+    },
+    {
+      "variant": "R6x",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 11818,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R6x",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9876,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R6x",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 9162,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R6x",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 7,
+      "chars": 8727,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.038
+    },
+    {
+      "variant": "R6x",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.3333333333333333,
+      "returned": 8,
+      "chars": 13695,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.077
+    },
+    {
+      "variant": "R6x",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 12855,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.073
+    },
+    {
+      "variant": "R6x",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15481,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.061
+    },
+    {
+      "variant": "R6x",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 11320,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R6x",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7416,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.066
+    },
+    {
+      "variant": "R6x",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 6,
+      "chars": 9343,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R6x",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 15670,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R6x",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 10034,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.043
+    },
+    {
+      "variant": "R6x",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 12981,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.068
+    },
+    {
+      "variant": "R7",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 0.6666666666666666,
+      "recall_all": 0.6666666666666666,
+      "returned": 5,
+      "chars": 9169,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.076
+    },
+    {
+      "variant": "R7",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R7",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11833,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.221
+    },
+    {
+      "variant": "R7",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10250,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.16
+    },
+    {
+      "variant": "R7",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8074,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.049
+    },
+    {
+      "variant": "R7",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7878,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 7,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R7",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7491,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.143
+    },
+    {
+      "variant": "R7",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10283,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R7",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9876,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.039
+    },
+    {
+      "variant": "R7",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 7492,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.034
+    },
+    {
+      "variant": "R7",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6039,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.037
+    },
+    {
+      "variant": "R7",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 7381,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.076
+    },
+    {
+      "variant": "R7",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.072
+    },
+    {
+      "variant": "R7",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11769,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.06
+    },
+    {
+      "variant": "R7",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R7",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7416,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.066
+    },
+    {
+      "variant": "R7",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8672,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.027
+    },
+    {
+      "variant": "R7",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10942,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.04
+    },
+    {
+      "variant": "R7",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8078,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R7",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8587,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "lexical",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R0+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8506,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.053
+    },
+    {
+      "variant": "R0+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.029
+    },
+    {
+      "variant": "R0+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.162
+    },
+    {
+      "variant": "R0+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10225,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.106
+    },
+    {
+      "variant": "R0+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8341,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R0+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8815,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R0+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 9312,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.114
+    },
+    {
+      "variant": "R0+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9161,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "variant": "R0+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9901,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.022
+    },
+    {
+      "variant": "R0+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5768,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.022
+    },
+    {
+      "variant": "R0+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6001,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.029
+    },
+    {
+      "variant": "R0+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 9046,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R0+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10286,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R0+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11769,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R0+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.033
+    },
+    {
+      "variant": "R0+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9633,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R0+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9151,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.008
+    },
+    {
+      "variant": "R0+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 11135,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.025
+    },
+    {
+      "variant": "R0+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6034,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.029
+    },
+    {
+      "variant": "R0+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7899,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 13507,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.056
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14477,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 17173,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.165
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 17332,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.105
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 13959,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14935,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.036
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 13316,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.116
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 14705,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15860,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.021
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 7988,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.021
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 8646,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.029
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 8,
+      "chars": 12478,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15220,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.044
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 15411,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.035
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 13703,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.033
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 13878,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.06
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 11630,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.008
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 17997,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.026
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 12380,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "variant": "R0k8+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 11304,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": null,
+      "judge": null,
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.059
+    },
+    {
+      "variant": "R5+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8506,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R5+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.055
+    },
+    {
+      "variant": "R5+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.244
+    },
+    {
+      "variant": "R5+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10225,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.174
+    },
+    {
+      "variant": "R5+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8341,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R5+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8815,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.073
+    },
+    {
+      "variant": "R5+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 9312,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.159
+    },
+    {
+      "variant": "R5+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8598,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.053
+    },
+    {
+      "variant": "R5+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9901,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R5+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5768,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R5+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6001,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R5+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 9046,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R5+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.084
+    },
+    {
+      "variant": "R5+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 6709,
+      "claims": 0,
+      "wiki_found": 5,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.07
+    },
+    {
+      "variant": "R5+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.089
+    },
+    {
+      "variant": "R5+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9633,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 1,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.082
+    },
+    {
+      "variant": "R5+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9151,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R5+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 11135,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.043
+    },
+    {
+      "variant": "R5+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6034,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.051
+    },
+    {
+      "variant": "R5+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7899,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.079
+    },
+    {
+      "variant": "R6+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8506,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R6+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.055
+    },
+    {
+      "variant": "R6+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.251
+    },
+    {
+      "variant": "R6+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10225,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.173
+    },
+    {
+      "variant": "R6+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8341,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R6+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8815,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.066
+    },
+    {
+      "variant": "R6+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 9312,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.156
+    },
+    {
+      "variant": "R6+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8598,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.054
+    },
+    {
+      "variant": "R6+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9901,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R6+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5768,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R6+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6001,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.046
+    },
+    {
+      "variant": "R6+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 9046,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R6+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.082
+    },
+    {
+      "variant": "R6+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 10238,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.069
+    },
+    {
+      "variant": "R6+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.068
+    },
+    {
+      "variant": "R6+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9633,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 1,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.08
+    },
+    {
+      "variant": "R6+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9151,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.027
+    },
+    {
+      "variant": "R6+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 11135,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R6+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6034,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.051
+    },
+    {
+      "variant": "R6+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7899,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.078
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 12428,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 6,
+      "chars": 9724,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.055
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.24
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15584,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.172
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8341,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 10475,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.066
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 1.0,
+      "returned": 8,
+      "chars": 15568,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.161
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 12320,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.053
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9901,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 7197,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.041
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6001,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.047
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 9046,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.087
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 12907,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.088
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 15828,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.077
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 8,
+      "chars": 11320,
+      "claims": 0,
+      "wiki_found": 3,
+      "wiki_candidates": 5,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.078
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 6,
+      "chars": 9678,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 1,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.081
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 12216,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.028
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 15795,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.043
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 7,
+      "chars": 7922,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.051
+    },
+    {
+      "variant": "R6x+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 7,
+      "chars": 10699,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": null,
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.079
+    },
+    {
+      "variant": "R7+rr",
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8506,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.087
+    },
+    {
+      "variant": "R7+rr",
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8608,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.055
+    },
+    {
+      "variant": "R7+rr",
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 11766,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.244
+    },
+    {
+      "variant": "R7+rr",
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 10225,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.174
+    },
+    {
+      "variant": "R7+rr",
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8341,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.058
+    },
+    {
+      "variant": "R7+rr",
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8815,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.067
+    },
+    {
+      "variant": "R7+rr",
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 9312,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.159
+    },
+    {
+      "variant": "R7+rr",
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 8598,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.053
+    },
+    {
+      "variant": "R7+rr",
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "gold_sets": 1,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9901,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 0,
+      "judge": "none",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.045
+    },
+    {
+      "variant": "R7+rr",
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 5768,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 6,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R7+rr",
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6001,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 4,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.047
+    },
+    {
+      "variant": "R7+rr",
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "gold_sets": 1,
+      "recall_at_5": 0.3333333333333333,
+      "recall_all": 0.3333333333333333,
+      "returned": 5,
+      "chars": 9046,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 7,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.086
+    },
+    {
+      "variant": "R7+rr",
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9576,
+      "claims": 0,
+      "wiki_found": 1,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.084
+    },
+    {
+      "variant": "R7+rr",
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "gold_sets": 1,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 10238,
+      "claims": 0,
+      "wiki_found": 2,
+      "wiki_candidates": 8,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.07
+    },
+    {
+      "variant": "R7+rr",
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 8308,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 5,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.068
+    },
+    {
+      "variant": "R7+rr",
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9633,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 1,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.082
+    },
+    {
+      "variant": "R7+rr",
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 9151,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.027
+    },
+    {
+      "variant": "R7+rr",
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 11135,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 3,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.042
+    },
+    {
+      "variant": "R7+rr",
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "gold_sets": 2,
+      "recall_at_5": 0.0,
+      "recall_all": 0.0,
+      "returned": 5,
+      "chars": 6034,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "applied"
+      ],
+      "seconds": 0.051
+    },
+    {
+      "variant": "R7+rr",
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "gold_sets": 2,
+      "recall_at_5": 1.0,
+      "recall_all": 1.0,
+      "returned": 5,
+      "chars": 7899,
+      "claims": 0,
+      "wiki_found": 0,
+      "wiki_candidates": 2,
+      "judge": "rerank",
+      "route": "original_plus_wiki",
+      "rerank": [
+        "disabled"
+      ],
+      "seconds": 0.079
+    }
+  ],
+  "grading_usage": {
+    "requests": 0,
+    "cached": 196,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0
+  }
+}

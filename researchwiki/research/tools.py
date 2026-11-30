@@ -103,6 +103,9 @@ class ResearchTools:
         retrieval = {**cfg.retrieval, "evidence_strategy": "A2"}
         for key in ("vector", "rerank"):
             retrieval[key] = {**(retrieval.get(key) or {}), "_request_meter": self.run}
+        if str(retrieval["rerank"].get("provider") or "").lower() == "llm":
+            # Grading passages with the chat model would spend this run's few model requests on every tool call.
+            retrieval["rerank"] = {"enabled": False}
 
         def trace(event):
             self.run.check()
@@ -111,7 +114,8 @@ class ResearchTools:
                     self.run.queries += 1
 
         hits = acquire_evidence(
-            replace(cfg, retrieval=retrieval),
+            # Deep-analysis tools keep their pinned retrieval. Automatic routing applies to ordinary questions only.
+            replace(cfg, retrieval=retrieval, qa={**cfg.qa, "knowledge_route": False}),
             self.db,
             query,
             limit,
