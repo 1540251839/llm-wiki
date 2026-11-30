@@ -993,6 +993,9 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",
         "evidence_needs": needs.get("items", []), "semantic_verification": semantic_verification,
     }
+    route = plan.get("knowledge_route") or {}
+    if config.qa.get("concise_facts") or (config.qa.get("knowledge_route") and route.get("knowledge_use") == "precise_fact"):
+        options["concise_facts"] = True
     adaptive_stage = next((s for s in trace if s["stage"] == "adaptive_reading"), None)
     if variant == "B3" and (adaptive_stage or any("time_condition" in r.get("retrieval_signals", []) for r in results)):
         from .qa.query import answer_profile

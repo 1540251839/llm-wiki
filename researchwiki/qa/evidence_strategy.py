@@ -9,8 +9,9 @@ from ..retrieval.ranking import finite_number
 from ..verification.claims import is_current_support
 
 
-EVIDENCE_STRATEGIES = ("A0", "A1", "A2", "A3", "A4", "A5", "A5-no-independent", "A5-no-retry", "A5-untargeted")
+EVIDENCE_STRATEGIES = ("A0", "A1", "A2", "A3", "A4", "A5", "A5-no-independent", "A5-no-retry", "A5-untargeted", "A6")
 _GUIDED = {"A4", "A5", "A5-no-independent", "A5-no-retry", "A5-untargeted"}
+PRESERVATION_MODES = ("extend", "protect_top3", "fuse")
 
 
 def candidate_budget(settings, strategy, top_k):
@@ -165,6 +166,56 @@ class StrategyRun:
         return {"stage": "retrieval_strategy", "status": "completed", "strategy": self.name, "candidate_budget": self.budget,
                 "candidates_ranked": self.candidates_ranked, "channels": dict(self.counts),
                 "guided_sources": list(self.guides), "retry_count": self.extra_queries}
+
+
+def evidence_span_key(item):
+    span = (item.get("sources") or [{}])[0]
+    start, end = span.get("char_start"), span.get("char_end")
+    return (str(span.get("source_id") or ""), int(span.get("page_number") or 0),
+            -1 if start is None else int(start), -1 if end is None else int(end))
+
+
+def _same_span(left, right):
+    if left[0] != right[0] or left[1] != right[1] or left[2] < 0 or right[2] < 0:
+        return False
+    if left == right:
+        return True
+    overlap = min(left[3], right[3]) - max(left[2], right[2])
+    shortest = min(left[3] - left[2], right[3] - right[2])
+    return shortest > 0 and overlap >= 0.8 * shortest
+
+
+def preserve_original_evidence(base, supplements, top_k, mode):
+    """Keep a raw shortlist intact. Wiki hits may add passages; they do not take its seats."""
+    if mode not in PRESERVATION_MODES:
+        raise ValueError("a6_preservation must be extend, protect_top3 or fuse")
+    if top_k < 1:
+        return []
+
+    def accept(items, occupied):
+        chosen = []
+        for item in items:
+            key = evidence_span_key(item)
+            if any(_same_span(key, previous) for previous in occupied):
+                continue
+            occupied.add(key)
+            chosen.append(item)
+        return chosen
+
+    def by_score(items):
+        return sorted(items, key=lambda item: (
+            -float(item.get("ranking_score") or item.get("normalized_retrieval_score") or 0),
+            evidence_span_key(item)))
+
+    if mode == "extend":
+        head = list(base[:top_k])
+        return head + accept(supplements, {evidence_span_key(item) for item in head})[:top_k]
+    if mode == "protect_top3":
+        locked = list(base[:min(3, top_k)])
+        occupied = {evidence_span_key(item) for item in locked}
+        rest = accept(by_score(list(base[len(locked):]) + list(supplements)), occupied)
+        return (locked + rest)[:top_k]
+    return accept(by_score(list(base) + list(supplements)), set())[:top_k]
 
 
 def navigation_queries(wiki_hits, scope, run):

@@ -155,7 +155,8 @@ def redundancy(left: Dict[str, Any], right: Dict[str, Any]) -> float:
 
 
 def rank_evidence(question: str, candidates: Sequence[Dict[str, Any]], top_k: int,
-                  config: Optional[Dict[str, Any]] = None) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+                  config: Optional[Dict[str, Any]] = None, *, allow_type_quota: bool = True,
+                  apply_wiki_boost: bool = True) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     settings = config if isinstance(config, dict) else {}
     ranking = settings.get("ranking") if isinstance(settings.get("ranking"), dict) else {}
     client = RerankClient(settings.get("rerank"))
@@ -193,7 +194,7 @@ def rank_evidence(question: str, candidates: Sequence[Dict[str, Any]], top_k: in
                         for source in candidate["sources"]) else 0.0
         rerank_score = scores[index] if scores is not None else None
         base = ((rerank_score or 0) * rw + retrieval_score * iw + source_score * sw) / (rw + iw + sw)
-        wiki = boost if candidate.get("evidence_type") == "supported_claim" else 0.0
+        wiki = boost if apply_wiki_boost and candidate.get("evidence_type") == "supported_claim" else 0.0
         final = min(1.0, base + wiki)
         ranked.append({**candidate, "ranking_score": final,
                        "ranking_details": {"rerank": rerank_score, "retrieval": retrieval_score,
@@ -215,7 +216,7 @@ def rank_evidence(question: str, candidates: Sequence[Dict[str, Any]], top_k: in
             maximum_redundancy[key] = max(maximum_redundancy[key], redundancy(remaining, item))
     # Hybrid should retain both evidence types when space permits. This is a
     # coverage policy, not a claim that one is more scientifically reliable.
-    if top_k >= 2 and selected:
+    if allow_type_quota and top_k >= 2 and selected:
         for kind in ("supported_claim", "raw_excerpt"):
             if not any(item.get("evidence_type") == kind for item in selected):
                 alternative = next((item for item in ranked if item.get("evidence_type") == kind), None)

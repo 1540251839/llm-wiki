@@ -51,6 +51,41 @@ def reading_depth(question, intent):
     return "passage"
 
 
+_PRECISE_FACT = re.compile(
+    r"多少|几篇|几条|数值|准确率|是否|是不是|基线|指标|超参数|样本量|平均|哪一年|数据集名称|"
+    r"\b(?:how many|how much|how large|how long|what size|size of|average|baseline|baselines|"
+    r"hyper-?parameters?|do (?:they|the authors)|does the|is it|are they|which dataset|"
+    r"dataset (?:was|is) used|benchmark dataset|evaluation metric|what metric|accuracy)\b|"
+    r"how is .{0,48} measured",
+    re.I)
+_MECHANISM = re.compile(r"how does|how do|如何|怎样", re.I)
+_EXPLICIT_COMPARE = re.compile(r"compare|comparison|versus|相比|对比|比较", re.I)
+_PER_PAPER_FACT = re.compile(r"各自|每篇|分别|each paper|respective|per paper|sample sizes?", re.I)
+
+
+def knowledge_route(question, plan=None, *, evidence_scope="hybrid", explicit_strategy=None):
+    """Choose raw, wiki-first, or collaborative evidence without replacing an explicit choice."""
+    intent = (plan or {}).get("research_intent") or classify_research_intent(question)
+    depth = (plan or {}).get("reading_depth") or reading_depth(question, intent)
+    if evidence_scope == "wiki":
+        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": "explicit_wiki", "locked": True}
+    if evidence_scope == "raw":
+        return {"knowledge_use": "precise_fact", "path": "raw", "reason": "explicit_raw", "locked": True}
+    if explicit_strategy not in (None, "", "A2"):
+        return {"knowledge_use": "research_synthesis", "path": "explicit", "reason": "explicit_strategy",
+                "locked": True, "strategy": explicit_strategy}
+    precise = bool(_PRECISE_FACT.search(question) or _PER_PAPER_FACT.search(question) or depth == "sentence")
+    if precise:
+        return {"knowledge_use": "precise_fact", "path": "raw", "reason": "precise_fact", "locked": False}
+    if _MECHANISM.search(question) and not _EXPLICIT_COMPARE.search(question):
+        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": "mechanism", "locked": False}
+    if intent in {"literature_comparison", "research_ideation"}:
+        return {"knowledge_use": "research_synthesis", "path": "collaborative", "reason": intent, "locked": False}
+    if intent in {"concept_explanation", "knowledge_inventory"}:
+        return {"knowledge_use": "knowledge_explanation", "path": "wiki_first", "reason": intent, "locked": False}
+    return {"knowledge_use": "precise_fact", "path": "raw", "reason": "uncertain", "locked": False}
+
+
 def answer_profile(question, plan):
     intent = plan.get("research_intent")
     if plan.get("reading_depth") == "sentence":

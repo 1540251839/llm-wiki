@@ -68,7 +68,7 @@ class AskRequest(BaseModel):
     history: List[AskTurn] = Field(default_factory=list, max_length=6)
     semantic_verification: bool = False
     evidence_selection: Optional[bool] = None
-    evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-5]|5-(?:no-independent|no-retry|untargeted))$")
+    evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-6]|5-(?:no-independent|no-retry|untargeted))$")
     experiment_ids: Optional[Dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
                                   Annotated[str, Field(min_length=1, max_length=180)]]] = Field(default=None, max_length=20)
 

@@ -1,8 +1,9 @@
 """Read-only paper evidence acquisition shared by regular questions and research tools."""
 
 import json
+from dataclasses import replace
 
-from .query import REFERENCE, plan_question
+from .query import REFERENCE, knowledge_route, plan_question
 from .retrieval import retrieve_plan
 
 
@@ -54,6 +55,16 @@ def acquire_evidence(
         catalog_titles=catalog_titles,
         model=model,
     )
+    if config.qa.get("knowledge_route") and evidence_scope == "hybrid" and str(config.retrieval.get("evidence_strategy") or "A2") == "A2":
+        route = knowledge_route(question, plan, evidence_scope=evidence_scope,
+                                explicit_strategy=config.retrieval.get("evidence_strategy"))
+        plan["knowledge_route"] = route
+        if not route["locked"] and route["path"] == "raw":
+            evidence_scope = "raw"
+        elif not route["locked"] and route["path"] in {"wiki_first", "collaborative"}:
+            config = replace(config, retrieval={**config.retrieval, "evidence_strategy": "A6"})
+        if on_stage:
+            on_stage({"stage": "knowledge_route", "status": "completed", **{key: route[key] for key in ("knowledge_use", "path", "reason", "locked")}})
     if on_stage:
         on_stage({"stage": "query_understanding", "status": "completed", "query_plan": plan.copy()})
     from .paper_reading import resolve_reading_scope
@@ -80,6 +91,11 @@ def acquire_evidence(
     cache = documents if documents is not None else {}
     pool = max(limit, min(24, limit * 2)) if adaptive and plan["reading_depth"] == "section" else limit
     rows = retrieve_plan(config, db, plan, pool, evidence_scope, scope, on_stage, validated_documents=cache)
+    route = plan.get("knowledge_route") or {}
+    if not rows and route.get("path") == "wiki_first" and not route.get("locked"):
+        if on_stage:
+            on_stage({"stage": "knowledge_route_fallback", "status": "completed", "path": "raw"})
+        rows = retrieve_plan(config, db, plan, pool, "raw", scope, on_stage, validated_documents=cache)
     if adaptive:
         if history and not target and REFERENCE.search(question) and len(plan.get("entities", [])) == 1:
             prior_scope = [entry["source_id"] for entry in plan.get("coverage", [])]

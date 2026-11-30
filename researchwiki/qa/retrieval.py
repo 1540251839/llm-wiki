@@ -202,6 +202,94 @@ def _original_candidates(config, database, rows, scope, documents):
     return result
 
 
+def _wiki_raw_supplements(config, database, question, source_id, documents, limit):
+    """Turn Wiki names and supported quote anchors into additional original passages."""
+    from ..retrieval.search import search
+    from ..verification.claims import is_current_support
+    from .evidence_strategy import _matching_groups, lexical_groups
+    pages = search(database, question, top_k=8, vector_config={"enabled": False}, graph_expansion=False)
+    manifest = _manifest_pages(config)
+    groups = lexical_groups(question)
+    scope = {source_id} if source_id else None
+    found, seen = [], set()
+
+    def add_rows(rows):
+        for item in _original_candidates(config, database, rows, scope, documents):
+            key = item.get("retrieval_key")
+            if key in seen:
+                continue
+            seen.add(key)
+            item["retrieval_signals"] = list(dict.fromkeys([*(item.get("retrieval_signals") or []), "wiki_anchor"]))
+            found.append(item)
+            if len(found) >= limit:
+                return True
+        return False
+
+    for page in pages:
+        path = Path(str(page.get("path") or ""))
+        if not path.is_absolute():
+            path = config.root / path
+        compiled = manifest.get(str(path.resolve())) or {}
+        source_ids = [sid for sid in (compiled.get("sources") or []) if scope is None or sid in scope]
+        names = [compiled.get("title"), compiled.get("display_title"), *(compiled.get("aliases") or [])]
+        for name in dict.fromkeys(str(name).strip() for name in names if name):
+            if len(name) < 3 or name.casefold() in {"method", "dataset", "topic", "paper", "模型", "方法", "数据集"}:
+                continue
+            targets = source_ids or (sorted(scope) if scope else [""])
+            for sid in targets:
+                rows = database.search_source_chunks(name, limit=4, source_id=sid or "")
+                if add_rows(rows):
+                    return found
+        claim_rows = list(compiled.get("claims") or [])
+        if not claim_rows:
+            for owner in source_ids:
+                path = config.root / "data" / "claims" / (owner + ".json")
+                if path.is_file():
+                    bundle = json.loads(path.read_text(encoding="utf-8"))
+                    claim_rows.extend(bundle.get("claims") or [])
+        for claim in claim_rows:
+            if not isinstance(claim, dict) or not is_current_support(claim):
+                continue
+            if groups and not _matching_groups(groups, str(claim.get("statement") or "")):
+                continue
+            owner = str(claim.get("source_id") or "")
+            if scope is not None and owner not in scope:
+                continue
+            span = _validated_span(config, database, {**(claim.get("evidence") or {}), "source_id": owner}, documents)
+            if not span:
+                continue
+            key = "raw-anchor:" + owner + ":" + str(span.get("char_start")) + ":" + str(span.get("char_end"))
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append({"retrieval_key": key, "evidence_type": "raw_excerpt", "verification_status": "raw_excerpt",
+                          "content": span.get("evidence_text") or "", "sources": [span],
+                          "retrieval_signals": ["wiki_anchor"], "title": compiled.get("title") or page.get("title") or "",
+                          "normalized_retrieval_score": 0.0, "ranking_score": 0.0})
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def _retrieve_a6(config, database, question, top_k, on_stage, source_id, documents, run):
+    """Rank an untouched raw pool, then add Wiki-discovered passages without giving claims a seat."""
+    from .evidence_strategy import StrategyRun, preserve_original_evidence
+    base_run = StrategyRun("A2", run.content_question, run.sections, 0)
+    base = retrieve_hybrid(config, database, question, top_k, "raw", None, source_id=source_id,
+                           validated_documents=documents, local_rank_only=True, strategy_run=base_run)
+    supplements = _wiki_raw_supplements(config, database, question, source_id, documents, max(top_k, 4))
+    mode = str(config.retrieval.get("a6_preservation") or "protect_top3")
+    selected = preserve_original_evidence(base, supplements, top_k, mode)
+    run.record("raw", len(base))
+    run.record("wiki_anchor", len(supplements))
+    if on_stage:
+        on_stage({"stage": "a6_preservation", "status": "completed", "mode": mode,
+                  "base": len(base), "supplements": len(supplements), "selected": len(selected),
+                  "base_keys": [item.get("retrieval_key") for item in base],
+                  "selected_types": [item.get("evidence_type") for item in selected]})
+    return selected
+
+
 def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
                     evidence_scope: str = "hybrid",
                     on_stage: Optional[Callable[[Dict[str, Any]], None]] = None,
@@ -237,6 +325,9 @@ def retrieve_hybrid(config: Any, database: Any, question: str, top_k: int = 8,
     if run is None:
         name = config.retrieval.get("evidence_strategy", "A2")
         run = StrategyRun(name, residual_question, (), candidate_budget(config.retrieval, name, top_k))
+    if run.name == "A6":
+        return _retrieve_a6(config, database, question, top_k, on_stage, source_id,
+                            {} if validated_documents is None else validated_documents, run)
     wiki_enabled = evidence_scope != "raw" and run.name != "A0"
     raw_enabled = evidence_scope != "wiki" and run.name != "A1"
     independent = raw_enabled and run.name != "A5-no-independent"

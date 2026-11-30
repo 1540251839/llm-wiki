@@ -391,6 +391,16 @@ def answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[LL
     fallback = None
     citation_issue = None
     repair = None
+    if llm and llm.enabled and config.get("concise_facts"):
+        from .concise import try_concise
+        concise = try_concise(question, included, sources, llm, config, stats)
+        if concise is not None:
+            yield {"event": "status", "data": {"stage": "concise_verification",
+                                               "status": (concise.get("concise") or {}).get("concise_status")}}
+            for paragraph in concise["answer"].splitlines(keepends=True):
+                yield {"event": "delta", "data": {"text": paragraph}}
+            yield {"event": "result", "data": concise}
+            return
     if llm and llm.enabled:
         try:
             user = user_prefix + context

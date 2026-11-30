@@ -28,7 +28,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "qa": {"answer_policy": "augmented", "fallback_strategy": "model",
            "allow_general_knowledge": True, "strict_paper_facts": True,
            "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete",
-           "compact_review": False, "research_coverage": False, "research_max_tokens": None},
+           "compact_review": False, "research_coverage": False, "research_max_tokens": None,
+           "knowledge_route": False, "concise_facts": False},
     "retrieval": {
         "top_k": 8,
         "max_context_chars": 48000,
@@ -38,6 +39,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "diagnostics": True,
         "evidence_selection": False,
         "evidence_strategy": "A2",
+        "a6_preservation": "protect_top3",
         "evidence_candidate_budget": "auto",
         "experiment_qa": True,
         "chunking": {"max_chars": 512, "overlap_chars": 80, "parent_chars": 4096,
@@ -274,6 +276,11 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.paper_reading must be off, sections, planned or complete")
     if qa["augmented_variant"] not in ("B1", "B2", "B3", "B4", "B5"):
         raise ValueError("qa.augmented_variant must be B1, B2, B3, B4 or B5")
+    if type(qa.get("knowledge_route", False)) is not bool or type(qa.get("concise_facts", False)) is not bool:
+        raise ValueError("qa.knowledge_route and qa.concise_facts must be boolean")
+    preservation = str((merged["retrieval"] or {}).get("a6_preservation") or "protect_top3")
+    if preservation not in {"extend", "protect_top3", "fuse"}:
+        raise ValueError("retrieval.a6_preservation must be extend, protect_top3 or fuse")
     return Config(
         root=root_path,
         llm=merged["llm"],

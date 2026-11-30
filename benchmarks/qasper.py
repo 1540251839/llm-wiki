@@ -22,6 +22,29 @@ DEV_SHA256 = "2ae7ee62a65b1c4225791c70de80c2aad4e8998cf1fd4f09a53103db4f21af93"
 PAPERS = ("1503.00841", "1601.02403", "1603.01514", "1603.01987", "1603.08594", "1603.09631")
 
 
+def ordered_paper_ids(dataset):
+    """Keep the original six-paper slice, then continue through sorted dev ids."""
+    ordered = [paper_id for paper_id in PAPERS if paper_id in dataset]
+    known = set(ordered)
+    ordered.extend(paper_id for paper_id in sorted(dataset) if paper_id not in known)
+    return ordered
+
+
+def iter_questions(dataset, limit, per_paper=2):
+    """Select questions in paper order, at most `per_paper` from each paper."""
+    if limit < 1:
+        raise ValueError("limit must be a positive integer")
+    rows = []
+    for paper_id in ordered_paper_ids(dataset):
+        if len(rows) >= limit:
+            break
+        for question in dataset[paper_id]["qas"][:per_paper]:
+            if len(rows) >= limit:
+                break
+            rows.append((paper_id, question))
+    return rows
+
+
 def paper_text(paper):
     # One logical page for the released text; offsets are not PDF page numbers.
     text = paper["title"] + "\n\n"
@@ -83,9 +106,12 @@ def run(args):
         config.llm.update(provider="offline", api_key="")
         config.retrieval.update(query_rewrite=False, evidence_selection=args.strategy == "focused")
         config.retrieval["vector"]["enabled"] = config.retrieval["rerank"]["enabled"] = False
-        for paper_id in PAPERS:
-            if len(rows) >= args.limit:
-                break
+        grouped = []
+        for paper_id, question in iter_questions(dataset, args.limit):
+            if not grouped or grouped[-1][0] != paper_id:
+                grouped.append((paper_id, []))
+            grouped[-1][1].append(question)
+        for paper_id, questions in grouped:
             paper = dataset[paper_id]
             text, paragraphs = paper_text(paper)
             source = root / (paper_id + ".md")
@@ -94,9 +120,7 @@ def run(args):
             ingest(config, source, quality_mode="basic")
             database = Database(config.db_path)
             try:
-                for question in paper["qas"][:2]:
-                    if len(rows) >= args.limit:
-                        break
+                for question in questions:
                     q = question["question"]
                     plan = plan_question(q)
                     ranked = retrieve_plan(config, database, plan, 5, "hybrid", [sid])
@@ -137,7 +161,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--strategy", choices=("baseline", "focused"), default="baseline")
-    parser.add_argument("--limit", type=int, choices=range(1, 12), default=11, metavar="1..11")
+    parser.add_argument("--limit", type=int, default=11, help="questions to score; the historical regression slice is 11")
     parser.add_argument("--provider-config", type=Path, help="Explicitly enable a paid answer request per public question using this workspace's model")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()

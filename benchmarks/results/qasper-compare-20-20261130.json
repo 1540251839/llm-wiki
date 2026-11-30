@@ -1,0 +1,1668 @@
+{
+  "dataset_sha256": "2ae7ee62a65b1c4225791c70de80c2aad4e8998cf1fd4f09a53103db4f21af93",
+  "created_at": "2026-11-30T03:20:17+00:00",
+  "questions": [
+    {
+      "index": 1,
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "question": "What background knowledge do they leverage?",
+      "title": "Robustly Leveraging Prior Knowledge in Text Classification",
+      "reference_answers": [
+        "labeled features",
+        "labelled features, which are words whose presence strongly indicates a specific class or topic"
+      ]
+    },
+    {
+      "index": 2,
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "question": "What are the three regularization terms?",
+      "title": "Robustly Leveraging Prior Knowledge in Text Classification",
+      "reference_answers": [
+        "a regularization term associated with neutral features, the maximum entropy of class distribution regularization term, the KL divergence between reference and predicted class distribution",
+        "a regularization term associated with neutral features,  the maximum entropy of class distribution, KL divergence between reference and predicted class distribution"
+      ]
+    },
+    {
+      "index": 3,
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "question": "Do they report results only on English data?",
+      "title": "Argumentation Mining in User-Generated Web Discourse",
+      "reference_answers": [
+        "Yes",
+        "Yes"
+      ]
+    },
+    {
+      "index": 4,
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "question": "What argument components do the ML methods aim to identify?",
+      "title": "Argumentation Mining in User-Generated Web Discourse",
+      "reference_answers": [
+        "claim, premise, backing, rebuttal, and refutation",
+        "claim, premise, backing, rebuttal, refutation"
+      ]
+    },
+    {
+      "index": 5,
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "question": "What baseline model is used?",
+      "title": "A Bayesian Model of Multilingual Unsupervised Semantic Role Induction",
+      "reference_answers": [
+        "same baseline as used by lang2011unsupervised",
+        "We use the same baseline as used by lang2011unsupervised which has been shown to be difficult to outperform. This baseline assigns a semantic role to a constituent based on its syntactic function, i.e. the dependency relation to its head."
+      ]
+    },
+    {
+      "index": 6,
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "question": "Which additional latent variables are used in the model?",
+      "title": "A Bayesian Model of Multilingual Unsupervised Semantic Role Induction",
+      "reference_answers": [
+        "CLV as a parent of the two corresponding role variables",
+        "crosslingual latent variables"
+      ]
+    },
+    {
+      "index": 7,
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "question": "Is it valid to presume a bad medical wikipedia article should not contain much domain-specific jargon?",
+      "title": "A matter of words: NLP for quality evaluation of Wikipedia medical articles",
+      "reference_answers": [
+        "Unanswerable",
+        "No"
+      ]
+    },
+    {
+      "index": 8,
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "question": "What is the size of the parallel corpus used to train the model constraints?",
+      "title": "Prepositional Attachment Disambiguation Using Bilingual Parsing and Alignments",
+      "reference_answers": [
+        "1500 sentences",
+        "1500 sentences"
+      ]
+    },
+    {
+      "index": 9,
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "question": "How does enforcing agreement between parse trees work across different languages?",
+      "title": "Prepositional Attachment Disambiguation Using Bilingual Parsing and Alignments",
+      "reference_answers": [
+        "we can expect a dependency edge between i and i' in the English parse tree to correspond to an edge between j and j' in the Hindi parse tree, dual decomposition inference algorithm tries to bring the parse trees in the two languages through its constraints"
+      ]
+    },
+    {
+      "index": 10,
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "question": "How was this data collected?",
+      "title": "Data Collection for Interactive Learning through the Dialog",
+      "reference_answers": [
+        "CrowdFlower",
+        "The crowdsourcing platform CrowdFlower was used to obtain natural dialog data that prompted the user to paraphrase, explain, and/or answer a question from a Simple questions BIBREF7 dataset. The CrowdFlower users were restricted to English-speaking countries to avoid dialogs  with poor English."
+      ]
+    },
+    {
+      "index": 11,
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "question": "What is the average length of dialog?",
+      "title": "Data Collection for Interactive Learning through the Dialog",
+      "reference_answers": [
+        "4.49 turns",
+        "4.5 turns per dialog (8533 turns / 1900 dialogs)"
+      ]
+    },
+    {
+      "index": 12,
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "question": "Do the authors report results only on English data?",
+      "title": "Revisiting Summarization Evaluation for Scientific Articles",
+      "reference_answers": [
+        "Yes",
+        "Unanswerable"
+      ]
+    },
+    {
+      "index": 13,
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "question": "In the proposed metric, how is content relevance measured?",
+      "title": "Revisiting Summarization Evaluation for Scientific Articles",
+      "reference_answers": [
+        "The content relevance between the candidate summary and the human summary is evaluated using information retrieval - using the summaries as search queries and compare the overlaps of the retrieved results. ",
+        "On high level, we indirectly evaluate the content relevance between the candidate summary and the human summary using information retrieval."
+      ]
+    },
+    {
+      "index": 14,
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "question": "Do the authors also try the model on other datasets?",
+      "title": "Character-Level Question Answering with Attention",
+      "reference_answers": [
+        "No",
+        "No"
+      ]
+    },
+    {
+      "index": 15,
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "question": "What word level and character level model baselines are used?",
+      "title": "Character-Level Question Answering with Attention",
+      "reference_answers": [
+        "None",
+        "Word-level Memory Neural Networks (MemNNs) proposed in Bordes et al. (2015)"
+      ]
+    },
+    {
+      "index": 16,
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "question": "what aspects of conversation flow do they look at?",
+      "title": "Conversational flow in Oxford-style debates",
+      "reference_answers": [
+        "The time devoted to self-coverage, opponent-coverage, and the number of adopted discussion points.",
+        "—promoting one's own points and attacking the opponents' points"
+      ]
+    },
+    {
+      "index": 17,
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "question": "what debates dataset was used?",
+      "title": "Conversational flow in Oxford-style debates",
+      "reference_answers": [
+        "Intelligence Squared Debates",
+        "“Intelligence Squared Debates” (IQ2 for short)"
+      ]
+    },
+    {
+      "index": 18,
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "question": "What evaluation metric do they use?",
+      "title": "Clustering Comparable Corpora of Russian and Ukrainian Academic Texts: Word Embeddings and Semantic Fingerprints",
+      "reference_answers": [
+        "Accuracy",
+        "ratio of correct `translations'"
+      ]
+    },
+    {
+      "index": 19,
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "question": "LDA is an unsupervised method; is this paper introducing an unsupervised approach to spam detection?",
+      "title": "Detecting\"Smart\"Spammers On Social Network: A Topic Model Approach",
+      "reference_answers": [
+        "No",
+        "No"
+      ]
+    },
+    {
+      "index": 20,
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "question": "What is the benchmark dataset and is its quality high?",
+      "title": "Detecting\"Smart\"Spammers On Social Network: A Topic Model Approach",
+      "reference_answers": [
+        "Social Honeypot dataset (public) and Weibo dataset (self-collected); yes",
+        "Social Honeypot, which is not of high quality"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "system": "direct",
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "scored": true,
+      "prediction": "I don’t have reliable paper-specific memory of “Robustly Leveraging Prior Knowledge in Text Classification,” so I cannot determine exactly what background knowledge it leverages. I can’t confirm whether it is class-specific keywords, label descriptions, or an external knowledge base without inventing details.",
+      "answer_f1": 0.037037037037037035,
+      "rouge_l": 0.1,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 14.885
+    },
+    {
+      "system": "direct",
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "scored": true,
+      "prediction": "I cannot determine the three regularization terms from my own knowledge; I don’t have reliable paper-specific information about that paper’s loss function. Without the paper text, naming them would risk inventing details.",
+      "answer_f1": 0.04081632653061224,
+      "rouge_l": 0.1016949152542373,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 7.775
+    },
+    {
+      "system": "direct",
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "scored": true,
+      "prediction": "Yes. The paper reports results only on English user-generated web discourse; it does not report experiments on non-English data.",
+      "answer_f1": 0.10526315789473684,
+      "rouge_l": 0.0909090909090909,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 6.354
+    },
+    {
+      "system": "direct",
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "scored": true,
+      "prediction": "The ML methods aim to identify **argument components**, specifically **claims** and **premises** (as opposed to argumentative relations such as support/attack).",
+      "answer_f1": 0.08,
+      "rouge_l": 0.07407407407407407,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 7.313
+    },
+    {
+      "system": "direct",
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "scored": true,
+      "prediction": "The baseline is the unsupervised graph-partitioning semantic role induction model of Lang and Lapata (2010).",
+      "answer_f1": 0.125,
+      "rouge_l": 0.14285714285714288,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 30.634
+    },
+    {
+      "system": "direct",
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "scored": true,
+      "prediction": "I recall the model uses additional latent variables for **predicate senses/frames** and **semantic roles**, with **cross-lingual role correspondences/alignments** (language-specific role assignments tied to shared roles) for multilingual coupling. I cannot verify the exact variable names without the paper text.",
+      "answer_f1": 0.15384615384615385,
+      "rouge_l": 0.08695652173913045,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 25.222
+    },
+    {
+      "system": "direct",
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "scored": true,
+      "prediction": "No. It is not valid to presume that a bad/low-quality medical Wikipedia article should contain little domain-specific jargon. The paper treats jargon as one linguistic feature among many, not as a reliable inverse indicator of quality. Low-quality medical articles can be jargon-heavy (e.g., short or copied technical text), while higher-quality articles may also use domain-specific terms, ideally with explanation. Jargon frequency alone is not a sound quality signal.",
+      "answer_f1": 0.03076923076923077,
+      "rouge_l": 0.025974025974025976,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 19.245
+    },
+    {
+      "system": "direct",
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "scored": true,
+      "prediction": "I do not know the paper-specific size of the parallel corpus used to train the model constraints, and I cannot determine it without the paper text.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 2.287
+    },
+    {
+      "system": "direct",
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "scored": true,
+      "prediction": "The method enforces cross-lingual agreement at the level of the local PP-attachment relation, not by requiring identical full parse trees. It parses the source and target sentences independently, word-aligns them, and projects each candidate PP attachment in one language onto the aligned PP and candidate head in the other language. A candidate is considered agreeing if the other language’s parse attaches the aligned PP to the aligned counterpart of the same head (e.g., verb vs. noun). Attachments that are consistent across the two parses are preferred; inconsistent ones are rejected or penalized. Because it relies on word alignments, it can handle different word orders and preposition choices, and it backs off when the aligned PP/head cannot be identified or the target parse is ambiguous. I cannot determine the paper’s exact scoring/backoff details from memory.",
+      "answer_f1": 0.1509433962264151,
+      "rouge_l": 0.11702127659574468,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 15.493
+    },
+    {
+      "system": "direct",
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "scored": true,
+      "prediction": "The paper describes collecting a corpus of **text-based human–human tutorial dialogues**: students in an introductory programming course interacted remotely with human tutors through a web-based chat interface. Pre- and post-tests (and likely surveys) were also administered to support analysis of learning. I cannot verify further paper-specific details such as exact participant counts without the text.",
+      "answer_f1": 0.06896551724137931,
+      "rouge_l": 0.09615384615384615,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 25.639
+    },
+    {
+      "system": "direct",
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "scored": true,
+      "prediction": "I cannot determine the average dialog length from the paper title alone, and I do not know that paper-specific measurement reliably. No value should be inferred without the paper text.",
+      "answer_f1": 0.05714285714285714,
+      "rouge_l": 0.049999999999999996,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 5.195
+    },
+    {
+      "system": "direct",
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "scored": true,
+      "prediction": "Yes. The authors report results only on English-language scientific article data; no non-English evaluation is presented.",
+      "answer_f1": 0.125,
+      "rouge_l": 0.10526315789473684,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 6.519
+    },
+    {
+      "system": "direct",
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "scored": true,
+      "prediction": "In the proposed metric, content relevance is measured via semantic similarity: the cosine similarity between word-embedding representations of the summary and the reference summary, rather than relying only on lexical n-gram overlap like ROUGE.",
+      "answer_f1": 0.2978723404255319,
+      "rouge_l": 0.32142857142857145,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 49.852
+    },
+    {
+      "system": "direct",
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "scored": true,
+      "prediction": "Yes—they additionally evaluate the model on the TREC QA dataset, in addition to WikiQA.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 42.845
+    },
+    {
+      "system": "direct",
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "scored": true,
+      "prediction": "The baselines are a word-level sequence-to-sequence model with attention and a character-level sequence-to-sequence model without attention.",
+      "answer_f1": 0.08333333333333333,
+      "rouge_l": 0.11764705882352942,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 7.34
+    },
+    {
+      "system": "direct",
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "scored": true,
+      "prediction": "I recall the paper examines conversational flow as turn-by-turn engagement between debaters—especially **responsiveness to the previous speaker**, **whether debaters address opponents vs. teammates**, and **linguistic/style alignment across consecutive turns**. I cannot verify the exact feature list or operational definitions without the paper text.",
+      "answer_f1": 0.0851063829787234,
+      "rouge_l": 0.12903225806451613,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 14.449
+    },
+    {
+      "system": "direct",
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "scored": true,
+      "prediction": "The paper used transcripts from **Intelligence Squared U.S. (IQ2US)** Oxford-style debates.",
+      "answer_f1": 0.46153846153846156,
+      "rouge_l": 0.375,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 3.461
+    },
+    {
+      "system": "direct",
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "scored": true,
+      "prediction": "I cannot determine the evaluation metric from the paper title alone, and I do not have reliable paper-specific knowledge of that detail.",
+      "answer_f1": 0.08333333333333333,
+      "rouge_l": 0.07407407407407408,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 2.089
+    },
+    {
+      "system": "direct",
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "scored": true,
+      "prediction": "No. Although LDA itself is unsupervised, the paper does not present a purely unsupervised spam-detection method. It uses LDA as an unsupervised topic-modeling/feature-extraction step, but the overall detection procedure relies on labeled spam/non-spam data and a supervised classification stage. So LDA’s unsupervised nature does not make the paper’s spam detector unsupervised.",
+      "answer_f1": 0.043478260869565216,
+      "rouge_l": 0.03333333333333333,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 24.542
+    },
+    {
+      "system": "direct",
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "scored": true,
+      "prediction": "I cannot determine the paper-specific benchmark dataset or whether its quality is high from the title alone. A factual answer would require the paper’s dataset/experiments section; I should not invent the dataset name or quality assessment.",
+      "answer_f1": 0.20512820512820512,
+      "rouge_l": 0.12765957446808512,
+      "recall_at_5": null,
+      "mode": "direct",
+      "elapsed_seconds": 21.115
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "scored": true,
+      "prediction": "The paper illustrates prior knowledge for text classification with lexical cues: words such as NBA, player, and basketball indicate the sports category, while terrible, boring, and messing indicate negative sentiment and perfect, exciting, and moving indicate positive sentiment .\n\nThe paper explores three regularization terms: a term associated with neutral features, a maximum-entropy term for the class distribution, and a KL-divergence term between a reference class distribution and the predicted class distribution .\n\nThe paper's discussion refers to extremely unbalanced labeled features and notes that neutral features alone are not strong enough to handle them .\n\nThe paper suggests obtaining the class distribution by simple computation on the corpus or setting it roughly with domain expertise .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0975609756097561,
+      "rouge_l": 0.05673758865248227,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 17,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 49.168
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "scored": true,
+      "prediction": "The paper proposes three regularization terms on top of generalized expectation criteria: a regularization term associated with neutral features, a maximum-entropy-of-class-distribution regularization term, and a KL-divergence term between the reference and predicted class distributions .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.4666666666666667,
+      "rouge_l": 0.5675675675675675,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 24,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 11.012
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 23,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 22.135
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "scored": true,
+      "prediction": "The paper's automatic-identification experiment targets the five argument components of its modified Toulmin model: claim, premise, backing, rebuttal, and refutation .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.35294117647058826,
+      "rouge_l": 0.3076923076923077,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 22,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 14.82
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "scored": true,
+      "prediction": "The paper uses the same baseline as lang2011unsupervised, which the authors describe as having been shown to be difficult to outperform .\n\nThat baseline assigns a semantic role to a constituent based on its syntactic function, namely the dependency relation to its head .\n\nIn constructing the baseline, the most frequent syntactic functions each receive their own cluster, and the remaining syntactic functions are assigned to a final cluster .\n\nSince the CoNLL annotations contain 21 semantic roles in total, the paper uses 21 roles in both its model and the baseline .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.4628099173553719,
+      "rouge_l": 0.45714285714285713,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 23,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 10.055
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "scored": true,
+      "prediction": "The additional latent variables in the multilingual model are crosslingual latent variables (CLVs), which couple the per-language monolingual models and capture crosslingual semantic role patterns .\n\nA CLV is added as a parent of the two corresponding role variables when the head words of the arguments are aligned in parallel sentences .\n\nEvery predicate-tuple has its own inventory of CLVs, and each CLV is a multi-valued variable whose values define distributions over role labels for each language .\n\nThe number of CLVs for every predicate-tuple is induced from the data using a Chinese Restaurant Process .\n\nIn inference, the hidden variables to be predicted are the role labels and the CLVs, given the visible predicate, voice, and syntactic features of the identified arguments .",
+      "answer_f1": 0.14545454545454545,
+      "rouge_l": 0.15037593984962405,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 16,
+      "gold_sets": 2,
+      "mode": "augmented_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 13.937
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "scored": true,
+      "prediction": "The paper frames Wikipedia article quality assessment as covering readability and reliability criteria as well as completeness, topical coherence, and sufficient insight for readers .\n\nThe authors say their notion of data quality is consistent with the view that the quality of Web information is strictly connected to the scope for which one needs that information .\n\nThe authors report that leveraging the new domain-specific features is in line with the demand for article quality and improves classification results in multi-class assessment, especially for classes that other automatic approaches classify worst .\n\nThe medical-domain feature extraction identifies bio-medical entities in article text by matching n-grams against an extended dictionary, including approximate matches for variants such as plurals and entities separated by prepositions, articles, or conjunctions .\n\n**General background**\n\nIn general, technical terminology can reduce readability for lay readers, but specialized terms can also be necessary for precision; whether terminology is appropriate depends on the intended audience and use context.\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 12,
+      "gold_sets": 1,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 36.046
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 19,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 4.25
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "scored": true,
+      "prediction": "**General background**\n\nIn dual decomposition, also called Lagrangian relaxation, a coupling constraint between subproblems is relaxed with Lagrange multipliers and the subproblems are solved iteratively as part of optimization.\n\n**Paper evidence**\n\nThe paper trains separate English and Hindi parser models with MSTParser and uses those models during inference .\n\nThe dual decomposition algorithm enforces agreement between the two parse trees subject to the given word alignments .\n\nAgreement means that an English dependency edge between words i and i', when those words align to Hindi words j and j', should correspond to a Hindi dependency edge between j and j', and vice versa .\n\nThe score of a projected path is the sum of the scores of all edges in that path, and the optimization is solved by assuming one tree is given and maximizing the other tree together with its projected-path score .\n\nThe constraints in the Project procedure require the edges in the projected paths from the classifiers and the predicted trees to be in agreement .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.31958762886597936,
+      "rouge_l": 0.1981981981981982,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 14,
+      "gold_sets": 1,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 30.053
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "scored": true,
+      "prediction": "The dataset is split into standard training, development, and test files .\n\nEach data file contains complete dialogs enriched with natural-language-understanding outputs that were used during data collection .\n\nAn answer was labeled correct by annotators only when it was evident that it pointed to the same Freebase entity present in SimpleQuestions for that question .\n\nThe authors state that they collected the dataset to fill the gap of available public datasets for interactive learning and to enable training interactively learned policies through simulated interaction with users .\n\nThe main purpose of the dataset is to enable interactive learning using the proposed steps and to evaluate how different systems perform on that task .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.21768707482993196,
+      "rouge_l": 0.13253012048192772,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 21,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 24.079
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 13,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 7.801
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 23,
+      "gold_sets": 1,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 14.384
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "scored": true,
+      "prediction": "SERA (Summarization Evaluation by Relevance Analysis) measures the content relevance between a system-generated summary and the corresponding human-written gold-standard summaries .\n\nAt a high level, SERA indirectly evaluates that content relevance using information retrieval rather than relying only on direct lexical overlap .\n\nFor this retrieval, SERA first constructs an index from a set of articles in the same domain as the summarization task .\n\nSERA treats the scientific articles as documents and ranks them according to their relatedness to a given summary .\n\nFor a given system-summary and gold-summary pair, similar rankings of the retrieved articles suggest that the summaries are semantically related and that the system summary is of higher quality .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.23255813953488372,
+      "rouge_l": 0.21935483870967742,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 16,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 17.8
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 17,
+      "gold_sets": 1,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 7.974
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "scored": true,
+      "prediction": "The word-level comparison model is the paper's own word-level model, used as an alternative to the character-level model for constructing embeddings of questions, entities, and predicates .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.046511627906976744,
+      "rouge_l": 0.07547169811320753,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 14,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 34.418
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "scored": true,
+      "prediction": "The framework captures two main debating strategies—promoting one's own points and attacking the opponents' points—and tracks their relative usage over the course of the debate .\n\nIt distinguishes talking points, which participants hold before the interaction and which can be identified from opening statements, from discussion points introduced spontaneously during the discussion .\n\nIn the Flow* feature-selection setting, the features selected most often were the number of discussion points adopted (positive regression coefficient), recall of talking points during the discussion round (negative coefficient), and the drop in usage of one's own talking points from introduction to discussion (positive coefficient) .\n\nThe authors interpret the importance of these selected features as focusing on interaction between teams and suggesting that audiences tend to favor debating strategies that emphasize the discussion .\n\nThey separately use debater-verbosity baselines—number of words uttered and number of turns taken by each side—to test whether results are simply explained by how much each side speaks .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.08917197452229299,
+      "rouge_l": 0.10989010989010987,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 17,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 48.828
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "scored": true,
+      "prediction": "The study used transcripts and results from the public debate series Intelligence Squared Debates, abbreviated IQ2, which follows an Oxford-style debate format .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.1875,
+      "rouge_l": 0.2,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 16,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 6.01
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "scored": true,
+      "prediction": "For evaluating the learned Ukrainian-to-Russian transformation matrix, the authors used the ratio of correct \"translations\" (matches) as the evaluation measure .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.26666666666666666,
+      "rouge_l": 0.21621621621621626,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 18,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 18.088
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "scored": true,
+      "prediction": "The paper presents a spammer classification approach based on Latent Dirichlet Allocation (LDA), a topic model, and extracts local and global information from topic distribution patterns .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 8,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 14.941
+    },
+    {
+      "system": "basic_rag",
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "scored": true,
+      "prediction": "Benchmark quality is generally assessed by factors such as representativeness, label reliability, dataset size, and transparent preprocessing; a dataset being public or widely used does not by itself establish high quality.\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.16666666666666666,
+      "rouge_l": 0.16,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 21,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 17.566
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1503.00841",
+      "question_id": "50be4a737dc0951b35d139f51075011095d77f2a",
+      "scored": true,
+      "prediction": "The paper's own method proposes three regularization terms on top of generalized expectation criteria .\n\nIt also describes constraining the predicted class distribution on unlabeled data as a way to prevent the model from drifting from the desired direction .\n\nIt uses neutral features—the most frequent words after stop-word removal—with uniformly distributed reference distributions .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.08571428571428572,
+      "rouge_l": 0.07407407407407407,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 9,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 25.686
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1503.00841",
+      "question_id": "6becff2967fe7c5256fe0b00231765be5b9db9f1",
+      "scored": true,
+      "prediction": "The paper describes constraining the predicted class distribution on unlabeled data as another way to prevent the model from drifting from the desired direction .\n\nThe paper defines neutral features as the most frequent words after removing stop words, with uniformly distributed reference distributions .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.21212121212121213,
+      "rouge_l": 0.1282051282051282,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 4,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 12.543
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1601.02403",
+      "question_id": "2cd37743bcc7ea3bd405ce6d91e79e5339d7642e",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 8,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 10.289
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1601.02403",
+      "question_id": "eac9dae3492e17bc49c842fb566f464ff18c049b",
+      "scored": true,
+      "prediction": "The paper describes its machine-learning experiments as aiming to identify argument components in noisy, user-generated Web discourse .\n\n**General background**\n\nIn argumentation mining generally, argument components are often analyzed as claims, meaning the standpoint being argued for, and premises, meaning the reasons or evidence offered in support of a claim.\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.06557377049180328,
+      "rouge_l": 0.029850746268656716,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 5,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 11.45
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.01514",
+      "question_id": "6bf5620f295b5243230bc97b340fae6e92304595",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0816326530612245,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 4,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 6.34
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.01514",
+      "question_id": "4986f420884f917d1f60d3cea04dc8e64d3b5bf1",
+      "scored": true,
+      "prediction": "The multilingual model adds crosslingual latent variables (CLVs) to copies of the monolingual model in order to couple the monolingual models across languages .\n\nThe CLVs are generated with a Chinese Restaurant Process, allowing the number of CLVs for every predicate-tuple to be induced from the data .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.11538461538461539,
+      "rouge_l": 0.09836065573770492,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 5,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 11.0
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.01987",
+      "question_id": "6a633811019e9323dc8549ad540550d27aa6d972",
+      "scored": true,
+      "prediction": "In the paper's classification experiments, adding the Domain Informativeness feature made classification slightly worse for C and FA articles but better for the other four classes .\n\nThe authors extracted bio-medical entities from the Wikipedia medical articles with an n-gram-based technique .\n\n**Research analysis and suggestions**\n\nThe reported result concerns a Domain Informativeness feature and biomedical-entity extraction, not a direct measure of jargon as unexplained or audience-inappropriate specialist language.\n\n**General background**\n\nMedical writing often needs technical terms for precision, and article quality depends on whether those terms are appropriate and explained, not merely on whether they are present.\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 7,
+      "gold_sets": 1,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 36.888
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.08594",
+      "question_id": "9cf070d6671ee4a6353f79a165aa648309e01295",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 8,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 4.517
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.08594",
+      "question_id": "87bc6f83f7f90df3c6c37659139b92657c3f7a38",
+      "scored": true,
+      "prediction": "In the paper's bilingual PP-attachment approach, cross-language parse agreement is enforced as a constraint within a dual-decomposition algorithm, and alignments from parallel data are used to correct prepositional attachment in one language with information from the other .\n\nThe algorithm's input is a parallel English-Hindi sentence pair with its word alignments .\n\nThe authors use an iterative Coordinate Descent algorithm (Algorithm 1) that calls the Project Algorithm until convergence .\n\nThe classifiers used are perceptrons trained on separate annotated data .\n\n**General background**\n\nAs a general principle, enforcing agreement between parse trees in different languages requires a mapping between the languages, typically through word alignments, so that a constituent or attachment choice in one language can be linked to corresponding material in the other and checked for structural compatibility.\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.2125,
+      "rouge_l": 0.1595744680851064,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 5,
+      "gold_sets": 1,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 28.181
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.09631",
+      "question_id": "455d4ef8611f62b1361be4f6387b222858bb5e56",
+      "scored": true,
+      "prediction": "The paper states that those dialogs were annotated with expert annotators and published under the Creative Commons 4.0 BY-SA license on lindat .\n\nThe paper also notes that a simulated user's answer can be incorrect because human users naturally made mistakes .\n\n**Research analysis and suggestions**\n\nThe supplied evidence establishes expert annotation and public release of the dialogs, and indicates that human users were involved, but it does not specify the original elicitation or collection procedure for the dialogs.",
+      "answer_f1": 0.11320754716981132,
+      "rouge_l": 0.14516129032258066,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 12,
+      "gold_sets": 2,
+      "mode": "augmented_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 13.788
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1603.09631",
+      "question_id": "bc16ce6e9c61ae13d46970ebe6c4728a47f8f425",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 8,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 5.954
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.00400",
+      "question_id": "c49ee6ac4dc812ff84d255886fd5aff794f53c39",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 5,
+      "gold_sets": 1,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 18.53
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.00400",
+      "question_id": "3f856097be2246bde8244add838e83a2c793bd17",
+      "scored": true,
+      "prediction": "The excerpt describes content relevance as measured indirectly through information retrieval: the candidate summary and the human gold-standard summary are used as search queries, and the overlap of the articles retrieved for them is compared .\n\nFor this comparison, the method builds an index from scientific articles in the same domain, treats those articles as documents, and ranks them by relatedness to each summary .\n\nA larger overlap in retrieved results, or more similar rankings of retrieved articles for the system and gold summaries, is interpreted as higher content relevance and higher summary quality with respect to the gold standard .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.2975206611570248,
+      "rouge_l": 0.2714285714285714,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 6,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 15.003
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.00727",
+      "question_id": "784ce5a983c5f2cc95a2c60ce66f2a8a50f3636f",
+      "scored": true,
+      "prediction": "The paper reports that its approach significantly improved state-of-the-art accuracy on the SimpleQuestions benchmark while using much less data than previous work .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 10,
+      "gold_sets": 1,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 6.851
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.00727",
+      "question_id": "7705dd04acedaefee30d8b2c9978537afb2040dc",
+      "scored": true,
+      "prediction": "The provided evidence does not name any specific word-level or character-level model baselines used in the paper's experiments .\n\n**General background**\n\nA baseline is a reference model against which a new system's performance is compared.\n\n**Paper evidence**\n\nThe excerpt states that most existing approaches use word-level embeddings to encode entities and predicates, and therefore may suffer from the out-of-vocabulary problem when they encounter unseen words at test time .\n\nThe excerpt states that such word-level approaches often rely on significant data augmentation from sources such as Paralex, which contains 18 million question-paraphrase pairs, to have sufficient examples for each word .\n\nThe excerpt states that gated-feedback LSTMs on top of character-level embeddings can capture long-term dependencies in language modeling .\n\nThe paper reports that its approach improved state-of-the-art accuracy on the SimpleQuestions benchmark significantly while using much less data than previous work .\n\nThe paper says a character-level model can identify entities whose English aliases were never seen in training, such as phrenology .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.024096385542168676,
+      "rouge_l": 0.030456852791878174,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 8,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 22.354
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.03114",
+      "question_id": "26327ccebc620a73ba37a95aabe968864e3392b2",
+      "scored": true,
+      "prediction": "The paper states that its goal is limited to understanding which of the conversation-flow features the authors developed carry predictive power .\n\nThe methodology is designed to track how ideas flow between participants throughout a debate .\n\nAmong the flow features selected most often in the Flow* setting are the number of discussion points adopted (with positive regression coefficients), the recall of talking points during the discussion round (negative coefficients), and the drop in usage of own talking points from introduction to discussion (positive coefficients) .\n\nThe authors treat the relative importance of these features, which focus on interaction between teams, as suggesting that audiences tend to favor debating strategies that emphasize the discussion .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.11864406779661017,
+      "rouge_l": 0.11594202898550725,
+      "recall_at_5": 0.5,
+      "retrieved_paragraphs": 9,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 9.612
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.03114",
+      "question_id": "ababb79dd3c301f4541beafa181f6a6726839a10",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 7,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 7.321
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.05372",
+      "question_id": "aefa333b2cf0a4000cd40566149816f5b36135e7",
+      "scored": true,
+      "prediction": "The available sources do not support a specific conclusion.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 13,
+      "gold_sets": 2,
+      "mode": "no_evidence",
+      "fallback_reason": null,
+      "elapsed_seconds": 11.314
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.08504",
+      "question_id": "dac087e1328e65ca08f66d8b5307d6624bf3943f",
+      "scored": true,
+      "prediction": "The paper's abstract presents a novel spammer classification approach based on Latent Dirichlet Allocation (LDA), described as a topic model, and says the approach extracts local and global information from topic distribution patterns .\n\nThe abstract reports that the proposed method was tested on one benchmark dataset and one self-collected dataset and outperformed other state-of-the-art methods in average F1-score .\n\nThe paper states that spammers and legitimate users show different interests on some topics, such as commercial and weather topics .\n\nLDA is an unsupervised topic model .\n\nSome specific claims could not be confirmed from the available evidence.",
+      "answer_f1": 0.0,
+      "rouge_l": 0.0,
+      "recall_at_5": 1.0,
+      "retrieved_paragraphs": 4,
+      "gold_sets": 2,
+      "mode": "partial_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 13.476
+    },
+    {
+      "system": "researchwiki",
+      "paper": "1604.08504",
+      "question_id": "a1645d0ba50e4c29f0feb806521093e7b1459081",
+      "scored": true,
+      "prediction": "The paper's abstract reports evaluating the proposed LDA-based spammer classifier on one benchmark dataset and one self-collected dataset, and says it outperforms other state-of-the-art methods on averaged F1-score .\n\n**Research analysis and suggestions**\n\nThe supplied evidence does not give the benchmark dataset's name, source, size, label construction, or collection period, so the benchmark cannot be identified from the provided material.\n\n**Paper evidence**\n\nThe paper reports using scikit-learn and 10-fold cross-validation to test each classification algorithm .\n\n**Research analysis and suggestions**\n\nThat cross-validation protocol describes how models were evaluated, not how the dataset was constructed or validated, so by itself it is not evidence that the benchmark's quality is high.\n\nThe available evidence contains no reported dataset-quality assessment, annotation agreement, label-noise analysis, or external gold-standard comparison, so it does not support a conclusion that the benchmark dataset's quality is high.",
+      "answer_f1": 0.06015037593984962,
+      "rouge_l": 0.04938271604938272,
+      "recall_at_5": 0.0,
+      "retrieved_paragraphs": 3,
+      "gold_sets": 2,
+      "mode": "augmented_answer",
+      "fallback_reason": null,
+      "elapsed_seconds": 14.519
+    }
+  ],
+  "papers": {
+    "basic": [
+      {
+        "paper": "1503.00841",
+        "source_id": "a59e5354d4f5837c37255d32982c42c9e4970698bb7f4255473314a8623ac3a2",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Robustly Leveraging Prior Knowledge in Text Classification"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.187
+      },
+      {
+        "paper": "1601.02403",
+        "source_id": "a1aa40b33492c5239c1077cf0d72886ce6fb6948bad5be0b9fb086147040c726",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Argumentation Mining in User-Generated Web Discourse"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.21
+      },
+      {
+        "paper": "1603.01514",
+        "source_id": "a9773123bb7d6c29468c99316dbcfbd634c88cdb23a205f572f18b4ff15d78fd",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "A Bayesian Model of Multilingual Unsupervised Semantic Role Induction"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.186
+      },
+      {
+        "paper": "1603.01987",
+        "source_id": "1875e84b61096ac09acfc60de52d684d5f25e75833988e8d8303d378f52853a1",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "A matter of words: NLP for quality evaluation of Wikipedia medical articles"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.232
+      },
+      {
+        "paper": "1603.08594",
+        "source_id": "11b15b11c07140886f311900070b4bb7a8d6d83e4ae93f3b0aa2794881b269f0",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Prepositional Attachment Disambiguation Using Bilingual Parsing and Alignments"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.24
+      },
+      {
+        "paper": "1603.09631",
+        "source_id": "3a452e798e031ce24d648e6328fbe7c28a19052d1f0455dedebf53a3dee99f87",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Data Collection for Interactive Learning through the Dialog"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.274
+      },
+      {
+        "paper": "1604.00400",
+        "source_id": "69e35824ca421ad115b0fe06a693a695edd2a79021c2f45a39e14a8b75438890",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Revisiting Summarization Evaluation for Scientific Articles"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.31
+      },
+      {
+        "paper": "1604.00727",
+        "source_id": "a3a9318a77b97ec2186008f27e7bae68bcaeeaba7f3445d4ae1043233373599e",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Character-Level Question Answering with Attention"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.33
+      },
+      {
+        "paper": "1604.03114",
+        "source_id": "83555b932598c202ebf3f19bb72e8998b438645758784abc746a9b5356981d62",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Conversational flow in Oxford-style debates"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.347
+      },
+      {
+        "paper": "1604.05372",
+        "source_id": "6c06ebf7e64a77c1676baf892b90cc13292d5e11133e596c76b5a47e842a640d",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Clustering Comparable Corpora of Russian and Ukrainian Academic Texts: Word Embeddings and Semantic Fingerprints"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.37
+      },
+      {
+        "paper": "1604.08504",
+        "source_id": "f55fa3238ed0bb1f2fc4bcdcaa3831a58bb93681d581bcd8d04bcd9007a3143b",
+        "status": {
+          "extraction_mode": "basic",
+          "paper_pages": 1,
+          "entity_pages": 0,
+          "page_titles": [
+            "Detecting\"Smart\"Spammers On Social Network: A Topic Model Approach"
+          ],
+          "claim_summary": {}
+        },
+        "elapsed_seconds": 0.386
+      }
+    ],
+    "researchwiki": [
+      {
+        "paper": "1503.00841",
+        "source_id": "a59e5354d4f5837c37255d32982c42c9e4970698bb7f4255473314a8623ac3a2",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "9 commonly used text classification datasets",
+            "movie dataset",
+            "LDA",
+            "neutral features",
+            "Generalized Expectation Criteria",
+            "KL divergence",
+            "GE-FL",
+            "maximum entropy",
+            "Robustly Leveraging Prior Knowledge in Text Classification",
+            "generalized expectation criteria",
+            "Text Classification",
+            "prior knowledge incorporation",
+            "Natural Language Processing"
+          ],
+          "claim_summary": {
+            "insufficient": 7,
+            "pending_review": 35,
+            "supported": 23
+          }
+        },
+        "elapsed_seconds": 39.137
+      },
+      {
+        "paper": "1601.02403",
+        "source_id": "a1aa40b33492c5239c1077cf0d72886ce6fb6948bad5be0b9fb086147040c726",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Toulmin",
+            "Debatepedia",
+            "new gold standard corpus",
+            "gold data persuasive",
+            "BIO encoding",
+            "probabilistic confusion matrix",
+            "Krippendorff's unitized alpha",
+            "multi-class SVM",
+            "CRFs",
+            "convolution kernel methods",
+            "Argumentation Mining in User-Generated Web Discourse",
+            "argumentation mining",
+            "annotation studies"
+          ],
+          "claim_summary": {
+            "insufficient": 39,
+            "pending_review": 193,
+            "supported": 36
+          }
+        },
+        "elapsed_seconds": 164.806
+      },
+      {
+        "paper": "1603.01514",
+        "source_id": "a9773123bb7d6c29468c99316dbcfbd634c88cdb23a205f572f18b4ff15d78fd",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Europarl",
+            "CoNLL 2009",
+            "Bayesian model for unsupervised SRL",
+            "Syntactic function baseline",
+            "Chinese Restaurant Process",
+            "Bayesian model of semantic role induction",
+            "Bayesian model of unsupervised semantic role induction",
+            "Cross-lingual latent variables (CLVs)",
+            "A Bayesian Model of Multilingual Unsupervised Semantic Role Induction",
+            "Semantic Role Labeling",
+            "Bayesian Models",
+            "Unsupervised Semantic Role Induction",
+            "Semantic Role Induction"
+          ],
+          "claim_summary": {
+            "insufficient": 17,
+            "pending_review": 37,
+            "supported": 15
+          }
+        },
+        "elapsed_seconds": 38.461
+      },
+      {
+        "paper": "1603.01987",
+        "source_id": "1875e84b61096ac09acfc60de52d684d5f25e75833988e8d8303d378f52853a1",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Wikipedia Medicine Portal",
+            "sampled dataset",
+            "WikiProject Medicine",
+            "Domain Informativeness",
+            "F-Measure",
+            "InfoBoxNormSize",
+            "n-gram-based technique",
+            "Natural Language Processing",
+            "Category",
+            "A matter of words: NLP for quality evaluation of Wikipedia medical articles",
+            "Medical domain",
+            "Text Classification",
+            "Natural Language Processing"
+          ],
+          "claim_summary": {
+            "insufficient": 7,
+            "pending_review": 47,
+            "supported": 19
+          }
+        },
+        "elapsed_seconds": 59.881
+      },
+      {
+        "paper": "1603.08594",
+        "source_id": "11b15b11c07140886f311900070b4bb7a8d6d83e4ae93f3b0aa2794881b269f0",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Hindi-English Tourism parallel corpus",
+            "Hindi Dependency Treebank",
+            "Penn Treebank",
+            "ILCI English-Hindi Tourism parallel corpus",
+            "Coordinate Descent",
+            "MSTParser",
+            "Perceptron",
+            "Dual Decomposition",
+            "Project Algorithm",
+            "Prepositional Attachment Disambiguation Using Bilingual Parsing and Alignments",
+            "Bilingual Parsing",
+            "PP-attachment disambiguation",
+            "Dual Decomposition"
+          ],
+          "claim_summary": {
+            "insufficient": 8,
+            "pending_review": 48,
+            "supported": 9
+          }
+        },
+        "elapsed_seconds": 43.482
+      },
+      {
+        "paper": "1603.09631",
+        "source_id": "3a452e798e031ce24d648e6328fbe7c28a19052d1f0455dedebf53a3dee99f87",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 9,
+          "page_titles": [
+            "Simple questions",
+            "collected dataset",
+            "Answer Extraction Accuracy",
+            "interactive learning",
+            "Efficiency Score",
+            "Data Collection for Interactive Learning through the Dialog",
+            "Dialog Systems",
+            "Knowledge Base Question Answering",
+            "Question Answering",
+            "Interactive Learning"
+          ],
+          "claim_summary": {
+            "insufficient": 4,
+            "pending_review": 28,
+            "supported": 13
+          }
+        },
+        "elapsed_seconds": 31.473
+      },
+      {
+        "paper": "1604.00400",
+        "source_id": "69e35824ca421ad115b0fe06a693a695edd2a79021c2f45a39e14a8b75438890",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "TAC 2014 summarization track benchmark",
+            "TAC 2014 scientific summarization dataset",
+            "PubMed open access subset",
+            "Pyramid",
+            "ROUGE",
+            "Keywords (KW) query reformulation",
+            "Query reformulation",
+            "Sera",
+            "Discounting",
+            "Revisiting Summarization Evaluation for Scientific Articles",
+            "Scientific summarization",
+            "Automatic Summarization Evaluation",
+            "Summarization Evaluation"
+          ],
+          "claim_summary": {
+            "insufficient": 15,
+            "pending_review": 98,
+            "supported": 30
+          }
+        },
+        "elapsed_seconds": 63.491
+      },
+      {
+        "paper": "1604.00727",
+        "source_id": "a3a9318a77b97ec2186008f27e7bae68bcaeeaba7f3445d4ae1043233373599e",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "SimpleQuestions",
+            "FB2M",
+            "FB5M",
+            "WebQuestions",
+            "attention-based LSTM decoder",
+            "LSTM-based decoder",
+            "LSTM-based question encoder",
+            "gated-feedback LSTM",
+            "pairwise semantic relevance function",
+            "temporal CNN",
+            "Character-Level Question Answering with Attention",
+            "Knowledge Base Question Answering",
+            "Question Answering"
+          ],
+          "claim_summary": {
+            "insufficient": 11,
+            "pending_review": 63,
+            "supported": 21
+          }
+        },
+        "elapsed_seconds": 58.537
+      },
+      {
+        "paper": "1604.03114",
+        "source_id": "83555b932598c202ebf3f19bb72e8998b438645758784abc746a9b5356981d62",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Intelligence Squared Debates (IQ2)",
+            "logistic regression",
+            "leave-one-out (LOO) cross-validation",
+            "log-odds ratio with z-scores",
+            "univariate feature selection",
+            "Flow features",
+            "Audience features",
+            "Conversational flow in Oxford-style debates",
+            "debate analysis",
+            "argumentation mining",
+            "argumentation strategies",
+            "computational social science",
+            "conversational flow"
+          ],
+          "claim_summary": {
+            "insufficient": 8,
+            "pending_review": 38,
+            "supported": 17
+          }
+        },
+        "elapsed_seconds": 39.617
+      },
+      {
+        "paper": "1604.05372",
+        "source_id": "6c06ebf7e64a77c1676baf892b90cc13292d5e11133e596c76b5a47e842a640d",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "test set",
+            "bilingual Ukrainian-Russian noun dictionary",
+            "Russian and Ukrainian academic texts",
+            "Russian corpora",
+            "Continuous Bag-of-Words (CBOW)",
+            "CBOW",
+            "normal equation",
+            "Continuous SkipGram",
+            "semantic fingerprints",
+            "linear transformation matrix",
+            "Clustering Comparable Corpora of Russian and Ukrainian Academic Texts: Word Embeddings and Semantic Fingerprints",
+            "word embeddings",
+            "cross-lingual document clustering"
+          ],
+          "claim_summary": {
+            "insufficient": 16,
+            "pending_review": 54,
+            "supported": 3
+          }
+        },
+        "elapsed_seconds": 40.865
+      },
+      {
+        "paper": "1604.08504",
+        "source_id": "f55fa3238ed0bb1f2fc4bcdcaa3831a58bb93681d581bcd8d04bcd9007a3143b",
+        "status": {
+          "extraction_mode": "deep",
+          "paper_pages": 1,
+          "entity_pages": 12,
+          "page_titles": [
+            "Honeypot dataset",
+            "Social Honeypot Dataset",
+            "Weibo Dataset",
+            "Weibo",
+            "LOSS",
+            "Adaboost",
+            "Local Outlier Standard Score",
+            "Random Forests",
+            "Global Outlier Standard Score",
+            "GOSS",
+            "Detecting\"Smart\"Spammers On Social Network: A Topic Model Approach",
+            "spammer detection",
+            "social network"
+          ],
+          "claim_summary": {
+            "insufficient": 15,
+            "pending_review": 40,
+            "supported": 19
+          }
+        },
+        "elapsed_seconds": 43.17
+      }
+    ]
+  },
+  "usage": {
+    "connectivity_check": {
+      "requests": 1,
+      "prompt_tokens": 38,
+      "completion_tokens": 48,
+      "total_tokens": 86
+    },
+    "direct": {
+      "requests": 20,
+      "prompt_tokens": 2219,
+      "completion_tokens": 29469,
+      "total_tokens": 31688
+    },
+    "basic_ingest": {
+      "requests": 0,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0
+    },
+    "basic_rag": {
+      "requests": 40,
+      "prompt_tokens": 104459,
+      "completion_tokens": 47413,
+      "total_tokens": 151872
+    },
+    "researchwiki_ingest": {
+      "requests": 72,
+      "prompt_tokens": 193944,
+      "completion_tokens": 122042,
+      "total_tokens": 315986
+    },
+    "researchwiki": {
+      "requests": 40,
+      "prompt_tokens": 52712,
+      "completion_tokens": 39219,
+      "total_tokens": 91931
+    }
+  },
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "repository_fingerprint": {
+    "before": {
+      "data/researchwiki.db": {
+        "size": 30973952,
+        "mtime_ns": 1796002960150362725
+      },
+      "wiki/manifest.json": {
+        "size": 2033351,
+        "mtime_ns": 1796002955629158021
+      }
+    },
+    "after": {
+      "data/researchwiki.db": {
+        "size": 30973952,
+        "mtime_ns": 1796002960150362725
+      },
+      "wiki/manifest.json": {
+        "size": 2033351,
+        "mtime_ns": 1796002955629158021
+      }
+    }
+  },
+  "connectivity_check": {
+    "received_text": true
+  },
+  "metrics": {
+    "direct": {
+      "scored": 20,
+      "recall_at_5": {
+        "n": 0,
+        "mean": null
+      },
+      "answer_f1": {
+        "n": 20,
+        "mean": 0.1117
+      },
+      "rouge_l": {
+        "n": 20,
+        "mean": 0.1085
+      }
+    },
+    "basic_rag": {
+      "scored": 20,
+      "recall_at_5": {
+        "n": 20,
+        "mean": 0.55
+      },
+      "answer_f1": {
+        "n": 20,
+        "mean": 0.1526
+      },
+      "rouge_l": {
+        "n": 20,
+        "mean": 0.1426
+      }
+    },
+    "researchwiki": {
+      "scored": 20,
+      "recall_at_5": {
+        "n": 20,
+        "mean": 0.375
+      },
+      "answer_f1": {
+        "n": 20,
+        "mean": 0.0652
+      },
+      "rouge_l": {
+        "n": 20,
+        "mean": 0.0592
+      }
+    }
+  },
+  "finished_at": "2026-11-30T03:48:41+00:00",
+  "repository_unchanged": true
+}
