@@ -10,7 +10,7 @@ from .paper_reading import paper_sections
 _GUIDANCE = {
     "methods": "Lead with the research problem and the proposed framework. Explain how each main component operates and why its output is needed. Close with the distinctive design.",
     "module": "Focus on the requested component: its inputs, operations, outputs and role in the model. Mention the overall framework only as necessary.",
-    "detailed": "Explain motivation, architecture, component mechanisms, loss/training and experimental findings, in that order where supported.",
+    "detailed": "Explain motivation, architecture, component mechanisms, loss/training, experimental findings and author-stated limitations or conclusions, in that order where supported. A passage marked Unclassified original or related work is not proof that a technique is the paper's own contribution. If a section or detail is missing, say so rather than inferring it.",
     "experiments": "Describe the evaluation task and protocols, main comparison, and ablations; preserve baselines, metrics and experimental conditions.",
     "limitations": "Separate limitations acknowledged by the authors from your own tentative methodological assessment.",
     "transfer": "Explain the source mechanism first; distinguish your proposed adaptation, assumptions and validation experiment from the authors' findings.",
@@ -228,7 +228,7 @@ def finish_reading(events, config, question, target, outline, scope, options, ll
         answer["answer"] = reading_body(answer["statements"], answer["sources"], outline, question, language)
         if missing_after:
             prefix = (
-                "尚缺少可核验的机制说明"
+                ("尚缺少可核验的章节说明" if outline.get("intent") == "detailed" else "尚缺少可核验的机制说明")
                 if language.lower().startswith("zh")
                 else "Sections still missing a verified explanation"
             )

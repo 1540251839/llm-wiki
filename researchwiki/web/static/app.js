@@ -1691,7 +1691,7 @@ function askPayload(question) {
   const history = prior?.turn_history ? [...prior.turn_history, {question: prior.question}].slice(-6) : stored;
   if (state.askAnchor && state.askHistory.some(item => item.conversation_id === state.askConversation && item.created_at > state.askAnchor))
     state.askConversation = crypto.randomUUID();
-  return {question, research_mode: $("#ask-research-mode")?.value || "normal", answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
+  return {question, research_mode: "auto", answer_policy: $("#ask-policy").value, evidence_scope: $("#ask-evidence-scope").value,
     ...($("#ask-evidence-scope").value === "hybrid" && $("#ask-strategy")?.value ? {evidence_strategy: $("#ask-strategy").value} : {}),
     ...($("#ask-evidence-selection")?.dataset.changed ? {evidence_selection: $("#ask-evidence-selection").checked} : {}),
     ...($("#ask-sufficiency")?.value ? {evidence_sufficiency: $("#ask-sufficiency").value} : {}),
@@ -1704,7 +1704,7 @@ function sufficiencyMarkup(value) {
   const reports = value.evidence_sufficiency_passes?.length ? value.evidence_sufficiency_passes : (value.evidence_sufficiency ? [value.evidence_sufficiency] : []);
   if (!reports.length) return "";
   const labels = {direct_candidate:"有直接候选",partial:"部分依据",missing:"缺少依据",uncertain:"待判断",not_supported:"模型未找到直接依据"};
-  const semantic = {not_requested:"规则判断",completed:"规则与模型判断",failed:"模型判断失败，保留规则诊断",invalid_format:"模型结果格式无效",unavailable:"模型不可用，保留规则诊断",disabled_for_deep_budget:"深度分析沿用规则，不增加模型请求",no_evidence:"无可评估原文",diagnostic_unavailable:"诊断不可用"};
+  const semantic = {not_requested:"规则判断",completed:"规则与模型判断",failed:"模型判断失败，保留规则诊断",invalid_format:"模型结果格式无效",unavailable:"模型不可用，保留规则诊断",disabled_for_deep_budget:"智能体协同沿用规则，不增加模型请求",no_evidence:"无可评估原文",diagnostic_unavailable:"诊断不可用"};
   const valid = new Set((value.sources || []).map(s=>Number(s.citation_index)));
   const parts = reports.map((report,i)=>{
     const rows=(report.slots||[]).map(s=>{
@@ -1779,7 +1779,6 @@ function renderAskHistory() {
     if (!item.conversation_id) item.conversation_id = state.askConversation;
     state.askAnchor = item.created_at;
     state.askSources = new Set(item.source_ids || []);
-    $("#ask-research-mode").value = item.request_options?.research_mode || item.result.research_mode || "normal";
     showResearchProgress(item.result);
     $("#ask-policy").value = item.request_options?.answer_policy || item.result.answer_policy || "grounded";
     $("#ask-policy").dataset.changed = "true";
@@ -1859,10 +1858,11 @@ async function submitQuestion(event, overrides = {}, retried = null) {
   // the questions preceding that turn, even if newer turns exist.
   const request = retried ? {answer_policy: retried.result?.answer_policy || "grounded", ...(retried.request_options || {}), question, conversation_id: retried.conversation_id,
     source_ids: retried.source_ids ?? null, history: retried.turn_history || []} : {...askPayload(question), ...overrides};
-  const deep = request.research_mode === "deep";
+  let deep = request.research_mode === "deep";
+  const auto = request.research_mode === "auto";
   const progress = {research_mode:deep ? "deep" : "normal", research_tasks:[]};
   showResearchProgress(progress);
-  if (deep) request.run_id = crypto.randomUUID();
+  if (deep || auto) request.run_id = crypto.randomUUID();
   state.researchRun = request.run_id || null;
   const requestId = ++state.askRequestId;
   const controller = new AbortController();
@@ -1875,7 +1875,7 @@ async function submitQuestion(event, overrides = {}, retried = null) {
   $("#evidence-count").textContent = "…";
   mode.textContent = "正在检索证据…";
   result.className = "answer empty-state";
-  result.textContent = "正在读取已支持 Wiki 与原文片段并组织答案…";
+  result.textContent = "正在判断科研任务、选择取证工具并组织答案…";
   try {
     const response = await fetch("/api/ask/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request), signal: controller.signal });
     if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(typeof payload.detail === "string" ? payload.detail : `HTTP ${response.status}`); }
@@ -1892,6 +1892,12 @@ async function submitQuestion(event, overrides = {}, retried = null) {
       if (!dataLines || requestId !== state.askRequestId) return;
       const payload = JSON.parse(dataLines);
       if (eventName === "status") {
+        if (auto && payload.stage === "research_route") {
+          deep = payload.route === "agents";
+          progress.research_mode = deep ? "deep" : "normal";
+          if (!deep) state.researchRun = null;
+          showResearchProgress(progress);
+        }
         if (deep) {
           if (payload.plan) progress.research_plan = payload.plan;
           if (payload.task) {
@@ -1918,7 +1924,7 @@ async function submitQuestion(event, overrides = {}, retried = null) {
       if (eventName === "result") {
         if (controller.signal.aborted) return;
         completed = true;
-        if (deep) showResearchProgress(payload);
+        if (deep || auto) showResearchProgress(payload);
         const turn = saveAnswer(question, payload, request, retried);
         renderAnswer(payload, result, mode, false, turn);
         if (!retried && input.value.trim() === question) input.value = "";
@@ -1970,7 +1976,7 @@ function showResearchProgress(value) {
   const coveragePanel = coverage
     ? `<details ${explained < papers.length ? "open" : ""}><summary>逐篇证据与回答覆盖 · ${explained}/${papers.length} 篇有核验结论</summary><ul>${coverage}</ul></details>`
     : "";
-  panel.innerHTML='<strong>深度科研分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '') + coveragePanel;
+  panel.innerHTML='<strong>多智能体协同分析</strong> · '+Number(count)+' 条证据'+(rows.length ? '<ul>'+rows.join('')+'</ul>' : '') + coveragePanel;
 }
 
 const graphColors = {
@@ -4045,14 +4051,13 @@ function bindEvents() {
   document.addEventListener("research-notes-changed", () => {
     $("#wiki-related-notes")?.dispatchEvent(new Event("refresh-notes"));
   });
-  $("#ask-research-mode").addEventListener("change",e=>{if(e.target.value==="normal")showResearchProgress({});});
   $("#ask-form").addEventListener("submit", submitQuestion);
   $("#claim-status").addEventListener("change", loadClaims);
   $("#ask-stop").addEventListener("click", () => {
     if (state.researchRun) fetch("/api/ask/runs/"+encodeURIComponent(state.researchRun)+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
     state.askController?.abort();
   });
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); $("#ask-research-mode").value="normal"; showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
   $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);

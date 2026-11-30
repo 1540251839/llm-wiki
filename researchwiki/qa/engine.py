@@ -140,7 +140,7 @@ def _wiki_sentences(content, compiled):
                 yield heading, sentence
 
 
-def _snippets(question: str, item: Dict[str, Any]) -> List[str]:
+def _snippets(question: str, item: Dict[str, Any], *, whole_read=False) -> List[str]:
     content = factual_text(str(item.get("context_excerpt") or item.get("content") or ""))
     kind = item.get("evidence_type")
     target = handling_target(question)
@@ -178,7 +178,13 @@ def _snippets(question: str, item: Dict[str, Any]) -> List[str]:
             # A verified typed intervention may match a Chinese question only through its translation.
             lexical = max(1.0, lexical)
         if kind == "raw_excerpt" and not lexical:
-            continue
+            if whole_read and "paper_section" in (item.get("retrieval_signals") or ()):
+                # A selected whole-paper request does not name every chapter
+                # or technical term. Complete original sentences in a verified
+                # section are eligible as excerpts, without inventing a summary.
+                lexical = 1.0
+            else:
+                continue
         score = lexical + sum(0.5 for term in terms if term in section)
         score += 4 * sum(any(term in section for term in group) for group in intent_terms)
         scored.append((score, index, sentence))
@@ -187,11 +193,11 @@ def _snippets(question: str, item: Dict[str, Any]) -> List[str]:
     return related if kind == "raw_excerpt" or related else [text for _, _, text in scored[:1]]
 
 
-def _local_result(question: str, included: List[Dict[str, Any]], stats: Dict[str, Any], fallback: Optional[str], llm: Optional[LLMClient]) -> Dict[str, Any]:
+def _local_result(question: str, included: List[Dict[str, Any]], stats: Dict[str, Any], fallback: Optional[str], llm: Optional[LLMClient], *, whole_read=False) -> Dict[str, Any]:
     claims, used_items = [], []
     papers = {}
     for item in included:
-        snippets = _snippets(question, item)
+        snippets = _snippets(question, item, whole_read=whole_read)
         if not snippets:
             continue
         used_items.append(item)
@@ -541,7 +547,8 @@ def _answer_events(question: str, results: List[Dict[str, Any]], llm: Optional[L
             message = f"模型已返回回答，其中 {missing} 条研究陈述缺少正文引用。"
         LOGGER.warning("QA generation fallback: %s%s", fallback, " / " + citation_issue if citation_issue else "")
         yield {"event": "reset", "data": {"reason": fallback, "message": message}}
-    result = _local_result(question, included, stats, fallback, llm)
+    result = _local_result(question, included, stats, fallback, llm,
+                           whole_read=(config.get("reading_plan") or {}).get("intent") == "detailed")
     if needs:
         result["evidence_needs"] = needs
     if fallback:

@@ -58,7 +58,7 @@ class AskTurn(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=2, max_length=4000)
-    research_mode: str = Field(default="normal", pattern="^(normal|deep)$")
+    research_mode: str = Field(default="normal", pattern="^(normal|deep|auto)$")
     run_id: Optional[UUID] = None
     answer_policy: Optional[str] = Field(default=None, pattern="^(augmented|grounded)$")
     top_k: Optional[int] = Field(default=None, ge=1, le=20)
@@ -1404,31 +1404,54 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         finally:
             release_research(run)
 
+    def dispatch_research(request):
+        if request.research_mode != "auto":
+            return ("agents", "explicit") if request.research_mode == "deep" else ("direct", "explicit")
+        from ..research.routing import research_route
+        return research_route(
+            request.question, source_ids=request.source_ids, evidence_scope=request.evidence_scope,
+            experiment_ids=request.experiment_ids, evidence_strategy=request.evidence_strategy,
+            evidence_selection=request.evidence_selection, semantic_verification=request.semantic_verification,
+            evidence_sufficiency=request.evidence_sufficiency,
+        )
+
+    def route_metadata(request, result, route, reason):
+        if request.research_mode == "auto":
+            result = {**result, "research_route": route, "research_route_reason": reason}
+        return result
+
     @app.post("/api/ask")
     async def ask(request: AskRequest, http: Request) -> Dict[str, Any]:
-        if request.research_mode == "deep":
+        route, reason = dispatch_research(request)
+        if route == "agents":
             run = begin_research(request)
             async for item in research_events(request, http, run):
                 if item["event"] == "result":
-                    return item["data"]
+                    return route_metadata(request, item["data"], route, reason)
                 if item["event"] == "error":
                     raise HTTPException(503, item["data"]["message"])
-            raise HTTPException(409, "深度科研分析已停止")
+            raise HTTPException(409, "协同科研分析已停止")
         result = await run_in_threadpool(do_ask_with_metadata, config, request.question, **request.options())
-        return _public_answer(config, result, request.question)
+        return _public_answer(config, route_metadata(request, result, route, reason), request.question)
 
     @app.post("/api/ask/stream")
     async def ask_stream(request: AskRequest, http: Request) -> StreamingResponse:
         def event(name: str, payload: Dict[str, Any]) -> str:
             return "event: " + name + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
 
-        if request.research_mode == "deep":
+        route, reason = dispatch_research(request)
+        route_status = {"stage": "research_route", "route": route, "reason": reason,
+                        "message": "正在规划智能体协同取证" if route == "agents" else "正在按问题选择科研取证工具"}
+        if route == "agents":
             run = begin_research(request)
 
             async def stream():
                 try:
+                    if request.research_mode == "auto":
+                        yield event("status", route_status)
                     async for item in research_events(request, http, run):
-                        yield event(item["event"], item["data"])
+                        payload = route_metadata(request, item["data"], route, reason) if item["event"] == "result" else item["data"]
+                        yield event(item["event"], payload)
                 finally:
                     release_research(run)
 
@@ -1439,10 +1462,14 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             )
 
         def generate() -> Iterator[str]:
+            if request.research_mode == "auto":
+                yield event("status", route_status)
             yield event("status", {"stage": "retrieval", "message": {"hybrid": "正在检索 Wiki 与原文证据", "wiki": "正在检索 Wiki 证据", "raw": "正在检索论文原文"}[request.evidence_scope]})
             try:
                 for item in do_answer_events(config, request.question, **request.options()):
                     payload = item["data"]
+                    if item["event"] == "result":
+                        payload = route_metadata(request, payload, route, reason)
                     if item["event"] in {"sources", "result"}:
                         payload = _public_answer(config, payload, request.question)
                     yield event(item["event"], payload)

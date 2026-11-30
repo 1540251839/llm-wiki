@@ -8,6 +8,7 @@ import re
 import unicodedata
 
 from .retrieval import _manifest_pages, _original_candidates, named_paper_scope, verified_document
+from .query import whole_paper_question
 
 _READ = (
     ("transfer", r"借鉴|迁移|应用到|adapt .* to|transfer to"),
@@ -43,6 +44,8 @@ _NUMBER = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*|[IVX]{1,4})[.)．]?(?:\s+(.+))?$"
 
 
 def reading_intent(question):
+    if whole_paper_question(question):
+        return "detailed"
     return next((name for name, pattern in _READ if re.search(pattern, question, re.I)), None)
 
 
@@ -58,7 +61,7 @@ def _title_line(line):
     )
 
 
-def sections(pages):
+def sections(pages, *, include_other=False):
     """Carry the heading across page breaks, keeping every slice in canonical page coordinates."""
     role, title = "other", ""
     for page in pages:
@@ -95,6 +98,8 @@ def sections(pages):
             if not name:
                 continue
             kind = next((k for k, pattern in _ROLE.items() if re.fullmatch(pattern, name, re.I)), None)
+            if not kind and re.fullmatch(r"(?:references(?: cited)?|bibliography|literature cited|参考文献)[\s:：.。]*", name, re.I):
+                kind = "end"
             # Authors often name the approach directly instead of using "Methods".
             if (
                 not kind
@@ -120,6 +125,10 @@ def sections(pages):
                 role, title = kind, name
             elif (number or markdown) and role in {"methods", "experiments", "limitations"}:
                 title = name
+            elif include_other and (number or markdown) and (not number or "." not in number[1]) and role in {"other", "intro", "overview", "conclusion"}:
+                # Keep unfamiliar top-level sections as unclassified original
+                # text, not as an invented method or introduction.
+                role, title = "other", name
             else:
                 continue
             content_start = offset + sum(len(line) for line in lines[i + 1 : skip])
@@ -128,8 +137,8 @@ def sections(pages):
         parts = [(0, 0, *inherited), *boundaries]
         for j, (_, start, category, heading) in enumerate(parts):
             end = parts[j + 1][0] if j + 1 < len(parts) else len(page.text)
-            if end > start and category not in {"other", "end"}:
-                yield page, start, end, category, heading
+            if end > start and category != "end" and (category != "other" or include_other):
+                yield page, start, end, category, heading or "Unclassified original"
 
 
 def _windows(page, start, end):
@@ -204,7 +213,7 @@ def resolve_reading_scope(db, plan, selected, history):
     scope = set(selected) if selected is not None else named or set()
     if named:
         scope.intersection_update(named)
-    intent = reading_intent(residual)
+    intent = "detailed" if whole_paper_question(residual, allow_implicit=bool(named or len(scope) == 1)) else reading_intent(residual)
     if len(scope) == 1 and intent:
         return {"source_id": next(iter(scope)), "intent": intent, "query": residual}, False
     return None, bool(intent and (singular or explicit_named and not scope))
@@ -230,7 +239,7 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
     query_terms = _terms(residual)
     groups = defaultdict(list)
     roles = {}
-    for page, start, end, role, heading in sections(doc.pages):
+    for page, start, end, role, heading in sections(doc.pages, include_other=intent == "detailed"):
         for a, b in _windows(page, start, end):
             body = page.text[a:b]
             words = _terms(body)
@@ -257,13 +266,18 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
         "module": ["methods", "overview"],
         "experiments": ["experiments", "overview"],
         "limitations": ["limitations", "conclusion", "methods"],
-        "detailed": ["methods", "experiments", "overview", "intro", "limitations"],
+        "detailed": ["overview", "intro", "methods", "experiments", "limitations", "conclusion"],
         "transfer": ["methods", "overview", "limitations", "conclusion"],
     }[intent]
+    if intent == "detailed" and not any(role == "methods" for role in roles.values()):
+        # Some publishers name the approach itself as a section, or have
+        # unrecognized layouts. Retain verified body passages as unclassified,
+        # not invented method sections. Reference sections are still excluded.
+        order = [*order, "other"]
     applicable = [h for h in groups if roles[h] in order]
-    if (
-        not applicable
-        or not any(roles[h] == order[0] for h in applicable)
+    if not applicable or (
+        intent != "detailed"
+        and not any(roles[h] == order[0] for h in applicable)
         and not (intent == "limitations" and any(roles[h] == "conclusion" for h in applicable))
     ):
         return None
@@ -301,9 +315,11 @@ def paper_sections(config, db, target, scope, *, targets=(), seen=(), limit=None
         headings = [h for h in sorted(headings, key=weights.get, reverse=True)
                     if not strongest or weights[h] >= max(1, strongest * 0.20)][:3]
     required = [h for h in headings if roles[h] == order[0]]
-    # For broad reading, budget seats for evaluation and motivation as well.
+    # For broad reading reserve evidence for motivation, mechanisms and
+    # evaluation, rather than requiring a recognized Methods heading first.
     if intent == "detailed":
-        required += [h for h in headings if roles[h] in {"experiments", "intro"}]
+        required = [h for h in headings if roles[h] in
+                    {"overview", "intro", "methods", "experiments", "limitations", "conclusion"}]
     if not required:
         required = headings[:1]
     if targets:

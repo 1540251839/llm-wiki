@@ -14,6 +14,12 @@ from researchwiki.qa.adaptive_reading import _paper_order
         ("这个呢？", "passage"),
         ("Bi-GCN 是怎么做的？", "section"),
         ("两篇论文的区别？", "section"),
+        ("分析这篇论文", "section"),
+        ("请介绍一下这篇文章", "section"),
+        ("这篇论文主要讲了什么？", "section"),
+        ("Analyze this paper", "section"),
+        ("分析这篇论文的准确率是多少？", "sentence"),
+        ("分析这篇论文的损失函数", "passage"),
     ],
 )
 def test_reading_granularity(question, depth):
