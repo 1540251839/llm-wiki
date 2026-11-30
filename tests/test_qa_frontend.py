@@ -26,6 +26,7 @@ const sandbox = {$, state, window:{}, AbortController, TextDecoder, Uint8Array,
   renderMarkdown:text=>text, renderEvidence(){}, bindCitations(){}, bindWikiLinks(){},
   verificationMarkup:()=>"", askPayload:question=>({question}), saveAnswer:(q,value)=>{saved.push(value); return {question:q};}};
 vm.createContext(sandbox);
+vm.runInContext(js.slice(js.indexOf("function sufficiencyMarkup("),js.indexOf("function verificationMarkup(")),sandbox);
 vm.runInContext(js.slice(js.indexOf("function answerPresentation("),js.indexOf("function renderEvidence(")),sandbox);
 vm.runInContext(js.slice(js.indexOf("async function submitQuestion("),js.indexOf("const graphColors")),sandbox);
 const result = $("#ask-result"), mode = $("#ask-mode"), phase = $("#ask-phases");
@@ -107,6 +108,16 @@ sandbox.fetch = async()=>({ok:true,body:new ReadableStream({start(c){
   sandbox.renderAnswer({mode:"clarification",answer:"请说明方法名称"},result,mode);
   assert.match(phase.innerHTML,/请补充问题/);
   assert.equal(mode.textContent,"问题澄清");
+
+  sandbox.renderAnswer({mode:"llm",answer:"结论 [1]",sources:[{citation_index:1}],evidence_sufficiency:{
+    mode:"rules",semantic_status:"not_requested",counts:{direct_candidate:1},slots:[{label:"方法机制",source_title:"<paper>",
+      status:"direct_candidate",citations:[1]}]}},result,mode);
+  assert.match(result.innerHTML,/科研证据充分性诊断/);
+  assert.match(result.innerHTML,/有直接候选/);
+  assert.match(result.innerHTML,/&lt;paper>/);
+  assert.match(result.innerHTML,/data-citation="1"/);
+  sandbox.renderAnswer({mode:"local_evidence",answer:"历史摘录"},result,mode,true);
+  assert.doesNotMatch(result.innerHTML,/科研证据充分性诊断/);
 
   const original = {question:"谣言检测用了哪些数据集",source_ids:["original-paper"],turn_history:[{question:"Earlier question"}],
     request_options:{evidence_scope:"wiki",evidence_strategy:"A3"},conversation_id:"original-thread",created_at:"old-date"};
