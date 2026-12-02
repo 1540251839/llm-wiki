@@ -1,3 +1,5 @@
 # Paper
 
-Generated sections are managed by ResearchWiki. Keep personal notes between the user-notes markers.
+以单篇论文为范围。人工笔记保存在 user-notes 标记之间。
+
+可选阅读字段包括研究背景、研究问题、核心思想、方法流程、创新点、实验结果、局限性。每项保留来源和精确原文位置。缺失字段留空。阅读解读标记待核验，事实区沿用 Claim 审核。

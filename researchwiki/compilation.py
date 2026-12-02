@@ -30,6 +30,8 @@ from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.routing import catalog_headings, select_wiki_entities
 from .wiki import refine
+from .wiki.applications import current_details, render_studies
+from .extraction.evidence import DETAIL_FIELDS
 from .wiki import synthesis as knowledge
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
@@ -540,6 +542,12 @@ class CompilationService:
                     ("模型提取的评价指标", paper.metrics),
                 ):
                     lines.extend(["## " + heading, "", *bullet_lines(values), ""])
+            details = list(current_details(source, spec))
+            if details:
+                lines.extend(["## 分项阅读（待核验）", ""])
+                lines.extend("- " + DETAIL_FIELDS["paper"][row["field"]] + "：" + literal(row["text"]) +
+                             " · " + link for row, link in details)
+                lines.append("")
             lines.extend(["## 原文摘要（Abstract）", "",
                           literal(paper.abstract or "原文未提取到摘要。"), "",
                           "## 关键词（原文）", "", *bullet_lines(paper.keywords), "",
@@ -589,30 +597,22 @@ class CompilationService:
             if spec.get("article"):
                 article_lines, spec["refined_evidence"] = refine.render(spec["article"], kind, len(claims), literal,
                     {source.source_id:source.paper.title for source,_,_ in contributors})
-                lines = ["# " + name, "", "<!-- pending-reading:start -->", "本库文献综合 · 已逐项核对所引原文。", "", *article_lines,
-                         "## 代表论文", "", *["- [["+source.paper.title+"]]" for source,_,_ in contributors], ""]
+                coverage = ("以下综合沿用已核对的 " + str(len(spec["article_sources"])) +
+                            " 篇论文。新增论文的用途单列于「所属论文与应用场景」。"
+                            if spec.get("article_sources") else "本库文献综合 · 已逐项核对所引原文。")
+                lines = ["# " + name, "", "<!-- pending-reading:start -->", coverage, "", *article_lines]
             elif kind == "method":
                 lines.extend(["## 方法定义", "",
                               (first_entity_field(kind, "description") or "尚无可核对的简明定义。"), "",
                               "## 基本原理", "",
-                              (first_entity_field(kind, "principle") or "尚无明确原理说明。"), "",
-                              "## 所属论文与应用场景", ""])
-                for source, _description, role in contributors:
-                    lines.append("- [[" + source.paper.title + "]]" +
-                                 ("：" + literal(role) if str(role or "").strip() else ""))
-                lines.append("")
+                              (first_entity_field(kind, "principle") or "尚无明确原理说明。"), ""])
             elif kind == "dataset":
                 lines.extend(["## 数据集简介", "",
                               (first_entity_field(kind, "description") or "尚无明确简介。"), "",
                               "## 任务", "",
                               (first_entity_field(kind, "role") or "尚无明确任务说明。"), "",
                               "## 统计信息", "",
-                              (first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), "",
-                              "## 关联论文与用途记录", ""])
-                for source, _description, role in contributors:
-                    lines.append("- [[" + source.paper.title + "]]" +
-                                 ("：" + literal(role) if str(role or "").strip() else ""))
-                lines.append("")
+                              (first_entity_field(kind, "statistics") or "尚未提取数据集统计。"), ""])
             else:
                 lines.extend(["## 研究方向分类", "",
                               "按该主题下的论文涉及的方法导航；这不是自动认定的完整研究分类。", ""])
@@ -628,8 +628,6 @@ class CompilationService:
                     dataset_names.extend(linked_entities("dataset", source.paper.datasets))
                 lines.extend(["- [[" + value + "]]" for value in dict.fromkeys(dataset_names)] or
                              ["- 暂无可关联的数据集页。"])
-                lines.extend(["", "## 相关论文", ""])
-                lines.extend(["- [[" + source.paper.title + "]]" for source, _, _ in contributors])
                 lines.append("")
                 summary = load_topic_synthesis(
                     self.config.root, spec["title"],
@@ -652,6 +650,16 @@ class CompilationService:
                                 lines.append("- " + literal(point.get("text", "")) +
                                              (" · 来源：" + cited if cited else ""))
                             lines.append("")
+            lines.extend(render_studies(spec, self.entities, literal))
+            if kind == "method":
+                for other_kind, heading, attr in (("dataset", "关联数据集", "datasets"), ("topic", "相关研究主题", "topics"),
+                                                   ("method", "相关方法", "methods")):
+                    others = dict.fromkeys(title for source, _, _ in contributors
+                                           for title in linked_entities(other_kind, getattr(source.paper, attr))
+                                           if title != title_by_id.get(spec["id"]))
+                    if others:
+                        lines.extend(["## " + heading, "", "同篇论文中的知识导航。", "",
+                                      *["- [[" + title + "]]" for title in others], ""])
             lines.extend(["<!-- pending-reading:end -->", ""])
             sections, covered = knowledge.render(spec, spec["knowledge_record"], literal)
             lines.extend(sections)
@@ -750,6 +758,7 @@ class CompilationService:
     def refresh_related_articles(self, source_id, model):
         """Only revisit previously generated entity articles affected by this deep read."""
         previous=self.manifest().get("pages",[])
+        previous_by_id = {page["id"]: page for page in previous}
         if not any(p["type"]!="paper" and refine.has_snapshot(self.config,p["id"]) for p in previous):
             return []
         affected_before={p["id"] for p in previous if source_id in p["sources"]}
@@ -763,6 +772,9 @@ class CompilationService:
             if spec["id"] not in affected_before and not any(s.source_id==source_id for s,_,_ in spec["contributors"]):
                 continue
             try:
+                if refine.prior_method_article(self.config, spec, previous_by_id.get(spec["id"], {})):
+                    updated.append({"id": spec["id"], "status": "incremental"})
+                    continue
                 result=refine.generate(self.config,spec,model)
                 updated.append({"id":spec["id"],"status":result["status"]})
             except (ValueError,RuntimeError,OSError) as exc:
@@ -791,6 +803,7 @@ class CompilationService:
         self.entities = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
         sources, inventory, diagnostics = self._sources(claim_report=claim_report)
         previous = self.manifest()
+        previous_by_id = {page["id"]: page for page in previous.get("pages", []) if isinstance(page, dict) and page.get("id")}
         if self.manifest_path.exists() and previous.get("compiler") not in {COMPILER, LEGACY_COMPILER}:
             diagnostics.append({"severity": "error", "code": "manifest_conflict", "message": "已有 manifest.json 不是当前编译器的清单，不能覆盖。", "path": self._relative(self.manifest_path)})
         specs = self._specs(sources)
@@ -832,6 +845,10 @@ class CompilationService:
                     reviewed[key] = _digest(record)
             if spec["type"] in refine.FIELDS:
                 spec["article"] = refine.current(self.config, spec)
+                if not spec["article"]:
+                    prior = refine.prior_method_article(self.config, spec, previous_by_id.get(spec["id"], {}))
+                    if prior:
+                        spec["article"], spec["article_sources"] = prior
                 if spec["article"]:
                     reviewed[spec["id"] + ":refine"] = _digest(spec["article"]["items"])
             path = spec["path"]
@@ -843,12 +860,13 @@ class CompilationService:
             changes["created" if old is None else "unchanged" if old == content else "updated"].append(relative)
             planned[path] = content
             pages.append({"id": spec["id"], "title": spec["title"], "display_title": self._display_title(spec), "type": spec["type"], "path": relative,
-                          "refinement_status":("current" if spec.get("article") else
+                          "refinement_status":("incremental" if spec.get("article_sources") else "current" if spec.get("article") else
                                                "outdated" if refine.has_snapshot(self.config,spec["id"]) else "not_generated"),
                           "aliases": list(spec.get("aliases") or []),
                           "sources": [item[0].source_id for item in spec["contributors"]], "links": wiki_links(generated),
                           "generated_sha256": _digest(self.wiki._generated_part(content)), "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(), "evidence": evidence,
                           **({"refined_evidence":spec["refined_evidence"], "refined_items":len(spec["article"]["items"])} if spec.get("article") else {}),
+                          **({"article_sources":spec["article_sources"]} if spec.get("article_sources") else {}),
                           "claim_ids": [claim["claim_id"] for _, claim in spec["claims"]],
                           "claims": [{"source_id": source.source_id, "claim_id": claim["claim_id"],
                                       "statement": claim["statement"], "claim_type": claim.get("claim_type"),

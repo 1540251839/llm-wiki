@@ -9,7 +9,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Dict, Iterator, List, Optional, Union
 
 
 class StructuredOutputError(RuntimeError):
@@ -102,7 +102,7 @@ class LLMClient:
             return 1.0
         return requested
 
-    def generate(self, system: str, user: str, temperature: float = 0.1, json_mode: bool = False,
+    def generate(self, system: str, user: Union[str, List[Dict[str, Any]]], temperature: float = 0.1, json_mode: bool = False,
                  *, max_output_tokens: Optional[int] = None) -> str:
         if not self.enabled:
             key_name = {

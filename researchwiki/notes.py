@@ -14,6 +14,8 @@ from .qa.retrieval import _validated_span
 
 
 NOTE_KINDS = {"literature_fact", "interpretation", "hypothesis", "experiment_proposal"}
+# One citation per cell of a complete 12-paper, six-dimension comparison.
+MAX_NOTE_REFS = 72
 
 
 def _now() -> str:
@@ -35,11 +37,23 @@ def _note(row):
 def _note_filters(*, stable_id=None, query="", kind=None):
     clauses, params = [], []
     if stable_id is not None:
-        clauses.append("id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?)")
+        linked = "id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?)"
         params.append(stable_id)
+        if stable_id.startswith("paper:"):
+            linked += """ OR EXISTS (SELECT 1 FROM json_each(research_notes.evidence_refs) AS ref
+                                   WHERE json_extract(ref.value,'$.source_id')=?)"""
+            params.append(stable_id.removeprefix("paper:"))
+        clauses.append("(" + linked + ")")
     if query.strip():
-        clauses.append("(instr(lower(title),lower(?))>0 OR instr(lower(content),lower(?))>0 OR instr(lower(question),lower(?))>0)")
-        params.extend([query.strip()] * 3)
+        clauses.append("""(instr(lower(title),lower(?))>0 OR instr(lower(content),lower(?))>0
+            OR instr(lower(question),lower(?))>0 OR EXISTS (
+              SELECT 1 FROM json_each(research_notes.evidence_refs) AS ref
+              WHERE instr(lower(json_extract(ref.value,'$.evidence_text')),lower(?))>0
+                 OR instr(lower(json_extract(ref.value,'$.source_title')),lower(?))>0)
+            OR EXISTS (SELECT 1 FROM research_note_pages link LEFT JOIN wiki_pages wp
+              ON wp.stable_id=link.stable_id WHERE link.note_id=research_notes.id
+              AND instr(lower(coalesce(wp.title,link.title)),lower(?))>0))""")
+        params.extend([query.strip()] * 6)
     if kind is not None:
         if kind not in NOTE_KINDS:
             raise ValueError("笔记性质无效")
@@ -110,8 +124,8 @@ def _verified_evidence(db, config, citations):
     Client-supplied citation labels and 'verified' flags are never trusted.
     No URL, filesystem path, or generated prose is accepted as provenance.
     """
-    if len(citations) > 30:
-        raise ValueError("引用来源不能超过 30 组")
+    if len(citations) > MAX_NOTE_REFS:
+        raise ValueError(f"引用来源不能超过 {MAX_NOTE_REFS} 组")
     cache, saved, identities = {}, [], set()
     for citation in citations:
         if not isinstance(citation, dict):
@@ -156,8 +170,8 @@ def _verified_evidence(db, config, citations):
                 "parser_id": span.get("parser_id") or "",
                 "parser_version": span.get("parser_version") or "",
             })
-            if len(saved) > 50:
-                raise ValueError("单篇研究笔记最多保留 50 条原文位置")
+            if len(saved) > MAX_NOTE_REFS:
+                raise ValueError(f"单篇研究笔记最多保留 {MAX_NOTE_REFS} 条原文位置")
     return sorted(saved, key=lambda item: (item["citation_index"], item["source_id"], item["page_number"], item["char_start"]))
 
 

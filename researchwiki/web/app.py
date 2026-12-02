@@ -42,6 +42,9 @@ from ..wiki.governance import EntityGovernanceService, GovernanceConflict
 from ..verification import ClaimsService
 
 
+from .notes import WikiPageKey
+
+
 LOGGER = logging.getLogger("researchwiki.web")
 STATIC_ROOT = Path(__file__).with_name("static")
 ALLOWED_SUFFIXES = {".pdf", ".txt", ".md", ".markdown", ".docx"}
@@ -72,6 +75,9 @@ class AskRequest(BaseModel):
     evidence_strategy: Optional[str] = Field(default=None, pattern=r"^A(?:[0-6]|5-(?:no-independent|no-retry|untargeted))$")
     experiment_ids: Optional[Dict[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")],
                                   Annotated[str, Field(min_length=1, max_length=180)]]] = Field(default=None, max_length=20)
+
+    context_wiki_keys: List[WikiPageKey] = Field(default_factory=list, max_length=4)
+    context_note_ids: List[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]] = Field(default_factory=list, max_length=4)
 
     def options(self):
         return {"top_k": self.top_k, "evidence_scope": self.evidence_scope,
@@ -366,6 +372,12 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app = FastAPI(title="ResearchWiki", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.ingest_executor = ingest_executor
+    from .reader_regions import register_region_routes
+    register_region_routes(app, config)
+    from .reader_tools import register_reader_tools
+    register_reader_tools(app, config)
+    from .library import metadata as library_metadata, register_library_routes
+    register_library_routes(app, config)
     from .experiments import register_experiment_routes
     register_experiment_routes(app, config, _INGEST_LOCK)
     from .graph_retrieval import register_graph_retrieval_routes
@@ -460,18 +472,24 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         q: str = Query(default="", max_length=200),
         status: str = Query(default="", max_length=32),
         file_type: str = Query(default="", pattern="^(|pdf|md|markdown|txt|docx)$"),
+        year: Optional[int] = Query(default=None, ge=1000, le=9999),
+        reading_state: str = Query(default="", pattern="^(|unread|reading|studied|organized)$"),
+        favorite: bool = False, tag: str = Query(default="", max_length=200),
+        topic: str = Query(default="", max_length=200),
         page: int = Query(default=1, ge=1),
         page_size: int = Query(default=20, ge=1, le=100),
     ) -> Dict[str, Any]:
         db = Database(config.db_path)
         try:
-            result = db.list_papers(query=q, status=status, page=page, page_size=page_size, file_type=file_type)
+            result = db.list_papers(query=q, status=status, page=page, page_size=page_size, file_type=file_type,
+                                   year=year, reading_state=reading_state, favorite=favorite, tag=tag, topic=topic)
+            prefs = library_metadata(db, [paper["id"] for paper in result["items"]])
             keys = ["paper:" + str(paper.get("id") or "") for paper in result["items"]]
             pages = {row["stable_id"]: int(row["id"]) for row in db.conn.execute(
                 "SELECT id,stable_id FROM wiki_pages WHERE stable_id IN (%s)" % ",".join("?" * len(keys)), keys)} if keys else {}
             result["items"] = [
                 {**_document(config, paper, job=db.latest_ingest_job(str(paper.get("id") or ""))),
-                 "paper_page_id": pages.get("paper:" + str(paper.get("id") or ""))}
+                 "library": prefs[paper["id"]], "paper_page_id": pages.get("paper:" + str(paper.get("id") or ""))}
                 for paper in result["items"]
             ]
         finally:
@@ -485,6 +503,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             paper = db.get_paper(paper_id)
             if paper and str(paper.get("status")) == "DELETED":
                 paper = None
+            prefs = library_metadata(db, [paper_id])[paper_id] if paper else {}
             pages = db.list_pages_for_source(paper_id) if paper else []
             source_chunk_count = db.count_source_chunks(paper_id) if paper else 0
             job = db.latest_ingest_job(paper_id) if paper else None
@@ -494,6 +513,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         if not paper:
             raise HTTPException(status_code=404, detail="Document not found")
         result = _document(config, paper, include_extraction=True, job=job)
+        result["library"] = prefs
         result["wiki_pages"] = [
             {**page, "path": _relative_name(config.root, str(page.get("path") or ""))}
             for page in pages
@@ -893,6 +913,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             paper = db.get_paper(paper_id)
             page = db.conn.execute("SELECT id,stable_id,title FROM wiki_pages WHERE stable_id=?",
                                    ("paper:" + paper_id,)).fetchone()
+            prefs = library_metadata(db, [paper_id])[paper_id] if paper else {}
             job = db.latest_ingest_job(paper_id) if paper else None
         finally:
             db.close()
@@ -923,6 +944,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
             "source_id": paper_id, "title": str(paper.get("title") or ""), "status": str(paper.get("status") or ""),
             "file_type": file_type, "original": original,
             "file_url": f"/api/documents/{paper_id}/file?inline=true" if original == "verified" else "",
+            "library": prefs,
             "extraction_mode": mode, "deep_read": mode in {"deep", "high"},
             "job_status": (job or {}).get("status"),
             "paper_page": {"id": int(page["id"]), "stable_id": page["stable_id"], "title": page["title"]} if page else None,
@@ -1393,10 +1415,23 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         run.stop.set()
         return {"run_id": run.id, "status": "cancelling"}
 
-    async def research_events(request, http, run):
+    async def ask_options(request):
+        options = request.options()
+        if request.context_wiki_keys or request.context_note_ids:
+            from ..qa.selected_materials import resolve_materials
+            if request.context_wiki_keys and request.evidence_scope == "raw":
+                raise HTTPException(422, "仅论文原文模式不能添加 Wiki 辅助材料")
+            try:
+                options["selected_background"] = await run_in_threadpool(
+                    resolve_materials, config, request.context_wiki_keys, request.context_note_ids, request.source_ids, get_wiki_page)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        return options
+
+    async def research_events(request, http, run, options):
         try:
             async for item in deep_research_events(
-                config, request.question, run=run, disconnected=http.is_disconnected, **request.options()
+                config, request.question, run=run, disconnected=http.is_disconnected, **options
             ):
                 if item["event"] == "result":
                     item = {"event": "result", "data": _public_answer(config, item["data"], request.question)}
@@ -1422,16 +1457,17 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
 
     @app.post("/api/ask")
     async def ask(request: AskRequest, http: Request) -> Dict[str, Any]:
+        options = await ask_options(request)
         route, reason = dispatch_research(request)
         if route == "agents":
             run = begin_research(request)
-            async for item in research_events(request, http, run):
+            async for item in research_events(request, http, run, options):
                 if item["event"] == "result":
                     return route_metadata(request, item["data"], route, reason)
                 if item["event"] == "error":
                     raise HTTPException(503, item["data"]["message"])
             raise HTTPException(409, "协同科研分析已停止")
-        result = await run_in_threadpool(do_ask_with_metadata, config, request.question, **request.options())
+        result = await run_in_threadpool(do_ask_with_metadata, config, request.question, **options)
         return _public_answer(config, route_metadata(request, result, route, reason), request.question)
 
     @app.post("/api/ask/stream")
@@ -1439,6 +1475,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         def event(name: str, payload: Dict[str, Any]) -> str:
             return "event: " + name + "\ndata: " + json.dumps(payload, ensure_ascii=False) + "\n\n"
 
+        options = await ask_options(request)
         route, reason = dispatch_research(request)
         route_status = {"stage": "research_route", "route": route, "reason": reason,
                         "message": "正在规划智能体协同取证" if route == "agents" else "正在按问题选择科研取证工具"}
@@ -1449,7 +1486,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 try:
                     if request.research_mode == "auto":
                         yield event("status", route_status)
-                    async for item in research_events(request, http, run):
+                    async for item in research_events(request, http, run, options):
                         payload = route_metadata(request, item["data"], route, reason) if item["event"] == "result" else item["data"]
                         yield event(item["event"], payload)
                 finally:
@@ -1466,7 +1503,7 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 yield event("status", route_status)
             yield event("status", {"stage": "retrieval", "message": {"hybrid": "正在检索 Wiki 与原文证据", "wiki": "正在检索 Wiki 证据", "raw": "正在检索论文原文"}[request.evidence_scope]})
             try:
-                for item in do_answer_events(config, request.question, **request.options()):
+                for item in do_answer_events(config, request.question, **options):
                     payload = item["data"]
                     if item["event"] == "result":
                         payload = route_metadata(request, payload, route, reason)

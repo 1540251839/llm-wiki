@@ -13,6 +13,10 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from ..graph.roles import entity_relation
+
+REVIEWABLE_ADDITIONS = {"ADD", "EXTEND", "MERGE", "IMPROVEMENT", "CONDITION"}
+
 
 def digest(value):
     wire = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -147,14 +151,50 @@ def _stem(point, text):
     return point["category"], digest(point["conditions"]), text.rstrip(".。")
 
 
+def _conditional_frame(point):
+    """Compare the same statement frame only when both studies name their settings."""
+    frame = point["statement"]
+    conditions = point["conditions"]
+    if not conditions:
+        return None
+    values = sorted(((value, key) for key, entries in conditions.items() for value in entries),
+                    key=lambda pair: -len(pair[0]))
+    for value, key in values:
+        frame = re.sub(r"(?<!\w)" + re.escape(value) + r"(?!\w)", "〈" + key + "〉", frame, flags=re.I)
+    return point["category"], tuple(sorted(conditions)), _NUM.sub("〈数值〉", frame)
+
+
+def _improvement_claims(spec):
+    if spec["type"] != "method":
+        return set()
+    page_names = {name.casefold() for name in [spec["title"], *spec.get("aliases", [])]}
+    result = set()
+    for _, claim in spec["claims"]:
+        text = " ".join(claim["statement"].split())
+        if text not in " ".join(claim["evidence"]["quote"].split()):
+            continue
+        names = {e["name"] for e in claim.get("entities", []) if isinstance(e, dict)
+                 and e.get("type") == "method" and isinstance(e.get("name"), str) and e["name"].strip()}
+        if any(child != parent and page_names.intersection({child.casefold(), parent.casefold()})
+               and entity_relation(text, "method", child, parent) == "IMPROVES_METHOD"
+               for child in names for parent in names):
+            result.add(claim["claim_id"])
+    return result
+
+
 def preview(spec, record):
     current = _current_points(spec)
     old = {p["knowledge_id"]: p for p in record["points"]}
     by_family = defaultdict(list)
     by_stem = defaultdict(list)
+    by_frame = defaultdict(list)
+    improvements = _improvement_claims(spec)
     for point in current.values():
         by_family[_family(point)].append(point)
         by_stem[_stem(point, point["statement"])].append(point["knowledge_id"])
+        frame = _conditional_frame(point)
+        if frame:
+            by_frame[frame].append(point)
     operations = []
     for pid, point in sorted(current.items()):
         before = old.get(pid)
@@ -177,6 +217,14 @@ def preview(spec, record):
                             re.finditer(r", |; |，|；| because | when | under ", point["statement"])]
                 related = [key for prefix in prefixes for key in by_stem.get(_stem(point, prefix), [])]
                 op = "EXTEND" if related else ("MERGE" if len(point["source_ids"]) > 1 else "ADD")
+                if op == "ADD":
+                    settings = [p["knowledge_id"] for p in by_frame.get(_conditional_frame(point), [])
+                                if p["conditions"] != point["conditions"]
+                                and set(p["source_ids"]) != set(point["source_ids"])]
+                    if settings:
+                        op, related = "CONDITION", settings
+                    elif improvements.intersection(point["claim_ids"]):
+                        op = "IMPROVEMENT"
         operations.append({"operation": op, "point": point, "related_ids": sorted(related)})
     removed = sorted(old.keys() - current.keys())
     sources = sorted({source.source_id for source, _, _ in spec["contributors"]})
@@ -199,7 +247,7 @@ def confirm(plan, record, token, timestamp, point_id=None):
         if plan["preview_token"] != token:
             raise ValueError("预览已过期，请按当前来源重新预览。")
         chosen = next((op for op in plan["operations"] if op["point"]["knowledge_id"] == point_id), None)
-        if (not chosen or chosen["operation"] not in {"ADD", "EXTEND", "MERGE"}
+        if (not chosen or chosen["operation"] not in REVIEWABLE_ADDITIONS
                 or any(p["knowledge_id"] == point_id for p in record["points"])):
             raise ValueError("此建议已失效或涉及已审核知识，请重新核对。")
         sources = sorted(set(record["sources"]) | set(chosen["point"]["source_ids"]))
@@ -340,7 +388,8 @@ def render(spec, record, literal):
             covered.update(point["claim_ids"])
     if not approved:
         lines.extend(["当前没有可以回查原文的已确认知识点。", ""])
-    labels = {"ADD": "新增", "EXTEND": "补充", "MERGE": "合并来源", "CONFLICT": "待辨析差异"}
+    labels = {"ADD": "新增", "EXTEND": "补充", "MERGE": "合并来源", "CONFLICT": "待辨析差异",
+              "IMPROVEMENT": "方法改进", "CONDITION": "实验条件差异"}
     lines.extend(["<!-- pending-reading:start -->", ""])
     differences = [peers for peers in families.values() if len({p["statement"] for p in peers}) > 1
                    and len({sid for p in peers for sid in p["source_ids"]}) > 1]

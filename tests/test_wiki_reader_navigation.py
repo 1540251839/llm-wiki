@@ -143,3 +143,40 @@ assert.match(render("## 相关论文\npaper", "topic"), /<h3>相关论文/);
 """
     path = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
     subprocess.run([node, "-e", script, str(path)], check=True)
+
+
+def test_anchored_knowledge_notes_only_link_to_valid_local_evidence_routes():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for frontend behavior tests")
+    script = r"""
+const assert = require("node:assert/strict");
+const asset = require("node:fs").readFileSync(process.argv[1], "utf8");
+const src = asset.slice(asset.indexOf("function paperEvidenceHref("), asset.indexOf("function renderMarkdown("));
+const render = new Function("escapeHTML", src + ";return inlineMarkdown")(s=>s.replaceAll("&","&amp;"));
+const base = "/api/documents/" + "a".repeat(64) + "/evidence?page=4&start=12&end=32";
+const md = url => "[原文第 4 页](" + url + ")";
+const href = '/#wiki/paper%3A' + 'a'.repeat(64) + '?page=4&amp;start=12&amp;end=32&amp;parser_id=pymupdf&amp;parser_version=1.24';
+assert.ok(render(md(base + "&parser_id=pymupdf&parser_version=1.24")).includes('href="' + href + '"'));
+for (const path of ["/api/settings", base+"&redirect=external", base.replace("/evidence","/private"), "//host" + base]) {
+  assert.ok(!render(md(path)).includes("<a "));
+}
+const route = asset.slice(asset.indexOf("function showView("), asset.indexOf("async function loadHealth("));
+const node = {classList:{toggle(){}}, value:""};
+const state = {activeView:"wiki",wiki:{}};
+let hash="";
+const show = new Function("state", "$", "$$", "document", "history", "syncWikiType", "loadWiki",
+  route + ";return showView")(state,()=>node,()=>[],{getElementById:()=>node},
+    {replaceState:(_s,_t,url)=>{hash=url;}},()=>{},target=>target);
+const path = href.replaceAll("&amp;","&").slice(2);
+const target = show(path);
+assert.equal(state.wiki.paperMode,"compare");
+assert.equal(hash,"#"+path);
+assert.equal(target.evidence.char_start,12);
+assert.equal(target.evidence.char_end,32);
+assert.equal(target.evidence.page_number,4);
+assert.equal(target.evidence.evidence_url,base+"&parser_id=pymupdf&parser_version=1.24");
+assert.equal(show(path.replace("end=32","end=5")).evidence,undefined);
+"""
+    path = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
+    subprocess.run([node, "-e", script, str(path)], check=True)

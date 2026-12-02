@@ -125,15 +125,19 @@ def initialize(config: Config) -> Dict[str, str]:
 
 
 def _write_schemas(directory: Path) -> None:
-    schemas = {
-        "paper.md": "# Paper\n\nGenerated sections are managed by ResearchWiki. Keep personal notes between the user-notes markers.\n",
-        "method.md": "# Method\n\nA method page aggregates usage across papers.\n",
-        "dataset.md": "# Dataset\n\nA dataset page aggregates usage across papers.\n",
-        "topic.md": "# Topic\n\nA topic page aggregates related papers and entities.\n",
+    from .extraction.evidence import DETAIL_FIELDS
+
+    scope = {
+        "paper": "以单篇论文为范围。人工笔记保存在 user-notes 标记之间。",
+        "method": "逐篇列出论文任务、用途和技术特点。已核验的提出、采用、比较及变体关系带有原文引用。",
+        "dataset": "逐篇列出实验用途。数据版本、子集、划分与统计量归属于各自的论文。",
+        "topic": "在本库文献范围内组织技术路线、代表性研究及有原文依据的挑战。",
     }
-    for name, content in schemas.items():
-        path = directory / name
+    for kind, fields in DETAIL_FIELDS.items():
+        path = directory / (kind + ".md")
         if not path.exists():
+            content = (f"# {kind.title()}\n\n{scope[kind]}\n\n可选阅读字段包括" + "、".join(fields.values()) +
+                       "。每项保留来源和精确原文位置。缺失字段留空。阅读解读标记待核验，事实区沿用 Claim 审核。\n")
             path.write_text(content, encoding="utf-8")
 
 
@@ -826,11 +830,18 @@ def _body_citations(answer):
 def _source_coverage(coverage, context_sources, answer):
     used = _body_citations(answer)
     in_context = {p["source_id"] for obj in context_sources for p in obj["provenance"]}
-    cited = {p["source_id"] for obj in answer["sources"] if obj["citation_index"] in used for p in obj["provenance"]}
+    citations = {}
+    for obj in answer["sources"]:
+        number = obj["citation_index"]
+        if number not in used:
+            continue
+        for span in obj["provenance"]:
+            citations.setdefault(span["source_id"], set()).add(number)
     # Older clients use 'included' for cards returned with the final answer.
     returned = {p["source_id"] for obj in answer["sources"] for p in obj["provenance"]}
     return [{**r, "included": r["source_id"] in returned, "in_context": r["source_id"] in in_context,
-             "cited": r["source_id"] in cited} for r in coverage]
+             "cited": r["source_id"] in citations,
+             "citation_indices": sorted(citations.get(r["source_id"], ()))} for r in coverage]
 
 
 def _evidence_flow(results, context_sources, answer):
@@ -855,7 +866,7 @@ def _evidence_flow(results, context_sources, answer):
 def do_answer_events(config: Config, question: str, top_k: Optional[int] = None, evidence_scope: str = "hybrid",
                      *, source_ids=None, history=(), conversation_id=None, semantic_verification=False,
                      evidence_selection=None, evidence_strategy=None, experiment_ids=None, answer_policy=None,
-                     evidence_sufficiency=None):
+                     evidence_sufficiency=None, selected_background=""):
     from .qa.augmented import paper_only
 
     policy = config.qa["answer_policy"] if answer_policy is None else answer_policy
@@ -988,7 +999,8 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     context_sources = []
     options = {
         **config.retrieval, **config.qa, "answer_policy": policy, "qa_variant": variant,
-        "source_restricted": restricted, "research_intent": intent,
+        "source_restricted": restricted, "research_intent": intent, "selected_background": selected_background,
+        "research_comparison": len(coverage) > 1 and plan.get("research_intent") == "literature_comparison",
         "top_k": len(results) if outline or any(s.get("stage") == "adaptive_reading" for s in trace) else top_k or config.top_k, "wiki_language": config.wiki_language,
         "source_ids": [r["source_id"] for r in coverage], "no_method_evidence": relevance_reason == "no_method_evidence",
         "no_dataset_usage_evidence": relevance_reason == "no_dataset_usage_evidence",

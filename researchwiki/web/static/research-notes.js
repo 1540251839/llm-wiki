@@ -329,11 +329,19 @@ window.ResearchNotes = (() => {
   function exportWorkspaceNote() {
     if (!workspaceNote) return;
     const note = workspaceNote;
-    const provenance = (note.evidence_refs || []).map(ref =>
-      "- [" + ref.citation_index + "] " + ref.source_title + " · p." + ref.page_number + " · " +
-      ref.char_start + "–" + ref.char_end + " · " + ref.source_id + "\n  " + ref.evidence_text).join("\n");
-    const content = "# " + note.title + "\n\n" + note.content +
-      "\n\n## 原文证据快照\n\n" + (provenance || "暂无") + "\n";
+    const provenance = (note.evidence_refs || []).map(ref => {
+      const path = evidenceLink(ref);
+      const locator = ref.source_available && path ? " · [返回原文](" + new URL(paperEvidenceHref(path), location.href).href +
+        ") · [定位数据](" + new URL(path, location.href).href + ")" : "";
+      return "- [" + ref.citation_index + "] " + ref.source_title + " · p." + ref.page_number + " · " +
+        ref.char_start + "–" + ref.char_end + " · " + ref.source_id + locator + "\n\n" +
+        ref.evidence_text.split(/\r?\n/).map(line => "  > " + line).join("\n");
+    }).join("\n\n");
+    const pages = (note.wiki_pages || []).map(page => "- " + page.title + (page.available ?
+      " · [打开知识页](" + new URL("/#wiki/" + encodeURIComponent(page.stable_id), location.href).href + ")" :
+      " · 暂不可用")).join("\n");
+    const content = "# " + note.title + "\n\n" + (kinds[note.note_kind] || "个人理解") + "\n\n" + note.content +
+      "\n\n## 原文证据快照\n\n" + (provenance || "暂无") + (pages ? "\n\n## 关联知识页\n\n" + pages : "") + "\n";
     const url = URL.createObjectURL(new Blob([content], {type:"text/markdown;charset=utf-8"}));
     const anchor = document.createElement("a");
     anchor.href = url; anchor.download = "research-note-" + note.id + ".md"; anchor.click();

@@ -36,6 +36,9 @@ class Model:
             "datasets": [{"name": "TestSet", "usage_status": "testing", "statistics": "30 examples"}],
             "findings": ["A complete reader preserves all source characters."],
             "topics": ["Traceable extraction"], "topic_labels_zh": {"Traceable extraction": "可溯源抽取"},
+            "knowledge_details": [{"kind": "paper", "field": "idea", "entity": "",
+                                   "text": "完整阅读保持原文字符。",
+                                   "quote": "A complete reader preserves all source characters."}],
             "evidence": [{"field": "findings.0", "quote": "A complete reader preserves all source characters."}],
             "claims": [{"statement": "A complete reader preserves all source characters.", "claim_type": "finding",
                         "evidence": {"quote": "A complete reader preserves all source characters."}}],
@@ -86,6 +89,8 @@ def test_enrich_full_text_keeps_bibliographic_fields_and_resume(tmp_path):
     assert result.abstract_zh and result.methods[0].principle and result.datasets[0].statistics
     assert result.methods[0].name_zh == "完整阅读器"
     assert result.field_evidence[0]["status"] == "quote_matched"
+    assert len(result.knowledge_details) == 1
+    assert result.knowledge_details[0]["evidence"]["status"] == "quote_matched"
     assert result.claims and result.extraction_mode == "deep"
     assert before == original
 
@@ -272,9 +277,13 @@ def test_supplement_preserves_prior_claims_and_exposes_same_statement_conflicts(
                             findings=["Second finding"], field_evidence=[
                                 {"field": "experiment_info", "quote": "Extended protocol"},
                                 {"field": "findings.0", "quote": "Second finding"}])
+    previous.knowledge_details = [{"kind": "paper", "field": "idea", "text": "Existing idea"}]
+    patch.knowledge_details = [{"kind": "dataset", "field": "usage", "text": "Test usage"},
+                               {"kind": "paper", "field": "idea", "text": "Unrequested rewrite"}]
     monkeypatch.setattr(extraction, "_extract_chunks", lambda *args, **kwargs: patch)
     result = supplement_paper(doc, previous, Model(), "experiment")
     assert previous.claims == [first]
+    assert result.knowledge_details == [previous.knowledge_details[0], patch.knowledge_details[0]]
     assert first in result.claims and added in result.claims and alternate not in result.claims
     assert any(c["statement"] == "Original protocol" and c["evidence"]["quote"] == "Original protocol" for c in result.claims)
     assert ("findings.1", "Second finding") in {(f["field"], f["quote"]) for f in result.field_evidence}
@@ -285,3 +294,48 @@ def test_supplement_preserves_prior_claims_and_exposes_same_statement_conflicts(
     assert repeat.claims == result.claims and repeat.field_evidence == result.field_evidence
     assert repeat.extraction_meta["last_supplement"]["claim_changes"]["added"] == []
     assert repeat.extraction_meta["supplement_conflicts"] == conflicts
+
+
+def test_later_chunk_details_keep_independent_scope_and_original_offsets():
+    from researchwiki.extraction.evidence import verified_details
+    from researchwiki.extraction.paper import ExtractionChunk, _entities
+    from researchwiki.wiki.applications import current_details
+    from types import SimpleNamespace
+
+    quote = "We use the Reader for reranking."
+    text = quote + "\n" + quote + " A new condition follows."
+    start = len(quote) + 1
+    doc = ParsedDocument(text, [Page(1, text)], parser_id="text", parser_version="1")
+    chunk = ExtractionChunk("second", text[start:], [{"page": 1, "char_start": start, "char_end": len(text)}])
+    row = {"kind": "method", "entity": "Reader", "field": "application", "text": "重排。",
+           "quote": quote, "evidence": {"status": "supported", "char_start": 0}}
+    notes = verified_details(doc, [row, {**row, "quote": "content from the other paper"},
+                                    {**row, "field": "unknown"}], chunk)
+    assert len(notes) == 1 and notes[0]["evidence"]["char_start"] == start
+    assert notes[0]["evidence"]["status"] == "quote_matched"
+    assert notes[0]["chunk_id"] == "second"
+    first, second = EntityMention("Reader", principle="First mechanism"), EntityMention("reader", principle="Second mechanism")
+    result = _entities([first, second, first])
+    assert result[0].principle.splitlines() == ["First mechanism", "", "Second mechanism"]
+    paper = StructuredPaper(title="Study", knowledge_details=notes)
+    src = SimpleNamespace(source_id="a"*64, paper=StructuredPaper.from_dict(paper.to_dict()), document=doc)
+    spec = {"type": "method", "title": "Reader"}
+    shown = list(current_details(src, spec))
+    assert len(shown) == 1 and "start=" + str(start) in shown[0][1]
+    doc.parser_version = "2"
+    assert not list(current_details(src, spec))
+
+
+def test_reading_notes_do_not_revoke_a_historical_claim_digest():
+    from researchwiki.extraction.metadata_refresh import _extraction_digest
+    from researchwiki.verification.claims import content_digest
+
+    paper = baseline()
+    legacy = paper.to_dict()
+    assert "knowledge_details" not in legacy
+    legacy.pop("source_path")
+    original_digest = content_digest(legacy)
+    doc = ParsedDocument("Paper.", [Page(1, "Paper.")])
+    paper.knowledge_details = [{"kind": "paper", "field": "idea", "text": "Pending."}]
+    assert _extraction_digest(paper.to_dict()) == original_digest
+    assert verify_paper(paper, doc, paper.source_hash)["extraction_digest"] == original_digest

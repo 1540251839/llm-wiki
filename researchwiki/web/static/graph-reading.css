@@ -78,3 +78,16 @@
 @media (max-width: 540px) {
   #view-graph .graph-mode-tabs { flex-wrap: wrap; }
 }
+
+.experiment-dimensions { display: grid; gap: .75rem; padding: .5rem .8rem .8rem; }
+.experiment-dimensions fieldset { display: flex; flex-wrap: wrap; gap: .4rem 1rem; min-width: 0; border: 0; padding: 0; }
+.experiment-dimensions legend { color: var(--muted); margin-bottom: .4rem; }
+.experiment-dimensions label { display: inline-flex; align-items: center; gap: .4rem; }
+.experiment-dimensions input[name="custom"] { flex: 1; min-width: 0; }
+.experiment-dimensions input[type="checkbox"] { width: auto; }
+.experiment-dimensions button { justify-self: start; }
+.dimension-results:not(:empty) { padding: .25rem .8rem .8rem; }
+.dimension-results table { border-collapse: collapse; width: 100%; }
+.dimension-results th, .dimension-results td { text-align: left; vertical-align: top; padding: .55rem; border-bottom: 1px solid var(--line); min-width: 12rem; }
+.dimension-results td p { margin: 0 0 .4rem; white-space: normal; }
+.dimension-results .top-actions { margin-top: .65rem; }

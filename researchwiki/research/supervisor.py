@@ -122,6 +122,7 @@ def run_analysis(
     coverage=None,
     followup=None,
     evidence_sufficiency=None,
+    selected_background="",
     **unused,
 ):
     policy = answer_policy or config.qa["answer_policy"]
@@ -377,6 +378,7 @@ def run_analysis(
         "research_intent": intent,
         "reading_profile": answer_profile(question, {"research_intent": intent}),
         "research_brief": brief_text[:2400],
+        "selected_background": selected_background,
         "research_comparison": bool(coverage and len(targets) > 1),
         "evidence_sufficiency": assessment_mode,
         "sufficiency_source_ids": targets or source_ids,

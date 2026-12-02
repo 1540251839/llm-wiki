@@ -312,9 +312,9 @@ assert(requests[1].path.includes('q=new'));
 """)
 
 
-def test_governance_remains_secondary_to_six_main_navigation_entries():
+def test_governance_remains_secondary_to_five_main_navigation_entries():
     html = (ROOT / "researchwiki/web/static/index.html").read_text()
-    assert html.count('class="nav-item') == 6
+    assert html.count('class="nav-item') == 5
     assert 'data-view="notes"' in html and 'data-view="entities"' not in html
     assert 'id="view-entities"' in html
     assert html.count('data-jump="entities"') >= 2

@@ -12,7 +12,7 @@ window.PaperReader = (() => {
     return library;
   }
 
-  function mount(host, url, {onPage} = {}) {
+  function mount(host, url, {onPage, onSelect, initialPage = 1} = {}) {
     let task = null, doc = null, destroyed = false, zoom = 1, width = 0, current = 1;
     let observer = null, resizeTimer = null, highlightTicket = 0;
     const slots = [], sizes = [];
@@ -24,6 +24,9 @@ window.PaperReader = (() => {
     }
 
     function cancel(slot) {
+      slot.textTask?.cancel();
+      slot.textTask = null;
+      slot.node.querySelector(".paper-text-layer")?.remove();
       slot.task?.cancel();
       slot.task = null;
       slot.scale = 0;
@@ -50,6 +53,17 @@ window.PaperReader = (() => {
         slot.task = null;
         slot.node.querySelector("canvas")?.remove();
         slot.node.prepend(canvas);
+        const lib = await pdfjs();
+        const viewportCSS = page.getViewport({scale});
+        const layer = document.createElement("div");
+        layer.className = "paper-text-layer";
+        layer.style.setProperty("--total-scale-factor", viewportCSS.scale * page.userUnit);
+        slot.node.append(layer);
+        const textTask = new lib.TextLayer({textContentSource:page.streamTextContent(), container:layer, viewport:viewportCSS});
+        slot.textTask = textTask;
+        try { await textTask.render(); }
+        catch { layer.remove(); }
+        finally { if (slot.textTask === textTask) slot.textTask = null; }
       } catch (error) {
         if (error?.name !== "RenderingCancelledException" && !destroyed) {
           slot.scale = 0;
@@ -84,6 +98,22 @@ window.PaperReader = (() => {
         current = index + 1;
         onPage?.(current, slots.length);
       }
+    }
+
+    function pickText() {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0);
+      const layer = range.startContainer.parentElement?.closest(".paper-text-layer");
+      if (!layer || !host.contains(layer) || !layer.contains(range.endContainer)) return;
+      const quote = selection.toString().trim();
+      if (!quote) return;
+      if (quote.length > 4000) return toast("每次最多选取 4000 个字符");
+      const box = range.getBoundingClientRect(), page = layer.parentElement.getBoundingClientRect();
+      const clamp = value => Math.max(0, Math.min(1, value));
+      const rect = [clamp((box.left-page.left)/page.width), clamp((box.top-page.top)/page.height),
+                    clamp((box.right-page.left)/page.width), clamp((box.bottom-page.top)/page.height)];
+      onSelect?.({page:Number(layer.parentElement.dataset.page), quote, rect});
     }
 
     function goTo(number, flash = true) {
@@ -147,7 +177,10 @@ window.PaperReader = (() => {
       }
       width = host.clientWidth;
       layout();
+      if (slots[initialPage - 1]) host.scrollTop = Math.max(0, slots[initialPage - 1].node.offsetTop - 10);
       report();
+      host.addEventListener("pointerup", pickText);
+      host.addEventListener("keyup", pickText);
       host.addEventListener("scroll", report, {passive: true});
       if (typeof ResizeObserver === "function") {
         const resize = new ResizeObserver(() => {
@@ -187,6 +220,8 @@ window.PaperReader = (() => {
         slots.resize?.disconnect();
         slots.forEach(cancel);
         host.removeEventListener("scroll", report);
+        host.removeEventListener("pointerup", pickText);
+        host.removeEventListener("keyup", pickText);
         task?.destroy();
       },
     };

@@ -1,3 +1,5 @@
 # Topic
 
-A topic page aggregates related papers and entities.
+在本库文献范围内组织技术路线、代表性研究及有原文依据的挑战。
+
+可选阅读字段包括研究背景、研究问题、技术路线、代表性研究、研究挑战。每项保留来源和精确原文位置。缺失字段留空。阅读解读标记待核验，事实区沿用 Claim 审核。

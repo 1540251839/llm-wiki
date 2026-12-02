@@ -50,6 +50,66 @@ window.ResearchExperiments = (() => {
     }
     details.addEventListener("toggle", () => { if (details.open && !loaded) { loaded = true; load(false); } });
   }
+  function dimensionPanel(host, ids) {
+    const defaults = ["研究问题","模型架构","技术机制","训练目标","实验条件","局限性"];
+    host.innerHTML = '<summary>自定义论文比较</summary><form class="experiment-dimensions">' +
+      '<fieldset><legend>比较维度</legend>' + defaults.map((name, i) =>
+        '<label><input type="checkbox" value="' + name + '"' + (i < 2 ? ' checked' : '') + '> ' + name + '</label>').join("") +
+      '</fieldset><label>自定义维度<input name="custom" maxlength="360" placeholder="多个维度用逗号分隔，如 学习率 (learning rate)"></label>' +
+      '<button class="primary" type="submit">查找逐篇证据</button></form><div class="dimension-results" aria-live="polite"></div>';
+    const form = host.querySelector("form"), result = host.querySelector(".dimension-results");
+    let request = 0;
+    form.addEventListener("input", () => { ++request; result.replaceChildren(); });
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const current = ++request;
+      const dimensions = [...form.querySelectorAll("input:checked")].map(el => el.value)
+        .concat(form.elements.custom.value.split(/[,，、\n]/).map(s=>s.trim()).filter(Boolean));
+      if (!dimensions.length || dimensions.length > 6) { result.textContent = "请选择或输入 1 至 6 个维度。"; return; }
+      result.textContent = "正在按篇核对原文…";
+      try {
+        const data = await api("/api/experiments/compare/dimensions", {method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({page_ids:ids, dimensions})});
+        if (request !== current || !host.isConnected) return;
+        const citations = [], notes = [], wikiPages = [];
+        const rows = data.papers.map(paper => {
+          wikiPages.push({stable_id:"paper:"+paper.source_id, type:"paper", title:paper.title});
+          notes.push("## " + paper.title.slice(0, 200));
+          const cells = paper.evidence.map((ref, i) => {
+            const dimension = data.dimensions[i];
+            if (!ref) {
+              notes.push("- " + dimension + "：证据不足");
+              return '<td class="muted">证据不足</td>';
+            }
+            const idx = citations.length + 1, quote = ref.evidence_text.replace(/\s+/g, " ").trim();
+            citations.push({citation_index:idx, title:paper.title, provenance:[ref]});
+            notes.push("- " + dimension + "：" + (quote.length > 360 ? quote.slice(0,360)+"…" : quote) + " [" + idx + "]");
+            return '<td><p>' + E(quote) + '</p><a href="' + E(paperEvidenceHref(graphEvidenceFragmentURL(ref))) +
+              '">[' + idx + '] 第 ' + E(ref.page_number) + ' 页 · 查看原文</a></td>';
+          });
+          notes.push("");
+          return "<tr><th scope=\"row\">" + E(paper.title) + "</th>" + cells.join("") + "</tr>";
+        }).join("");
+        result.innerHTML = '<div class="experiment-scroll"><table aria-label="按自选维度排列的论文原文摘录"><thead><tr><th>论文</th>' +
+          data.dimensions.map(d=>'<th scope="col">'+E(d)+'</th>').join("") + '</tr></thead><tbody>' + rows +
+          '</tbody></table></div><div class="top-actions"><button class="secondary" data-export-matrix>导出 CSV</button>' +
+          '<button class="secondary" data-save-matrix>保存到研究笔记</button></div>';
+        result.querySelector("[data-save-matrix]").onclick = () => window.ResearchNotes.compose({
+          origin:"human", note_kind:"interpretation", title:"论文比较 · " + data.dimensions.join("、").slice(0,160),
+          content:notes.join("\n"), citations, wiki_pages:wikiPages,
+        });
+        result.querySelector("[data-export-matrix]").onclick = () => {
+          const file = URL.createObjectURL(new Blob(["\uFEFF", data.csv], {type:"text/csv;charset=utf-8"}));
+          const link = Object.assign(document.createElement("a"), {href:file, download:"researchwiki-comparison.csv"});
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(file), 1000);
+        };
+      } catch (error) {
+        if (request === current && host.isConnected) result.textContent = error.message || "无法读取比较证据";
+      }
+    });
+  }
+
   function comparisonPanel(host, ids) {
     if (!host) return;
     const key = ids.join(",");
@@ -57,7 +117,8 @@ window.ResearchExperiments = (() => {
     host.dataset.pages = key;
     host.replaceChildren();
     if (ids.length < 2) return;
-    host.innerHTML = '<details class="map-comparison-sheet"><summary>方法、实验条件与结果对比</summary><div class="experiment-body"></div></details>';
+    host.innerHTML = '<details class="map-comparison-sheet"><summary>方法、实验条件与结果对比</summary><div class="experiment-body"></div></details><details class="map-comparison-sheet dimension-sheet"></details>';
+    dimensionPanel(host.querySelector(".dimension-sheet"), ids);
     const details = host.querySelector("details"), pane = host.querySelector(".experiment-body");
     let request = 0, loaded = false;
     async function compare(choices) {

@@ -133,6 +133,15 @@ class Database:
           source_path TEXT, raw_path TEXT, status TEXT NOT NULL,
           error_message TEXT, created_at TEXT, updated_at TEXT
         );
+        CREATE TABLE IF NOT EXISTS paper_reading (
+          source_id TEXT PRIMARY KEY REFERENCES papers(id) ON DELETE CASCADE,
+          reading_state TEXT NOT NULL DEFAULT 'unread', favorite INTEGER NOT NULL DEFAULT 0,
+          last_page INTEGER NOT NULL DEFAULT 0, total_pages INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS paper_tags (
+          source_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+          tag TEXT NOT NULL COLLATE NOCASE, PRIMARY KEY(source_id, tag)
+        );
         CREATE TABLE IF NOT EXISTS wiki_pages (
           id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
           type TEXT NOT NULL, path TEXT NOT NULL UNIQUE,
@@ -1047,6 +1056,8 @@ class Database:
         page: int = 1,
         page_size: int = 20,
         file_type: str = "",
+        year: Optional[int] = None, reading_state: str = "", favorite: bool = False,
+        tag: str = "", topic: str = "",
     ) -> Dict[str, Any]:
         clauses: List[str] = []
         params: List[Any] = []
@@ -1064,11 +1075,33 @@ class Database:
             suffixes = ("md", "markdown") if suffix in {"md", "markdown"} else (suffix,)
             clauses.append("(" + " OR ".join("lower(COALESCE(NULLIF(raw_path,''),source_path)) LIKE ?" for _ in suffixes) + ")")
             params.extend("%." + value for value in suffixes)
+        if year:
+            clauses.append("papers.year=?")
+            params.append(year)
+        if reading_state:
+            clauses.append("COALESCE(r.reading_state,'unread')=?")
+            params.append(reading_state)
+        if favorite:
+            clauses.append("r.favorite=1")
+        for label, topic_only in ((tag.strip(), False), (topic.strip(), True)):
+            if not label:
+                continue
+            entity_type = "w.type='topic'" if topic_only else "w.type IN ('topic','dataset','method')"
+            entity = ("EXISTS (SELECT 1 FROM page_sources ps JOIN wiki_pages w ON w.id=ps.page_id "
+                      "WHERE ps.source_id=papers.id AND " + entity_type + " AND w.title=? COLLATE NOCASE)")
+            params.append(label)
+            if not topic_only:
+                entity = "(" + entity + " OR EXISTS (SELECT 1 FROM paper_tags t WHERE t.source_id=papers.id AND t.tag=?))"
+                params.append(label)
+            clauses.append(entity)
+        source = " FROM papers"
+        if reading_state or favorite:
+            source += " LEFT JOIN paper_reading r ON papers.id=r.source_id"
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        total = int(self.conn.execute("SELECT count(*) FROM papers" + where, params).fetchone()[0])
+        total = int(self.conn.execute("SELECT count(*)" + source + where, params).fetchone()[0])
         offset = max(0, page - 1) * page_size
         rows = self.conn.execute(
-            "SELECT * FROM papers" + where + " ORDER BY updated_at DESC, created_at DESC, id LIMIT ? OFFSET ?",
+            "SELECT papers.*" + source + where + " ORDER BY updated_at DESC, created_at DESC, id LIMIT ? OFFSET ?",
             [*params, page_size, offset],
         ).fetchall()
         return {"items": [self._paper_dict(row) for row in rows], "total": total, "page": page, "page_size": page_size}
