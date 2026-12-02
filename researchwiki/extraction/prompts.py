@@ -69,6 +69,23 @@ Never output an unsupported numerical claim. Evidence quotes MUST be verbatim su
 
 
 _DETAILS = """
+For each named method, optionally add method_categories, an array containing a source-indicated
+category: model, architecture, algorithm, mechanism, learning_strategy, theory or other. Use []
+when the passage does not explain the kind; do not guess from an acronym. A named model instance
+and its architectural family can be different methods. Keep ordinary layers, training parameters
+and routine operations in the explanation of their owning method.
+If the original explicitly states a directed relation between two named methods or topics,
+include a single complete original sentence in claims with both endpoints in entities. Set
+attributes.subject and attributes.object to the two source names. Use one uppercase attributes.predicate
+with this direction: subject BASED_ON foundation, subject HAS_COMPONENT part, subject COMBINES_METHOD
+technique, improvement IMPROVES_METHOD baseline, variant VARIANT_OF parent, subtopic SUBTOPIC_OF topic.
+If a single sentence explicitly lists several named components, emit one claim per directed pair.
+For explicit directed relations copy that full original sentence into BOTH statement and evidence.quote
+verbatim, preserving attribution, negations, qualifiers and PDF line wraps.
+For example, a sentence "AtlasNet uses RidgeNet as its backbone." supports
+{"subject":"AtlasNet","predicate":"BASED_ON","object":"RidgeNet"} inside attributes.
+Neither co-mention nor use of a backbone establishes an improvement. Do not turn prior work,
+comparisons or negative statements into a paper's own method relation. Never supply source IDs or coordinates.
 Add knowledge_details, an optional list of atomic source-specific reading notes. Each item contains
 kind, entity (the original name, or "" for paper), field, text (one concise explanation in the requested
 language), and quote (an exact, contiguous sentence from this chunk). Allowed fields by kind:

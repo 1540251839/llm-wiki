@@ -11,7 +11,7 @@ import re
 import unicodedata
 from typing import Any, Callable, Dict, Iterable, Set
 
-from ..models import EntityMention
+from ..models import EntityMention, method_categories
 
 
 KINDS = ("method", "dataset", "topic")
@@ -31,6 +31,34 @@ _GENERIC_NAMES = {
     "方法", "模型", "数据", "数据集", "论文", "主题", "研究",
     "实验", "结论", "任务", "框架", "研究方法", "研究主题",
 }
+_ROUTINE_METHOD_NAMES = {
+    "concatenation", "feature concatenation", "vector concatenation", "element-wise addition",
+    "linear layer", "fully connected layer", "input layer", "hidden layer", "output layer",
+    "learning rate", "batch size", "number of epochs", "拼接", "特征拼接", "向量拼接",
+    "全连接层", "线性层", "输入层", "隐藏层", "输出层", "学习率", "批大小", "训练轮数",
+}
+
+
+def method_category_metadata(rows):
+    """Aggregate navigation labels by source, retaining contradictory readings."""
+    by_source = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        source_id = row.get("source_id")
+        categories = method_categories(row.get("categories"))
+        if not isinstance(source_id, str) or not source_id or not categories:
+            continue
+        entry = by_source.setdefault(source_id, {"source_id": source_id,
+                                     "paper_title": str(row.get("paper_title") or ""), "categories": []})
+        entry["categories"] = method_categories(entry["categories"] + categories)
+    sources = [by_source[key] for key in sorted(by_source)]
+    concrete = {cat for row in sources for cat in row["categories"] if cat != "other"}
+    return {
+        "method_category": next(iter(concrete)) if len(concrete) == 1 else "other",
+        "method_category_status": "conflict" if len(concrete) > 1 else "suggested" if concrete else "unclassified",
+        "method_category_sources": sources,
+    }
 
 
 def catalog_headings(record, document):
@@ -98,6 +126,10 @@ def select_wiki_entities(
     def add(kind: str, name: Any, score: int, claim_id: str = "") -> None:
         if kind not in KINDS or not _usable_name(name):
             return
+        if kind == "method" and granularity != "exhaustive":
+            term = unicodedata.normalize("NFKC", str(name)).casefold().strip()
+            if term.replace("_", " ") in _ROUTINE_METHOD_NAMES or re.fullmatch(r"[a-zα-ω](?:_[a-z0-9]{1,2})?", term):
+                return
         entity = resolve(kind, str(name).strip())
         identity = str(entity["canonical_id"])
         row = entries.setdefault(identity, {
@@ -131,6 +163,8 @@ def select_wiki_entities(
                 role = str(getattr(item, "role", "") or "").casefold()
                 if kind=="method" and re.search(r"we propose|proposed (?:here|model|method)|our (?:model|method)|本文提出|核心方法|本研究提出",role):
                     score += 14
+                elif kind == "method" and re.search(r"we (?:use|adopt|apply)\b|本文(?:使用|采用)|本研究(?:使用|采用)", role):
+                    score += 5
                 if re.search(r"related work|prior work|background only|相关工作|仅作背景",role):
                     score = 1
             title=str(getattr(paper,"title","")).casefold()

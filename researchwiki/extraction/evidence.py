@@ -5,7 +5,7 @@ from collections import defaultdict
 import re
 from typing import Any, Dict, List
 
-from ..models import Page, ParsedDocument
+from ..models import ENTITY_RELATION_TYPES, Page, ParsedDocument
 from ..parsing.registry import document_parser_identity
 
 # These describe a paper's own treatment of an entity, never a new Wiki type.
@@ -64,6 +64,28 @@ def _chunk_ranges(chunk):
         else:
             spans.append((start, end))
     return ranges
+
+
+def claim_attributes(raw, entities, quote, document, chunk):
+    """Retain a typed relation hint only for two declared endpoints and an in-chunk quote."""
+    attrs = dict(raw) if isinstance(raw, dict) else {}
+    if "predicate" not in attrs:
+        return attrs
+    predicate = attrs.pop("predicate")
+    subject, obj = attrs.pop("subject", None), attrs.pop("object", None)
+    for key in ("source_id", "source_hash", "sha256", "page", "page_number", "char_start",
+                "char_end", "locator", "parser_id", "parser_version", "verification_status"):
+        attrs.pop(key, None)
+    if not all(isinstance(v, str) for v in (subject, predicate, obj)):
+        return attrs
+    kind = ENTITY_RELATION_TYPES.get(predicate)
+    allowed = {e["name"].casefold(): e["name"] for e in entities if e["type"] == kind}
+    subject, obj = allowed.get(subject.strip().casefold()), allowed.get(obj.strip().casefold())
+    if not subject or not obj or subject == obj or document is None:
+        return attrs
+    if locate_quote(document, quote, ranges=_chunk_ranges(chunk))["status"] == "quote_matched":
+        attrs.update(subject=subject, predicate=predicate, object=obj)
+    return attrs
 
 
 def verified_details(document, rows, chunk):

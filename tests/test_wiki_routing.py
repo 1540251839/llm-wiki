@@ -154,3 +154,57 @@ def test_claim_only_entity_still_links_from_paper(tmp_path):
     assert "[[Named Selector]]" in markdown
     assert statement in factual_text(markdown)
     assert paper_page["evidence"][0]["evidence_text"] == statement
+
+
+def test_method_category_sources_survive_compilation_and_stay_out_of_facts(tmp_path):
+    from researchwiki.app import rebuild
+    from researchwiki.graph.research import project_research_graph
+    from researchwiki.wiki.manager import parse_frontmatter
+
+    config = load_config(tmp_path)
+    initialize(config)
+    studies = [(register_paper(config, "Study Alpha"), ["model"]),
+               (register_paper(config, "Study Beta"), ["architecture"])]
+    for paper, categories in studies:
+        paper.methods[0].method_categories = categories
+        cache = tmp_path / "data" / "extractions" / (paper.source_hash + ".json")
+        cache.write_text(json.dumps(paper.to_dict()))
+    compiler = CompilationService(config)
+    assert compiler.run()["status"] == "succeeded"
+    rebuild(config)
+    projected = next(page for page in compiler.manifest()["pages"] if page["title"] == "Shared Method")
+    content = (tmp_path / projected["path"]).read_text()
+    front = parse_frontmatter(content)
+    assert front["method_category_status"] == "conflict" and front["method_category"] == "other"
+    assert {row["source_id"]: row["categories"] for row in front["method_category_sources"]} == {
+        paper.source_hash: categories for paper, categories in studies}
+    assert "Study Alpha · 模型" in content and "Study Beta · 架构" in content
+    assert "Study Alpha · 模型" not in factual_text(content)
+    db = Database(config.db_path)
+    try:
+        def methods():
+            graph = project_research_graph(db, tmp_path, center="__all__", limit=100)
+            return {node["original_name"]: node for node in graph["nodes"] if node["type"] == "METHOD"}
+
+        nodes = methods()
+        node = nodes["Shared Method"]
+        assert node["method_category_sources"] == front["method_category_sources"]
+        assert node["method_category_status"] == "conflict"
+        assert any(other["method_category_status"] == "unclassified" for other in nodes.values())
+        db.conn.execute("UPDATE sources SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", (studies[1][0].source_hash,))
+        node = methods()["Shared Method"]
+        assert node["method_category"] == "model" and node["method_category_status"] == "suggested"
+        assert [row["paper_title"] for row in node["method_category_sources"]] == ["Study Alpha"]
+    finally:
+        db.close()
+
+
+def test_routine_operations_do_not_create_normal_nodes_even_with_a_claim():
+    registry = EntityRegistry()
+    paper = StructuredPaper(title="A Study", methods=[EntityMention(name) for name in
+                            ["x_i", "learning rate", "Feature Concatenation", "输入层", "Self-Attention"]])
+    claims = [{"claim_id": "n", "entities": [{"type": "method", "name": "learning rate"}]}]
+    named = registry.resolve("method", "Self-Attention")["canonical_id"]
+    for mode in ("focused", "standard"):
+        assert select_wiki_entities(paper, claims, registry.resolve, mode) == {named}
+    assert len(select_wiki_entities(paper, claims, registry.resolve, "exhaustive")) == 5

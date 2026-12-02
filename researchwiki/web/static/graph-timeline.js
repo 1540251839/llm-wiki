@@ -21,17 +21,20 @@ window.ResearchGraphTimeline = {
         previousYear=year;
       }
       const relations=paper.relations.map(r=>{
-        const cited=r.semantic==="CITES_PAPER";
-        const endpoints=(cited?'':wiki(r.source)+' ')+escapeHTML(r.label)+' '+wiki(r.target);
-        return '<li>'+endpoints+'<details><summary>原文依据 · '+r.evidence_items.length+
+        const paperRelation=r.semantic==="CITES_PAPER" || r.semantic==="PROPOSES_METHOD";
+        const endpoints=(paperRelation?'':wiki(r.source)+' ')+escapeHTML(r.label)+' '+wiki(r.target);
+        const testimony=r.evidence_items[0];
+        const snippet=(r.semantic==="IMPROVES_METHOD" || r.semantic==="VARIANT_OF") && testimony?.evidence_text ?
+          '<blockquote class="map-evolution-quote">' + escapeHTML(testimony.evidence_text) + '</blockquote>' : '';
+        return '<li>'+endpoints+snippet+'<details><summary>原文依据 · '+r.evidence_items.length+
           '</summary>'+r.evidence_items.map(graphEvidenceMarkup).join('')+'</details></li>';
       });
       rows+='<article class="map-timeline-paper"><h5>'+wiki(paper)+'</h5>'+
-        (relations.length?'<ul>'+relations.join('')+'</ul>':'<span class="muted">暂无已定位的引用或方法演化关系</span>')+'</article>';
+        (relations.length?'<ul>'+relations.join('')+'</ul>':'<span class="muted">尚无可定位的方法提出、改进、变体或引用记录</span>')+'</article>';
     }
     const previous=offset>0?'<button type="button" class="secondary" data-time-offset="'+Math.max(0,offset-size)+'">上一页</button>':'';
     const next=offset+size<total?'<button type="button" class="secondary" data-time-offset="'+(offset+size)+'">下一页</button>':'';
-    panel.innerHTML='<h3>论文引用与方法演化</h3><p class="muted">按提供证据的论文年份排列，展开关系可核对原文。</p>'+
+    panel.innerHTML='<h3>论文引用与方法演化</h3><p class="muted">年份来自提供原文的论文。方法提出、改进与变体均可展开核对。</p>'+
       (rows||'<p>当前范围没有论文。</p>')+
       (previous||next?'<nav aria-label="时间线分页">'+previous+' '+next+'</nav>':'');
     $$('[data-timeline-wiki]',panel).forEach(button=>button.addEventListener('click',()=>goToWikiPage(Number(button.dataset.timelineWiki))));

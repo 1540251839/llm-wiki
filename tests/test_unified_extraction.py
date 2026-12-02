@@ -339,3 +339,69 @@ def test_reading_notes_do_not_revoke_a_historical_claim_digest():
     paper.knowledge_details = [{"kind": "paper", "field": "idea", "text": "Pending."}]
     assert _extraction_digest(paper.to_dict()) == original_digest
     assert verify_paper(paper, doc, paper.source_hash)["extraction_digest"] == original_digest
+
+
+def test_method_categories_are_optional_source_annotations(monkeypatch):
+    import researchwiki.extraction.paper as extraction
+    from researchwiki.verification.claims import factual_extraction_payload
+
+    previous = StructuredPaper.from_dict({"title": "Example Study", "methods": [{"name": "ExampleNet"}],
+                                          "datasets": [{"name": "Sample", "method_categories": ["model"]}]})
+    record = previous.to_dict()
+    assert "method_categories" not in record["methods"][0] and "method_categories" not in record["datasets"][0]
+    patch = StructuredPaper.from_dict({"title": "Example Study", "methods": [
+        {"name": "ExampleNet", "method_categories": ["architecture", "bogus", "model", "model"]}]})
+    assert patch.methods[0].method_categories == ["model", "architecture"]
+    previous.methods[0].method_categories = ["mechanism"]
+    assert factual_extraction_payload(previous) == factual_extraction_payload(StructuredPaper.from_dict(record))
+    monkeypatch.setattr(extraction, "_extract_chunks", lambda *args, **kwargs: patch)
+    doc = ParsedDocument("Example Study. We use ExampleNet for text classification.")
+    updated = supplement_paper(doc, previous, Model(), "method")
+    assert updated.methods[0].method_categories == ["model", "architecture", "mechanism"]
+    unrelated = supplement_paper(doc, previous, Model(), "experiment")
+    assert unrelated.methods[0].method_categories == ["mechanism"]
+    assert previous.methods[0].method_categories == ["mechanism"]
+
+
+def test_directed_claim_hints_are_source_bound_and_survive_identical_wording():
+    from researchwiki.extraction.paper import ExtractionChunk, _claims, _merge
+
+    quote = "AtlasNet combines RidgeNet and EchoNet for text classification."
+    extra = "AtlasNet combines FakeNet with a different foundation."
+    doc = ParsedDocument(quote + " " + extra, [Page(1, quote + " " + extra)])
+    chunk = ExtractionChunk("part-1", quote, [dict(page=1, section="", block_id="", char_start=0, char_end=len(quote))])
+    rows = []
+    for target in ["RidgeNet", "EchoNet"]:
+        rows.append({"statement": quote, "claim_type": "method", "evidence": {"quote": quote, "page": 123},
+                     "entities": [{"type": "method", "name": n} for n in ["AtlasNet", target]],
+                     "attributes": {"subject": "AtlasNet", "predicate": "COMBINES_METHOD", "object": target,
+                                    "source_id": "invented", "page_number": 123}})
+    claims = _claims({"claims": rows}, chunk, doc)
+    assert [c["attributes"] for c in claims] == [
+        {"subject": "AtlasNet", "predicate": "COMBINES_METHOD", "object": n} for n in ["RidgeNet", "EchoNet"]]
+    assert "page" not in claims[0]["evidence"]
+    for invalid in [dict(evidence={"quote": extra}), dict(entities=[{"type": "dataset", "name": "AtlasNet"}]),
+                    dict(attributes={"subject": "AtlasNet", "predicate": "UNKNOWN", "object": "RidgeNet"})]:
+        assert not _claims({"claims": [{**rows[0], **invalid}]}, chunk, doc)[0]["attributes"]
+
+    paper = _merge([StructuredPaper("Sample Study", claims=claims)], [chunk], Model(), doc)
+    assert len(paper.claims) == 2
+    bundle = verify_paper(paper, doc, "paper-hash")
+    relations = [c for c in bundle["claims"] if (c.get("attributes") or {}).get("predicate")]
+    assert len({c["claim_id"] for c in relations}) == 2
+    assert {c["verification"]["status"] for c in relations} == {"supported"}
+    assert {c["evidence"]["char_end"] for c in relations} == {len(quote)}
+
+
+@pytest.mark.parametrize("sentence", [
+    "AtlasNet consists of RidgeNet.", "AtlasNet builds on RidgeNet.", "AtlasNet includes RidgeNet.",
+    "AtlasNet incorporates RidgeNet.", "AtlasNet integrates RidgeNet.", "AtlasNet extends RidgeNet.",
+    "检索模型基于双塔架构。", "检索模型融合了证据网络。",
+])
+def test_method_predicates_pass_the_complete_source_sentence_gate(sentence):
+    from researchwiki.verification.claims import _has_proposition
+
+    assert _has_proposition(sentence)
+    assert not _has_proposition(sentence, paper_title=sentence)
+    assert not _has_proposition("consists of RidgeNet.")
+    assert not _has_proposition("AtlasNet consists of.")

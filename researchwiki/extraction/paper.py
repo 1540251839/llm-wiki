@@ -12,12 +12,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..config import DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS
 from ..llm.client import LLMClient, StructuredOutputError
-from ..models import EntityMention, Page, ParsedDocument, StructuredPaper
+from ..models import EntityMention, Page, ParsedDocument, StructuredPaper, claim_relation_key, method_categories
 from ..parsing.registry import document_parser_identity, assert_paper_parser
 from .bibliography import extract_bibliography
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
-from .evidence import verified_details, verify_field_evidence
+from .evidence import claim_attributes, verified_details, verify_field_evidence
 from .prompts import (PAPER_ANALYSIS_SYSTEM, PAPER_EXTRACTION_SYSTEM, DEEP_EXTRACTION_SYSTEM,
                       paper_analysis_prompt, paper_extraction_prompt, extraction_language_rules)
 
@@ -173,6 +173,7 @@ def _entities(values: List[EntityMention]) -> List[EntityMention]:
                 notes = getattr(prior, name).split("\n\n") + getattr(value, name).split("\n\n")
                 setattr(prior, name, "\n\n".join(_strings(notes)))
             prior.name_zh = prior.name_zh or value.name_zh
+            prior.method_categories = method_categories(prior.method_categories + value.method_categories)
             if prior.usage_status == "mentioned" and value.usage_status != "mentioned":
                 prior.usage_status = value.usage_status
         else:
@@ -212,7 +213,7 @@ def _claims(payload: Dict[str, Any], chunk: ExtractionChunk,
         claims.append({"statement": str(value["statement"]).strip(),
                        "claim_type": str(value.get("claim_type") or "finding"),
                        "subject": str(value.get("subject") or ""), "entities": entities,
-                       "attributes": dict(value["attributes"]) if isinstance(value.get("attributes"), dict) else {},
+                       "attributes": claim_attributes(value.get("attributes"), entities, quote, document, chunk),
                        # Never keep a model-supplied locator or verification.
                        "evidence": {"quote": str(evidence.get("quote") or ""),
                                     **(document_parser_identity(document) if document is not None else {})},
@@ -269,7 +270,8 @@ def _merge(local: List[StructuredPaper], chunks: List[ExtractionChunk], llm: Any
     seen = set()
     for value in local:
         for claim in value.claims:
-            key = (_key(claim["statement"]), _key(claim["evidence"]["quote"]))
+            key = (_key(claim["statement"]), _key(claim["evidence"]["quote"]),
+                   claim_relation_key(claim.get("attributes")))
             if key not in seen:
                 seen.add(key)
                 paper.claims.append(claim)
@@ -639,6 +641,37 @@ FOCUSED_FIELDS = {
 }
 
 
+_RESULT_COLUMN = r"(?:class(?:es)?|metrics?|acc(?:uracy)?\.?|prec(?:ision)?\.?|rec(?:all)?\.?|(?:macro[- ])?f1(?:[- ]score)?|auc|类别|准确率|精确率|召回率)"
+_METHOD_COLUMNS = re.compile(
+    r"^(?:methods?|方法)[\s|]+" + _RESULT_COLUMN
+    + r"[\s|]+(?:" + _RESULT_COLUMN + r"|(?-i:[A-Z])[\s|]+(?-i:[A-Z]))(?=[\s|]|$)", re.I,
+)
+
+
+def _method_table_blocks(document: ParsedDocument) -> set[str]:
+    """Exclude inherited labels originating in a results table's Method column."""
+    blocks = sorted(document.blocks, key=lambda b: (b.page, b.char_start))
+    excluded = set()
+    table_section = None
+    for i, block in enumerate(blocks):
+        if block.section != table_section:
+            table_section = None
+        lines = block.text.strip().splitlines()
+        if (lines and lines[0].strip() == block.section and
+                re.match(r"^(?:methods?|方法)(?:[\s|]|$)", block.section, re.I)):
+            # PDF backends can group columns in one block or split them across
+            # adjacent blocks. Two consecutive column labels identify a table.
+            following = [b.text[:160] for b in blocks[i + 1:i + 3]
+                         if b.page == block.page and b.section == block.section]
+            sample = " ".join([block.text.strip()[:200], *following])
+            is_table = ((block.block_type == "table" and block.section.casefold() in {"method", "methods", "方法"})
+                        or _METHOD_COLUMNS.match(sample))
+            table_section = block.section if is_table else None
+        if table_section:
+            excluded.add(block.block_id)
+    return excluded
+
+
 def _focused_chunks(document: ParsedDocument, planned: List[ExtractionChunk], focus: str) -> Tuple[List[ExtractionChunk], bool]:
     patterns = {
         "method": r"method|approach|proposed|方法|模型|框架",
@@ -646,14 +679,18 @@ def _focused_chunks(document: ParsedDocument, planned: List[ExtractionChunk], fo
         "overview": r"abstract|introduction|discussion|conclusion|摘要|引言|绪论|讨论|结论",
     }
     expression = re.compile(patterns[focus], re.I)
-    # Only parser-detected section boundaries justify narrowing the scope.
-    if not any(expression.search(str(span["section"])) for chunk in planned for span in chunk.segments):
+    table_blocks = _method_table_blocks(document) if focus == "method" else set()
+    def matched(span):
+        return span["block_id"] not in table_blocks and expression.search(str(span["section"]))
+
+    # Only a matching section outside a table justifies narrowing the scope.
+    if not any(matched(span) for chunk in planned for span in chunk.segments):
         return planned, False
     pages = {page.number: page.text for page in document.pages or [Page(1, document.text)]}
     selected = []
     for chunk in planned:
         spans = [dict(span) for span in chunk.segments
-                 if span["section"] == "front_matter" or expression.search(str(span["section"]))]
+                 if span["section"] == "front_matter" or matched(span)]
         if spans:
             key = digest({"version": EXTRACTION_VERSION, "parent": chunk.chunk_id, "focus": focus, "segments": spans})
             selected.append(ExtractionChunk("chunk_" + key[:24], _render_segments(pages, spans), spans))
@@ -726,7 +763,8 @@ def _supplement_claims(previous, result, patch, focus):
                "overview": {"research_problem", "abstract"}}[focus]
 
     def identity(row):
-        return row.get("claim_type"), " ".join(str(row.get("statement", "")).split())
+        return (row.get("claim_type"), " ".join(str(row.get("statement", "")).split()),
+                claim_relation_key(row.get("attributes")))
 
     def details(claim):
         supplied = claim.get("evidence") or {}
@@ -795,6 +833,12 @@ def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: L
     system = DEEP_EXTRACTION_SYSTEM + "\nFOCUSED UPDATE: Return only these top-level fields: " + ", ".join(fields) + ", plus relevant knowledge_details, evidence and claims. Do not infer other sections."
     patch = _extract_chunks(document, llm, "", "", language, checkpoint_dir, options, progress_callback,
                             system, previous.title, focus, validate_quality=False)
+    return _merge_supplement(previous, patch, focus)
+
+
+def _merge_supplement(previous: StructuredPaper, patch: StructuredPaper, focus: str) -> StructuredPaper:
+    """Apply one source-bound extraction facet without overwriting other paper knowledge."""
+    fields = FOCUSED_FIELDS[focus]
     result = copy.deepcopy(previous)
     kinds, paper_fields = {
         "method": ({"method"}, {"workflow", "innovation"}),

@@ -1265,10 +1265,12 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
         limit: int = Query(default=130, ge=1, le=400),
         community: str = Query(default="", max_length=100),
         topic: str = Query(default="", max_length=100),
+        method_category: str = Query(default="", max_length=32),
         papers: str = Query(default="", max_length=1500),
         year_min: Optional[int] = Query(default=None, ge=1000, le=9999),
         year_max: Optional[int] = Query(default=None, ge=1000, le=9999),
         compare: bool = False,
+        overview: bool = False,
         include_derived: bool = False,
         timeline_offset: Optional[int] = Query(default=None, ge=0),
     ) -> Dict[str, Any]:
@@ -1280,7 +1282,8 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
                 return project_research_graph(
                     db, config.root, center=center or None, depth=depth, limit=limit, wiki_root=config.wiki_root,
                     community=community, topic=topic, paper_ids=paper_ids, year_min=year_min, year_max=year_max,
-                    compare=compare, include_derived=include_derived, timeline_offset=timeline_offset,
+                    compare=compare, include_derived=include_derived, timeline_offset=timeline_offset, overview=overview,
+                    method_category=method_category,
                     community_match_threshold=config.community_match_threshold, lineage_conn=history)
         except UnknownGraphObject as exc:
             raise HTTPException(404, str(exc)) from exc

@@ -7,7 +7,7 @@
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261203-reading" />
-    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-reading" />
+    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-explore" />
   </head>
   <body>
     <div class="shell">
@@ -212,10 +212,11 @@
         <section class="view" id="view-graph">
           <div class="graph-map-nav">
             <div class="graph-mode-tabs" role="group" aria-label="图谱浏览方式">
-              <button type="button" data-map-mode="global" aria-pressed="true">社区地图</button>
-              <button type="button" data-map-mode="paper" aria-pressed="false">论文关系</button>
+              <button type="button" data-map-mode="global" aria-pressed="true">全局地图</button>
+              <button type="button" data-map-mode="paper" aria-pressed="false">论文关联</button>
+              <button type="button" data-map-mode="method" aria-pressed="false">方法探索</button>
+              <button type="button" data-map-mode="timeline" aria-pressed="false">研究演化</button>
               <button type="button" data-map-mode="compare" aria-pressed="false">跨论文比较</button>
-              <button type="button" data-map-mode="timeline" aria-pressed="false">引用与演化</button>
             </div>
             <p class="graph-toolbar-note"><span class="graph-live-dot" aria-hidden="true"></span><span id="graph-status" role="status" aria-live="polite">正在读取图谱</span></p>
           </div>
@@ -226,6 +227,7 @@
                 <label class="search-field map-node-search"><span aria-hidden="true">⌕</span><input id="graph-search" type="search" placeholder="找论文或知识对象" aria-label="搜索图谱节点" /></label>
                 <section id="graph-community-panel" class="graph-map-panel" aria-label="社区导航">
                   <div class="graph-map-heading"><h3>研究社区</h3><span id="graph-community-count"></span></div>
+                  <label class="graph-overview-option" id="graph-overview-option"><input id="graph-overview-full" type="checkbox">全局概览中展开低频知识</label>
                   <div id="graph-community-list" class="graph-community-list"></div>
                   <details id="graph-lineage" hidden><summary>社区变更记录</summary><ul></ul></details>
                 </section>
@@ -234,6 +236,12 @@
                     <div class="graph-depth-picker" role="group" aria-label="关系探索深度"><button type="button" data-map-depth="1">一跳 · 直接关联</button><button type="button" data-map-depth="2">两跳 · 延伸关联</button></div>
                   </div>
                   <div id="graph-related-papers"></div>
+                </section>
+                <section id="graph-method-panel" class="graph-map-panel hidden" aria-label="方法探索">
+                  <div class="graph-map-fields"><label>中心方法<select id="graph-center-method"></select></label>
+                    <div class="graph-depth-picker" role="group" aria-label="方法探索深度"><button type="button" data-map-depth="1">一跳 · 直接关联</button><button type="button" data-map-depth="2">两跳 · 延伸关联</button></div>
+                  </div>
+                  <div id="graph-method-directions" class="method-directions" aria-label="中心方法的关联"></div>
                 </section>
                 <section id="graph-compare-panel" class="graph-map-panel hidden" aria-label="论文比较">
                   <div class="graph-map-fields"><label>选择比较论文<select id="graph-compare-paper"></select></label><button id="graph-compare-add" class="secondary" type="button">添加到比较</button></div>
@@ -247,6 +255,7 @@
                       <span aria-hidden="true">–</span><select id="graph-year-max" aria-label="截止年份"><option value="">不限</option></select>
                     </div>
                     <div id="graph-type-filters" class="graph-filters" role="group" aria-label="当前视图的知识对象类型"></div>
+                    <select id="graph-method-category" aria-label="方法类别"><option value="">全部方法类别</option></select>
                     <select id="graph-topic-filter" aria-label="按研究主题聚焦"><option value="">全部主题与未分类对象</option></select>
                     <select id="graph-trust-filter" aria-label="关系证据层级"><option value="">原文支持与待核验</option><option value="verified">仅原文支持</option><option value="extracted">仅待核验关联</option><option value="derived">仅派生导航</option></select>
                     <select id="graph-edge-filter" aria-label="图谱关系类型"><option value="">全部关系</option></select>
@@ -480,7 +489,7 @@
   <script src="/assets/experiments.js?v=20261203-reading" defer></script>
   <script src="/assets/chunk-diagnostics.js?v=20261126-dataset-usage" defer></script>
   <script src="/assets/docling-structure.js?v=1" defer></script>
-  <script src="/assets/graph-timeline.js?v=1" defer></script>
+  <script src="/assets/graph-timeline.js?v=2" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
   <script src="/assets/ask-materials.js" defer></script>
   <script src="/assets/research-notes.js?v=20261203-reading" defer></script>
@@ -489,6 +498,6 @@
   <script src="/assets/reading-selection.js" defer></script>
   <script src="/assets/paper-reader.js?v=20261203-reading" defer></script>
   <script src="/assets/wiki-history.js?v=20261130-evidence" defer></script>
-  <script src="/assets/app.js?v=20261203-reading" defer></script>
+  <script src="/assets/app.js?v=20261203-explore" defer></script>
   </body>
 </html>

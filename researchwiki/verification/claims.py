@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .grounding import QuoteGrounder
 from .text import normalized_offsets as _normalized, quantities, numbers_covered
 from ..config import Config
-from ..models import ParsedDocument, StructuredPaper
+from ..models import ParsedDocument, StructuredPaper, claim_relation_key
 from ..parsing.registry import document_parser_identity, assert_paper_parser, parse_for_paper
 
 
@@ -71,7 +71,8 @@ def _has_proposition(statement: str, paper_title: str = "") -> bool:
         r"improves?|improved|outperforms?|outperformed|reduces?|reduced|"
         r"increases?|increased|decreases?|decreased|uses?|used|studies|study|"
         r"evaluates?|evaluated|introduces?|introduced|proposes?|proposed|"
-        r"supports?|supported|preserves?|preserved|contains?|contained|"
+        r"supports?|supported|preserves?|preserved|contains?|contained|consists? of|consisted of|"
+        r"builds on|includes|incorporates|integrates|unifies|extends|"
         r"requires?|required|makes?|made|limits?|limited|yields?|yielded|"
         r"performs?|performed|compares?|compared|learns?|learned|links?|linked|"
         r"combines?|combined|connects?|connected|tests?|tested|addresses?|addressed)"
@@ -83,7 +84,7 @@ def _has_proposition(statement: str, paper_title: str = "") -> bool:
     # Avoid noun-like Chinese role labels (自动评估/文本生成/重排序/知识库).
     # Verbs require an explicit subject and a nonempty complement; generic
     # nominalizable words such as 训练、评估、生成 are not predicates here.
-    chinese = r"(?:是|为|采用|使用|达到|达到了|提升|提高|降低|减少|表明|报告|获得|包含|支持|依赖|提出|解决|优于|构建了|验证了)"
+    chinese = r"(?:是|为|采用|使用|达到|达到了|提升|提高|降低|减少|表明|报告|获得|包含|支持|依赖|提出|解决|优于|构建了|验证了|基于|含有|包括|结合了|组合了|融合了|集成了)"
     for match in re.finditer(chinese, text):
         subject, complement = text[:match.start()].strip(), text[match.end():].strip(" .。;；")
         if len(re.sub(r"[^\w\u4e00-\u9fff]", "", subject)) >= 2 and re.search(r"[a-z0-9\u4e00-\u9fff]", complement, re.I):
@@ -157,6 +158,8 @@ def factual_extraction_payload(paper: StructuredPaper) -> Dict[str, Any]:
     serial = paper.to_dict()
     serial.pop("source_path", None)
     serial.pop("knowledge_details", None)
+    for mention in serial["methods"]:
+        mention.pop("method_categories", None)
     # Timings/cache counters describe execution, not a new factual extraction.
     # A checkpoint resume must not revoke unchanged human decisions solely
     # because this attempt was faster or reused more completed blocks.
@@ -188,7 +191,8 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
     for record in old.values():
         raw_hash = ((record.get("correction") or {}).get("original_statement_hash")
                     or (record.get("verification") or {}).get("statement_hash"))
-        old_by_wording.setdefault((record.get("claim_type"), raw_hash), []).append(record)
+        old_by_wording.setdefault((record.get("claim_type"), raw_hash,
+                                   claim_relation_key(record.get("attributes"))), []).append(record)
     candidates = [] if paper.extraction_mode == "basic" else list(getattr(paper, "claims", []) or []) + legacy_claim_candidates(paper)
     grounder = QuoteGrounder(document)
     chunks = [*metadata.get("chunks", []), *metadata.get("supplement_claim_chunks", []),
@@ -205,6 +209,9 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
         normalized = _normalized(statement)[0]
         numbers = quantities(statement)
         identity = [source_id, kind, normalized]
+        relation_key = claim_relation_key(candidate.get("attributes"))
+        if relation_key:
+            identity.append(relation_key)
         if quantities(normalized) != numbers:
             # Case folding erases physically distinct SI units, e.g. mM / mm.
             identity.append([(bound, str(value), unit) for bound, value, unit in numbers])
@@ -214,7 +221,7 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
         # A correction is bound to the original extraction version, not merely
         # its display id. Re-extraction cannot inherit a stale human approval.
         raw_hash = content_digest(statement)
-        matching = old_by_wording.get((kind, raw_hash), [])
+        matching = old_by_wording.get((kind, raw_hash, relation_key), [])
         previous_record = old.get(claim_id, {})
         if len(matching) == 1:
             previous_record = matching[0]

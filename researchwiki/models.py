@@ -49,6 +49,36 @@ class ParsedDocument:
     enhancements: List[Dict[str, Any]] = field(default_factory=list)
 
 
+METHOD_CATEGORY_LABELS = {
+    "model": "模型", "architecture": "架构", "algorithm": "算法",
+    "mechanism": "技术机制", "learning_strategy": "学习策略", "theory": "理论", "other": "其他",
+}
+
+
+def method_categories(values: Any) -> List[str]:
+    if not isinstance(values, list):
+        return []
+    return [key for key in METHOD_CATEGORY_LABELS if key in values]
+
+
+ENTITY_RELATION_TYPES = {
+    "BASED_ON": "method", "HAS_COMPONENT": "method", "COMBINES_METHOD": "method",
+    "IMPROVES_METHOD": "method", "VARIANT_OF": "method", "SUBTOPIC_OF": "topic",
+}
+
+
+def claim_relation_key(attributes):
+    """Distinguish multiple named relations with identical source wording."""
+    if not isinstance(attributes, dict):
+        return ()
+    subject, role, obj = (attributes.get(key) for key in ("subject", "predicate", "object"))
+    if not all(isinstance(value, str) and value.strip() for value in (subject, role, obj)):
+        return ()
+    if role not in ENTITY_RELATION_TYPES:
+        return ()
+    return (subject.strip().casefold(), role, obj.strip().casefold())
+
+
 @dataclass
 class EntityMention:
     name: str
@@ -58,6 +88,7 @@ class EntityMention:
     statistics: str = ""
     name_zh: str = ""
     usage_status: str = "mentioned"  # mentioned | training | validation | testing | benchmark
+    method_categories: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -92,6 +123,11 @@ class StructuredPaper:
 
     def to_dict(self) -> Dict[str, Any]:
         result = asdict(self)
+        for mention in result["methods"]:
+            if not mention["method_categories"]:
+                del mention["method_categories"]
+        for mention in result["datasets"]:
+            del mention["method_categories"]
         if not result["knowledge_details"]:
             result.pop("knowledge_details")
         return result
@@ -113,6 +149,7 @@ class StructuredPaper:
                         statistics=str(value.get("statistics") or ""),
                         name_zh=str(value.get("name_zh") or ""),
                         usage_status=str(value.get("usage_status") or "mentioned"),
+                        method_categories=method_categories(value.get("method_categories")) if key == "methods" else [],
                     ))
             return result
 
