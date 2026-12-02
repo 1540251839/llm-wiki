@@ -45,3 +45,27 @@ def test_wiki_page_types_have_distinct_content(tmp_path):
     assert "## 研究方向分类" in pages["topic"] and "## 相关论文" in pages["topic"]
     for kind in ("method", "dataset", "topic"):
         assert "Improved score by 10%." not in pages[kind]
+
+
+def test_attributed_article_retains_paper_scoped_usage_and_evidence(tmp_path):
+    from researchwiki.app import initialize
+    from researchwiki.config import load_config
+    from test_compilation_claims_v03 import source
+    from researchwiki.qa.retrieval import factual_text
+
+    config = load_config(tmp_path)
+    initialize(config)
+    sent = "We use Reader for parsing the input sequence."
+    source(config, "Usage Study\n\n" + sent, title="Usage Study", methodology="The procedure uses Reader.", methods=[EntityMention("Reader", role="在序列输入上应用")],
+           claims=[{"statement": sent, "claim_type": "method", "entities": [{"type": "method", "name": "Reader"}],
+                    "evidence": {"quote": sent}}])
+    compiler = CompilationService(config)
+    spec = next(s for s in compiler._specs(compiler._sources()[0]) if s["type"] == "method")
+    spec["knowledge_record"] = {"revision": 0, "points": [], "history": [], "sources": []}
+    spec["article"] = {"items": []}
+    rendered,_ = compiler._render(spec, {spec["id"]: spec["title"]})
+    assert "[[Usage Study]] · 采用方法 [1]" in rendered
+    assert "在序列输入上应用" in rendered and "在序列输入上应用" not in factual_text(rendered)
+    del spec["article"]
+    basic,_ = compiler._render(spec, {spec["id"]: spec["title"]})
+    assert "[[Usage Study]] · 采用方法 [1]" in basic

@@ -87,8 +87,14 @@ class StructuredPaper:
     extraction_meta: Dict[str, Any] = field(default_factory=dict)
     quality: Dict[str, Any] = field(default_factory=dict)
 
+    # Source-specific reading aids. Only reviewed claims can publish facts.
+    knowledge_details: List[Dict[str, Any]] = field(default_factory=list)
+
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        result = asdict(self)
+        if not result["knowledge_details"]:
+            result.pop("knowledge_details")
+        return result
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "StructuredPaper":
@@ -156,6 +162,7 @@ class StructuredPaper:
                 if str(name).strip() and str(label).strip()
             } if isinstance(data.get("topic_labels_zh"), dict) else {},
             field_evidence=[dict(x) for x in (data.get("field_evidence") or []) if isinstance(x, dict)],
+            knowledge_details=[dict(x) for x in (data.get("knowledge_details") or []) if isinstance(x, dict)],
             source_path=str(data.get("source_path") or ""),
             source_hash=str(data.get("source_hash") or ""),
             claims=[dict(value) for value in (data.get("claims") or []) if isinstance(value, dict)],

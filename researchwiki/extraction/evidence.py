@@ -1,11 +1,25 @@
 """Per-field source quote checks; never treat a page citation as claim verification."""
 from __future__ import annotations
 
+from collections import defaultdict
 import re
 from typing import Any, Dict, List
 
-from ..models import ParsedDocument
+from ..models import Page, ParsedDocument
 from ..parsing.registry import document_parser_identity
+
+# These describe a paper's own treatment of an entity, never a new Wiki type.
+DETAIL_FIELDS = {
+    "paper": {"background": "研究背景", "problem": "研究问题", "idea": "核心思想", "workflow": "方法流程",
+              "innovation": "创新点", "result": "实验结果", "limitation": "局限性"},
+    "method": {"definition": "方法定义", "principle": "基本原理", "mechanism": "关键机制",
+               "workflow": "实现流程", "scenario": "适用场景", "application": "具体应用",
+               "strength": "优势", "limitation": "局限性"},
+    "dataset": {"origin": "数据来源", "task": "任务", "size": "规模", "composition": "样本构成",
+                "construction": "构造方式", "annotation": "标注规则", "usage": "实验用途"},
+    "topic": {"background": "研究背景", "problem": "研究问题", "route": "技术路线",
+              "study": "代表性研究", "challenge": "研究挑战"},
+}
 
 ALLOWED_FIELDS = re.compile(
     r"^(?:title|abstract|abstract_zh|keywords|research_problem|methodology|"
@@ -15,7 +29,7 @@ ALLOWED_FIELDS = re.compile(
 )
 
 
-def locate_quote(document: ParsedDocument, quote: str) -> Dict[str, Any]:
+def locate_quote(document: ParsedDocument, quote: str, *, ranges=None) -> Dict[str, Any]:
     quote = quote.strip()
     if len(quote) < 12 or len(quote) > 1400:
         return {"status": "unverified", "reason": "quote_missing_or_invalid"}
@@ -24,9 +38,11 @@ def locate_quote(document: ParsedDocument, quote: str) -> Dict[str, Any]:
     if not parts:
         return {"status": "unverified", "reason": "quote_missing_or_invalid"}
     expr = re.compile(r"\s+".join(re.escape(part) for part in parts), re.I)
-    for page in document.pages:
-        found = expr.search(page.text)
-        if found:
+    for page in document.pages or [Page(1, document.text)]:
+        for low, high in ([(0, len(page.text))] if ranges is None else ranges.get(page.number, ())):
+            found = expr.search(page.text, low, high)
+            if not found:
+                continue
             a,b = found.span()
             return {
                 "status": "quote_matched", "page": page.number,
@@ -38,11 +54,48 @@ def locate_quote(document: ParsedDocument, quote: str) -> Dict[str, Any]:
     return {"status": "unverified", "reason": "quote_not_found_in_source"}
 
 
-def verify_field_evidence(document: ParsedDocument, payload: Any) -> List[Dict[str, Any]]:
+def _chunk_ranges(chunk):
+    ranges = defaultdict(list)
+    for part in chunk.segments:
+        spans = ranges[part["page"]]
+        start, end = part["char_start"], part["char_end"]
+        if spans and spans[-1][1] == start:
+            spans[-1] = (spans[-1][0], end)
+        else:
+            spans.append((start, end))
+    return ranges
+
+
+def verified_details(document, rows, chunk):
+    """Accept only attributes with a quote in the actual input to this worker."""
+    if not isinstance(rows, list):
+        return []
+    ranges = _chunk_ranges(chunk)
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        kind, field = row.get("kind"), row.get("field")
+        if not isinstance(kind, str) or not isinstance(field, str) or field not in DETAIL_FIELDS.get(kind, {}):
+            continue
+        text, name, quote = row.get("text"), row.get("entity", ""), row.get("quote")
+        if not isinstance(text, str) or not text.strip() or not isinstance(quote, str):
+            continue
+        if kind != "paper" and (not isinstance(name, str) or not name.strip()):
+            continue
+        evidence = locate_quote(document, quote, ranges=ranges)
+        if evidence["status"] == "quote_matched":
+            result.append({"kind": kind, "field": field, "entity": "" if kind == "paper" else name.strip(),
+                           "text": text.strip(), "chunk_id": chunk.chunk_id, "evidence": evidence})
+    return result
+
+
+def verify_field_evidence(document: ParsedDocument, payload: Any, *, chunk=None) -> List[Dict[str, Any]]:
     """Validate claimed support spans without asserting semantic entailment."""
     records = []
     if not isinstance(payload, list):
         return records
+    ranges = _chunk_ranges(chunk) if chunk else None
     for item in payload[:80]:
         if not isinstance(item, dict):
             continue
@@ -50,7 +103,9 @@ def verify_field_evidence(document: ParsedDocument, payload: Any) -> List[Dict[s
         quote = str(item.get("quote") or "").strip()
         if not ALLOWED_FIELDS.fullmatch(field):
             continue
-        span = locate_quote(document, quote)
+        span = locate_quote(document, quote, ranges=ranges)
+        if chunk and span["status"] == "quote_matched":
+            span["chunk_id"] = chunk.chunk_id
         records.append({"field": field, **span})
     return records
 

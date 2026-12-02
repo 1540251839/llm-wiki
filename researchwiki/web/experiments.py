@@ -1,17 +1,24 @@
 """Verified experiment tables for the existing document, Wiki and comparison views."""
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from pathlib import Path
 
 from fastapi import HTTPException, Query, Response
+from pydantic import BaseModel, Field
 
 from ..extraction.experiments import checked_pdf, extract_tables, read_cache
 from ..graph.experiment_comparison import compare_measurements
 from ..graph.experiment_export import export_comparison
+from ..graph.dimension_comparison import compare_dimensions
 from ..index.database import Database
 from ..parsing.tables import region_image
 from ..wiki.manager import parse_frontmatter
+
+
+class DimensionRequest(BaseModel):
+    page_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=2, max_length=12)
+    dimensions: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(min_length=1, max_length=6)
 
 
 def register_experiment_routes(app, config, ingest_lock):
@@ -73,6 +80,25 @@ def register_experiment_routes(app, config, ingest_lock):
                 raise HTTPException(404, "该单元格没有可靠坐标")
         return Response(region_image(content, table, cell), media_type="image/png",
                         headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/experiments/compare/dimensions")
+    def dimension_matrix(payload: DimensionRequest):
+        db = Database(config.db_path)
+        try:
+            db.conn.execute("BEGIN")
+            source_ids = []
+            for page_id in payload.page_ids:
+                page = db.conn.execute("SELECT stable_id FROM wiki_pages WHERE id=? AND type='paper'", (page_id,)).fetchone()
+                if not page or not re.fullmatch(r"paper:[a-f0-9]{64}", page["stable_id"] or ""):
+                    raise HTTPException(404, "所选论文页已失效，请刷新后重选")
+                source_ids.append(page["stable_id"][6:])
+            return compare_dimensions(config, db, source_ids, payload.dimensions)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            db.close()
 
     @app.get("/api/experiments/compare")
     def compare_experiments(page_ids: str = Query(max_length=150), choices: str = Query(default="", max_length=1100),

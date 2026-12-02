@@ -139,11 +139,20 @@ def test_associations_are_navigation_only_even_for_ai_notes(library):
     assert created.status_code == 201, created.text
     note = created.json()
     assert note["wiki_pages"] == []  # A citation alone is never an explicit link.
+    assert [n["id"] for n in backlinks(client, pages["paper"])["items"]] == [note["id"]]
+    assert not backlinks(client, pages["topic"])["items"]
+    assert client.patch(f"{NOTES}/{note['id']}", json={"wiki_page_keys": [pages["paper"]["stable_id"]]}).is_success
+    assert backlinks(client, pages["paper"])["total"] == 1
     before = {p: p.read_bytes() for p in config.wiki_root.rglob("*.md")}
     linked = client.patch(f"{NOTES}/{note['id']}", json={"content": private,
                           "wiki_page_keys": [pages["topic"]["stable_id"]]}).json()
     assert linked["original_answer"] == answer["answer"] and linked["evidence_refs"] == note["evidence_refs"]
     assert linked["review_status"] == "personal_note_unreviewed"
+    # The edited body no longer contains these words. Only the saved snapshot matches.
+    unique_quote = span["evidence_text"][-25:].strip()
+    assert client.get(NOTES, params={"q": unique_quote, "kind": "interpretation"}).json()["total"] == 1
+    assert client.get(NOTES, params={"q": unique_quote, "kind": "hypothesis"}).json()["total"] == 0
+    assert client.get(NOTES, params={"q": pages["topic"]["title"]}).json()["total"] == 1
     rebuild(config)
     assert all(p.read_bytes() == text for p, text in before.items())
     assert private not in str(client.get("/api/search", params={"q": private}).json()["items"])
@@ -180,3 +189,53 @@ def test_existing_note_created_before_association_schema_is_retained(tmp_path):
         assert old_page["stable_id"] == key and old_page["id"] == 1
         revised = client.patch(f"{NOTES}/{ident}", json={"title": "Revised old note", "wiki_page_keys": [key]})
         assert revised.json()["wiki_pages"][0]["stable_id"] == key
+
+
+def test_selected_materials_are_opt_in_generation_context(library, monkeypatch):
+    from researchwiki.web import app as web
+    from researchwiki.qa.selected_materials import resolve_materials
+
+    client, pages, config, _ = library
+    page = pages["paper"]
+    sid = page["stable_id"].split(":")[1]
+    created = client.post(NOTES, json={"title": "Ideas", "content": "Tentative mechanism [987]",
+                                      "note_kind": "hypothesis"}).json()
+    picked = {"context_wiki_keys": [page["stable_id"]], "context_note_ids": [created["id"]]}
+    calls = []
+
+    def answer(config, question, **options):
+        calls.append(options)
+        return {"answer": "test", "sources": []}
+
+    monkeypatch.setattr(web, "do_ask_with_metadata", answer)
+    body = {"question": "What mechanism does this paper use?", "source_ids": [sid]}
+    client.post("/api/ask", json=body).raise_for_status()
+    assert "selected_background" not in calls[-1]
+    client.post("/api/ask", json={**body, **picked}).raise_for_status()
+    contents = json.loads(calls[-1]["selected_background"])
+    assert calls[-1]["source_ids"] == [sid]
+    assert [r["kind"] for r in contents] == ["wiki_overview", "personal_note/hypothesis"]
+    assert "Tentative mechanism" in contents[1]["text"] and "[987]" not in contents[1]["text"]
+    assert all("citation_index" not in r and "sources" not in r for r in contents)
+    mixed = resolve_materials(config, [page["stable_id"]], [], [],
+                              lambda _: {"stable_id": page["stable_id"], "title": "Example",
+                                         "content": "Other paper text", "sources": [{"source_id": sid}]})
+    assert json.loads(mixed)[0]["text"] == ""
+    for endpoint in ("/api/ask", "/api/ask/stream"):
+        assert client.post(endpoint, json={**body, **picked, "evidence_scope": "raw"}).status_code == 422
+        assert client.post(endpoint, json={**body, "context_note_ids": ["f" * 32]}).status_code == 422
+        assert client.post(endpoint, json={**body, "context_wiki_keys": ["../other.md"]}).status_code == 422
+
+
+def test_personal_hypothesis_is_never_an_evidence_source(library):
+    client, _, _, _ = library
+    note = client.post(NOTES, json={"title": "Hypothesis", "content": "Unverified Atlas achieves 100%.",
+                                   "note_kind": "hypothesis"}).json()
+    req = {"question": "这篇论文的正确率是多少？", "source_ids": [], "answer_policy": "grounded",
+           "context_note_ids": [note["id"]]}
+    for endpoint in ("/api/ask", "/api/ask/stream"):
+        response = client.post(endpoint, json=req)
+        response.raise_for_status()
+        result = response.json() if endpoint.endswith("ask") else json.loads(
+            response.text.split("event: result\ndata: ")[-1].splitlines()[0])
+        assert result["sources"] == [] and "100%" not in result["answer"]

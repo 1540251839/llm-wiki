@@ -19,7 +19,7 @@ from ..index.database import Database
 from ..models import StructuredPaper
 from ..parsing.pdf import parse_file
 from ..parsing.registry import parse_for_paper, document_parser_identity
-from ..verification.claims import VERIFIER_VERSION, content_digest, verify_paper
+from ..verification.claims import VERIFIER_VERSION, content_digest, factual_extraction_payload, verify_paper
 from ..wiki.manager import WikiManager
 from .bibliography import extract_bibliography
 from .catalog import catalog_bibliography
@@ -35,13 +35,7 @@ def _source_hash(path: Path) -> str:
 
 def _extraction_digest(payload: Dict[str, Any]) -> str:
     # Keep exactly the verifier's identity, including the generation revision.
-    serial = StructuredPaper.from_dict(payload).to_dict()
-    serial.pop("source_path", None)
-    metadata = dict(serial.get("extraction_meta") or {})
-    for name in ("elapsed_ms", "completed_chunk_count", "cached_chunk_count"):
-        metadata.pop(name, None)
-    serial["extraction_meta"] = metadata
-    return content_digest(serial)
+    return content_digest(factual_extraction_payload(StructuredPaper.from_dict(payload)))
 
 
 def _without_bibliography(payload: Dict[str, Any]) -> Dict[str, Any]:

@@ -233,3 +233,74 @@ def test_legacy_history_has_no_invented_snapshot():
     import pytest
     with pytest.raises(ValueError):
         synthesis.revision_snapshot(legacy, 1)
+
+
+def test_review_improvements_and_condition_changes_without_merging_versions(tmp_path):
+    config = load_config(tmp_path)
+    initialize(config)
+    scores = ["Evidence Fusion achieves 80 percent on the development split.",
+              "Evidence Fusion achieves 76 percent on the test split."]
+    baseline = "Evidence Fusion combines independently estimated belief masses."
+    extension = "Fusion V2 extends Evidence Fusion and uses a separately learned gate."
+    def register(title, sentences, split):
+        entities = [{"type": "method", "name": "Evidence Fusion"}]
+        source(config, title + "\n\n" + "\n".join(sentences), title=title,
+               methodology=baseline, methods=[EntityMention("Evidence Fusion"), EntityMention("Fusion V2")],
+               claims=[{"claim_type": "method", "statement": s, "evidence": {"quote": s},
+                        "entities": entities + ([{"type":"method","name":"Fusion V2"}] if s == extension else []),
+                        "attributes": {"split": split} if s in scores else {}} for s in sentences])
+    register("Base Evaluation", [baseline, scores[0]], "development")
+    svc = CompilationService(config)
+    assert svc.run()["status"] == "succeeded"
+    key = next(p["id"] for p in svc.manifest()["pages"] if p["title"] == "Evidence Fusion")
+    initial = svc.knowledge_preview(key)
+    assert svc.run(fusion=(key, initial["preview_token"]))["status"] == "succeeded"
+    register("Variant Evaluation", [extension, scores[1]], "test")
+    for statement, operation in [(extension, "IMPROVEMENT"), (scores[1], "CONDITION")]:
+        plan = svc.knowledge_preview(key)
+        item = next(op for op in plan["operations"] if op["point"]["statement"] == statement)
+        assert item["operation"] == operation
+        assert svc.run(fusion=(key, plan["preview_token"], item["point"]["knowledge_id"]))["status"] == "succeeded"
+    record = synthesis.read_record(tmp_path, key)
+    assert record["history"][-1]["operations"]["CONDITION"] == 1
+    assert record["history"][-2]["operations"]["IMPROVEMENT"] == 1
+    restore = svc.knowledge_restore_preview(key, 1)
+    assert restore["can_restore"] and {p["statement"] for p in restore["removed"]} == {extension, scores[1]}
+    assert svc.run(restore=(key, 1, restore["preview_token"]))["status"] == "succeeded"
+
+
+def test_new_application_reuses_valid_prior_method_article_and_updates_studies(tmp_path):
+    from researchwiki.wiki import refine
+
+    config = load_config(tmp_path)
+    initialize(config)
+    first, _ = add_paper(config, "Founding Study", [FACT])
+    svc = CompilationService(config)
+    assert svc.run()["status"] == "succeeded"
+    key = next(p["id"] for p in svc.manifest()["pages"] if p["title"] == "Evidence Fusion")
+    spec = svc._knowledge_spec(key)
+    owner, claim = spec["claims"][0]
+    span = claim["evidence"]
+    ref = refine._ref(owner, owner.document.pages[0], span["char_start"], span["char_end"], "Method", claim["claim_id"])
+    identity = refine.identity(config, spec)
+    record = {"identity": identity, "items": [{"text": FACT, "field": "principle",
+              "source_ids": [owner.source_id], "refs": [ref]}]}
+    folder = refine.cache_dir(config, key)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder/(identity + ".json")).write_text(refine.wire({"article": record, "checksum": refine.digest(record)}))
+    assert svc.run()["status"] == "succeeded"
+
+    added, _ = add_paper(config, "Application Study", ["We use Evidence Fusion for classification."])
+    # An offline application-only refresh needs no new model client.
+    assert {"id": key, "status": "incremental"} in svc.refresh_related_articles(added.source_hash, None)
+    assert svc.run()["status"] == "succeeded"
+    page = next(p for p in svc.manifest()["pages"] if p["id"] == key)
+    assert page["refinement_status"] == "incremental" and page["article_sources"] == [first.source_hash]
+    body = (tmp_path/page["path"]).read_text()
+    assert "[[Application Study]] · 采用方法" in body and "已核对的 1 篇" in body
+    assert svc.inventory()["input_digest"] == svc.manifest()["input_digest"]
+
+    # A genuine new mechanism must not get mistaken for another ordinary application.
+    add_paper(config, "Mechanism Study", ["Evidence Fusion uses a separate probability graph."])
+    assert svc.run()["status"] == "succeeded"
+    assert next(p for p in svc.manifest()["pages"] if p["id"] == key)["refinement_status"] == "outdated"

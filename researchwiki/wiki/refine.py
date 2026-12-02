@@ -208,6 +208,36 @@ def current(config, spec):
         return None
 
 
+def prior_method_article(config, spec, previous):
+    """Reuse an exact, still-valid synthesis of the earlier studies on an additive update."""
+    if spec["type"] != "method" or previous.get("refinement_status") not in {"current", "incremental"}:
+        return None
+    covered = set(previous.get("article_sources") or previous.get("sources", []))
+    current_sources = {src.source_id for src, _, _ in spec["contributors"]}
+    if not covered or not covered < current_sources:
+        return None
+    from ..graph.roles import paper_roles
+
+    names = {n.casefold() for n in [spec["title"], *spec.get("aliases", [])]}
+    for src, claim in spec["claims"]:
+        if src.source_id in covered:
+            continue
+        names_in_claim = [e["name"] for e in claim.get("entities", []) if isinstance(e, dict)
+                          and e.get("type") == "method" and isinstance(e.get("name"), str)]
+        text = " ".join(claim["statement"].split())
+        bound = set()
+        if text in " ".join(claim["evidence"]["quote"].split()):
+            for name in names_in_claim:
+                if name.casefold() in names:
+                    bound.update(paper_roles(text, "method", name, [n for n in names_in_claim if n != name]))
+        if not bound or not bound <= {"USES_METHOD", "COMPARES_METHOD"}:
+            return None
+    subset = {**spec, "contributors": [c for c in spec["contributors"] if c[0].source_id in covered],
+              "claims": [c for c in spec["claims"] if c[0].source_id in covered]}
+    record = current(config, subset)
+    return (record, sorted(covered)) if record else None
+
+
 def published_evidence_current(config, db, refs):
     """A previously compiled page may outlive a file or a human Claim decision."""
     from ..graph.retrieval import _live_claims, _same_span
@@ -318,11 +348,20 @@ def _source_material(src, claims, spec):
 
 
 def material(config, spec):
+    from .applications import current_details
+
     pools, hints = [], []
     for src, _, _ in spec["contributors"]:
         refs, guide = _source_material(
             src, [c for s, c in spec["claims"] if s.source_id == src.source_id], spec
         )
+        # Use the validated original, not the extractor's paraphrase, as a candidate.
+        pages = {page.number: page for page in src.document.pages}
+        anchored = []
+        for row, _ in current_details(src, spec):
+            span = row["evidence"]
+            anchored.append(_ref(src, pages[span["page"]], span["char_start"], span["char_end"], row["field"]))
+        refs = [v for pair in zip_longest(refs, anchored) for v in pair if v]
         if spec["type"] == "topic":
             article = paper_article(config, src)
             if article:

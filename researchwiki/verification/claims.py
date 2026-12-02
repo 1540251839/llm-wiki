@@ -152,11 +152,11 @@ def _associations(paper: StructuredPaper, candidate: Dict[str, Any], quote: str 
     return list({(item["type"], item["name"].casefold()): item for item in result}.values())
 
 
-def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: str,
-                 existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    assert_paper_parser(document, paper)
+def factual_extraction_payload(paper: StructuredPaper) -> Dict[str, Any]:
+    """Preserve historical review identity when only reading annotations change."""
     serial = paper.to_dict()
     serial.pop("source_path", None)
+    serial.pop("knowledge_details", None)
     # Timings/cache counters describe execution, not a new factual extraction.
     # A checkpoint resume must not revoke unchanged human decisions solely
     # because this attempt was faster or reused more completed blocks.
@@ -164,6 +164,14 @@ def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: st
     for key in ("elapsed_ms", "completed_chunk_count", "cached_chunk_count"):
         metadata.pop(key, None)
     serial["extraction_meta"] = metadata
+    return serial
+
+
+def verify_paper(paper: StructuredPaper, document: ParsedDocument, source_id: str,
+                 existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    assert_paper_parser(document, paper)
+    serial = factual_extraction_payload(paper)
+    metadata = serial["extraction_meta"]
     extraction_digest = content_digest(serial)
     same_extraction = bool(existing and existing.get("source_id") == source_id
                            and existing.get("extraction_digest") == extraction_digest)

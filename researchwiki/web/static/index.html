@@ -6,8 +6,8 @@
     <meta name="color-scheme" content="light dark" />
     <title>ResearchWiki · 可追溯研究知识库</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="/assets/styles.css?v=20261130-evidence" />
-    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261125-graph-evolution" />
+    <link rel="stylesheet" href="/assets/styles.css?v=20261203-reading" />
+    <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-reading" />
   </head>
   <body>
     <div class="shell">
@@ -21,8 +21,7 @@
           <button class="nav-item" data-view="wiki" data-short="Wiki"><span>02</span>知识 Wiki</button>
           <button class="nav-item" data-view="graph" data-short="图谱"><span>03</span>知识图谱</button>
           <button class="nav-item" data-view="ask" data-short="问答"><span>04</span>研究问答</button>
-          <button class="nav-item" data-view="notes" data-short="笔记"><span>05</span>研究笔记</button>
-          <button class="nav-item" data-view="settings" data-short="设置"><span>06</span>设置</button>
+          <button class="nav-item" data-view="settings" data-short="设置"><span>05</span>设置</button>
         </nav>
         <div class="sidebar-foot">
           <div class="system-dot" id="api-dot"></div>
@@ -92,9 +91,10 @@
           </div>
           <article class="panel table-panel">
             <div class="section-head"><div><p class="eyebrow">DOCUMENTS</p><h3>资料处理状态</h3></div><span id="document-count" class="truth-label">—</span></div>
+            <div id="library-organization" class="library-organization"></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>资料</th><th>处理状态</th><th>质量</th><th>作者 / 年份</th><th>更新时间</th><th></th></tr></thead>
+                <thead><tr><th><label><input type="checkbox" id="library-select-page" aria-label="选中本页资料"> 资料</label></th><th>处理状态</th><th>质量</th><th>作者 / 年份</th><th>更新时间</th><th></th></tr></thead>
                 <tbody id="documents-body"></tbody>
               </table>
             </div>
@@ -153,6 +153,7 @@
               <details class="research-notes-panel" id="research-notes-panel" open>
                 <summary>研究笔记 <small id="research-note-count">0</small></summary>
                 <button type="button" class="secondary research-note-create" id="research-note-new">＋ 写研究笔记</button>
+                <button type="button" class="text-button" data-view="notes" data-jump="notes">管理全部笔记 ↗</button>
                 <div id="research-note-list" aria-live="polite"><p class="muted">正在读取本地笔记…</p></div>
                 <p class="aside-note">笔记只用于个人研究沉淀，不会自动成为已核验的论文事实。</p>
               </details></aside>
@@ -171,6 +172,12 @@
                   <div class="toolbar"><input type="search" id="ask-source-filter" placeholder="筛选论文题名" aria-label="筛选问答论文"><button type="button" class="text-button" id="ask-source-clear">选用全库</button></div>
                   <div id="ask-source-list"></div>
                 </details>
+                <details id="ask-materials" class="ask-scope"><summary>辅助阅读材料 · 已选 <strong id="ask-material-count">0</strong> 项</summary>
+                  <p class="muted">所选内容会随问题发送给回答模型，用于提示分析角度。论文结论仍需引用原文。</p>
+                  <div class="toolbar"><select id="ask-material-kind" aria-label="材料类型"><option value="wiki">Wiki 页面</option><option value="note">研究笔记</option></select>
+                    <input type="search" id="ask-material-search" maxlength="150" aria-label="搜索辅助材料" placeholder="搜索材料"><button type="button" class="text-button" id="ask-material-clear">清空选择</button></div>
+                  <div id="ask-material-list" class="material-choices"></div><small id="ask-material-status" role="status"></small>
+                </details>
                 <details class="ask-scope ask-advanced"><summary>高级检索设置</summary>
                 <label for="ask-evidence-scope">证据范围 <select id="ask-evidence-scope"><option value="hybrid">按检索策略</option><option value="wiki">仅已支持 Wiki</option><option value="raw">仅论文原文</option></select></label>
                 <label for="ask-strategy">检索策略 <select id="ask-strategy"><option value="">跟随系统设置</option><option value="A0">仅原文检索</option><option value="A2">并行检索（Wiki 论断 ＋ 原文）</option><option value="A3">按论断内容排序</option><option value="A4">Wiki 引导原文检索</option><option value="A5">Wiki 引导并补查缺失要点</option><option value="A6">原文为主，Wiki 补充原文段落（实验）</option></select></label>
@@ -188,7 +195,7 @@
 
         <section class="view" id="view-notes">
           <div class="toolbar panel notes-workspace-toolbar">
-            <label class="search-field"><span>⌕</span><input id="notes-workspace-search" type="search" maxlength="300" placeholder="搜索笔记标题、内容或研究问题" aria-label="搜索研究笔记"></label>
+            <label class="search-field"><span>⌕</span><input id="notes-workspace-search" type="search" maxlength="300" placeholder="搜索笔记、引用原文或关联知识页" aria-label="搜索研究笔记"></label>
             <select id="notes-workspace-kind" aria-label="笔记性质"><option value="">全部笔记</option><option value="literature_fact">文献事实</option><option value="interpretation">个人理解</option><option value="hypothesis">研究假设</option><option value="experiment_proposal">实验建议</option></select>
             <button type="button" class="primary" id="notes-workspace-new">＋ 新建笔记</button>
           </div>
@@ -470,14 +477,18 @@
     </dialog>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/assets/experiments.js?v=1" defer></script>
+  <script src="/assets/experiments.js?v=20261203-reading" defer></script>
   <script src="/assets/chunk-diagnostics.js?v=20261126-dataset-usage" defer></script>
   <script src="/assets/docling-structure.js?v=1" defer></script>
   <script src="/assets/graph-timeline.js?v=1" defer></script>
   <script src="/assets/graph-motion.js?v=20261124-community-view" defer></script>
-  <script src="/assets/research-notes.js?v=20261130-paper-reader" defer></script>
-  <script src="/assets/paper-reader.js?v=20261130-evidence" defer></script>
+  <script src="/assets/ask-materials.js" defer></script>
+  <script src="/assets/research-notes.js?v=20261203-reading" defer></script>
+  <script src="/assets/library-reader.js" defer></script>
+  <script src="/assets/reading-region.js" defer></script>
+  <script src="/assets/reading-selection.js" defer></script>
+  <script src="/assets/paper-reader.js?v=20261203-reading" defer></script>
   <script src="/assets/wiki-history.js?v=20261130-evidence" defer></script>
-  <script src="/assets/app.js?v=20261130-agent" defer></script>
+  <script src="/assets/app.js?v=20261203-reading" defer></script>
   </body>
 </html>

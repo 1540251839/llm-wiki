@@ -7,7 +7,7 @@ from .app import rebuild
 from .compilation import CompilationService
 from .notes import _now, get_note
 from .qa.retrieval import _validated_span
-from .wiki.synthesis import digest, read_record
+from .wiki.synthesis import REVIEWABLE_ADDITIONS, digest, read_record
 
 
 def _context(db, config, note_id, entity_id):
@@ -50,7 +50,7 @@ def propose(db, config, note_id, entity_id):
         for entry in plan["operations"]:
             point = entry["point"]
             pid = point["knowledge_id"]
-            if pid in old or entry["operation"] not in {"ADD", "EXTEND", "MERGE"} or not _matches(point, refs):
+            if pid in old or entry["operation"] not in REVIEWABLE_ADDITIONS or not _matches(point, refs):
                 continue
             token = plan["preview_token"]
             key = digest([note_id, fingerprint, entity_id, pid, token])

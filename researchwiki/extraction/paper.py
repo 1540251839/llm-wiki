@@ -17,7 +17,7 @@ from ..parsing.registry import document_parser_identity, assert_paper_parser
 from .bibliography import extract_bibliography
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
-from .evidence import verify_field_evidence
+from .evidence import verified_details, verify_field_evidence
 from .prompts import (PAPER_ANALYSIS_SYSTEM, PAPER_EXTRACTION_SYSTEM, DEEP_EXTRACTION_SYSTEM,
                       paper_analysis_prompt, paper_extraction_prompt, extraction_language_rules)
 
@@ -169,16 +169,25 @@ def _entities(values: List[EntityMention]) -> List[EntityMention]:
             continue
         if key in indices:
             prior = result[indices[key]]
-            prior.description = prior.description or value.description
-            prior.role = prior.role or value.role
-            for name in ("principle", "statistics", "name_zh"):
-                setattr(prior, name, getattr(prior, name) or getattr(value, name))
+            for name in ("description", "role", "principle", "statistics"):
+                notes = getattr(prior, name).split("\n\n") + getattr(value, name).split("\n\n")
+                setattr(prior, name, "\n\n".join(_strings(notes)))
+            prior.name_zh = prior.name_zh or value.name_zh
             if prior.usage_status == "mentioned" and value.usage_status != "mentioned":
                 prior.usage_status = value.usage_status
         else:
             indices[key] = len(result)
             result.append(copy.deepcopy(value))
     return result
+
+
+def _merge_details(rows):
+    unique = {}
+    for row in rows:
+        # Different quotes (or different conditions) can support the same reading.
+        key = digest({k: v for k, v in row.items() if k != "chunk_id"})
+        unique.setdefault(key, row)
+    return list(unique.values())
 
 
 def _claims(payload: Dict[str, Any], chunk: ExtractionChunk,
@@ -235,6 +244,7 @@ def _merge(local: List[StructuredPaper], chunks: List[ExtractionChunk], llm: Any
         setattr(paper, name, _strings([item for value in local for item in getattr(value, name)]))
     paper.methods = _entities([item for value in local for item in value.methods])
     paper.datasets = _entities([item for value in local for item in value.datasets])
+    paper.knowledge_details = _merge_details(row for value in local for row in value.knowledge_details)
     paper.topic_labels_zh = {name: label for value in local for name, label in value.topic_labels_zh.items()}
     evidence_keys = set()
     for value in local:
@@ -366,7 +376,7 @@ def _valid_payload(payload: Any) -> bool:
         return False
     # A syntactically valid JSON string in place of arrays is not a usable
     # extraction. Validate before both checkpointing and merging.
-    for name in ("authors", "keywords", "methods", "datasets", "metrics", "contributions", "findings", "limitations", "topics", "claims", "evidence", "field_evidence"):
+    for name in ("authors", "keywords", "methods", "datasets", "metrics", "contributions", "findings", "limitations", "topics", "claims", "evidence", "field_evidence", "knowledge_details"):
         if name in payload and payload[name] is not None and not isinstance(payload[name], list):
             return False
     for name in ("title", "abstract", "abstract_zh", "experiment_info", "research_problem", "methodology"):
@@ -608,7 +618,8 @@ def _extract_chunks(document: ParsedDocument, llm: Any, analysis: str, purpose: 
             if suspicious_title(partial.title) and baseline_title:
                 partial.title = baseline_title
             partial.claims = _claims(payload, child, document)
-            partial.field_evidence = verify_field_evidence(document, payload.get("evidence"))
+            partial.knowledge_details = verified_details(document, payload.get("knowledge_details"), child)
+            partial.field_evidence = verify_field_evidence(document, payload.get("evidence"), chunk=child)
             local.append(partial)
             chunks.append(child)
     merged = _merge(local, chunks, llm, document, opts["max_chunk_chars"])
@@ -682,6 +693,7 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
             setattr(result, name, value)
     result.datasets = _entities(deep.datasets + result.datasets)
     result.claims, result.field_evidence = deep.claims, deep.field_evidence
+    result.knowledge_details = deep.knowledge_details
     result.extraction_meta = copy.deepcopy(deep.extraction_meta)
     provenance = copy.deepcopy(bibliography["provenance"])
     baseline_provenance = baseline.extraction_meta.get("bibliographic")
@@ -780,10 +792,18 @@ def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: L
     if focus not in FOCUSED_FIELDS:
         raise ValueError("focus must be method, experiment or overview")
     fields = FOCUSED_FIELDS[focus]
-    system = DEEP_EXTRACTION_SYSTEM + "\nFOCUSED UPDATE: Return only these top-level fields: " + ", ".join(fields) + ", plus evidence and claims. Do not infer other sections."
+    system = DEEP_EXTRACTION_SYSTEM + "\nFOCUSED UPDATE: Return only these top-level fields: " + ", ".join(fields) + ", plus relevant knowledge_details, evidence and claims. Do not infer other sections."
     patch = _extract_chunks(document, llm, "", "", language, checkpoint_dir, options, progress_callback,
                             system, previous.title, focus, validate_quality=False)
     result = copy.deepcopy(previous)
+    kinds, paper_fields = {
+        "method": ({"method"}, {"workflow", "innovation"}),
+        "experiment": ({"dataset"}, {"result"}),
+        "overview": ({"topic"}, {"background", "problem", "idea"}),
+    }[focus]
+    additions = [r for r in patch.knowledge_details if r["kind"] in kinds or
+                 (r["kind"] == "paper" and r["field"] in paper_fields)]
+    result.knowledge_details = _merge_details([*previous.knowledge_details, *additions])
     replaced_scalars = set()
     for name in fields:
         value = getattr(patch, name)
