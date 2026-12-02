@@ -3,7 +3,7 @@ from collections import defaultdict
 from urllib.parse import urlencode
 
 from ..extraction.evidence import DETAIL_FIELDS
-from ..graph.roles import entity_relation, paper_roles
+from ..graph.roles import LABELS, claim_endpoints, claim_relations
 from ..parsing.registry import document_parser_identity
 
 
@@ -39,31 +39,29 @@ def current_details(source, spec):
 
 
 def _roles(spec, registry):
-    from ..graph.research import LABELS, _dataset_role
-
     roles = defaultdict(dict)
     for i, (source, claim) in enumerate(spec["claims"], 1):
-        quote = " ".join(claim["evidence"]["quote"].split())
-        text = " ".join(claim["statement"].split())
-        if not text or text not in quote:
+        evidence = claim["evidence"]
+        parser = document_parser_identity(source.document)
+        if any(evidence.get(k) and evidence[k] != v for k, v in parser.items()):
             continue
-        kind = spec["type"]
-        names = [e["name"] for e in claim.get("entities", []) if isinstance(e, dict)
-                 and e.get("type") == kind and isinstance(e.get("name"), str) and e["name"].strip()]
-        for name in names:
-            if registry.resolve(kind, name)["canonical_id"] != spec["id"]:
+        endpoints = claim_endpoints(claim, registry.resolve)
+        names = {}
+        for key, _, name in endpoints:
+            names.setdefault(key, name)
+        relations = claim_relations(claim, evidence.get("quote"), endpoints)
+        for subject, target, role in sorted(relations, key=lambda r: (r[0] or "", r[1], r[2])):
+            if spec["id"] not in (subject, target):
                 continue
-            others = [n for n in names if registry.resolve(kind, n)["canonical_id"] != spec["id"]]
-            relations = ([_dataset_role(text, name)] if kind == "dataset" else sorted(paper_roles(text, kind, name, others)))
-            for relation in filter(None, relations):
-                roles[source.source_id].setdefault(LABELS[relation], i)
-            if kind == "method":
-                for other in others:
-                    for child, parent in ((name, other), (other, name)):
-                        relation = entity_relation(text, kind, child, parent)
-                        if relation:
-                            label = f"文中记载 {child} {'改进' if relation == 'IMPROVES_METHOD' else '是其变体，原方法为'} {parent}"
-                            roles[source.source_id].setdefault(label, i)
+            if subject is None:
+                label = LABELS[role]
+            elif role == "SUBTOPIC_OF":
+                label = f"{names[subject]} 是 {names[target]} 的子主题"
+            elif role == "VARIANT_OF":
+                label = f"{names[subject]} 是 {names[target]} 的变体"
+            else:
+                label = f"{names[subject]} {LABELS[role]} {names[target]}"
+            roles[source.source_id].setdefault(label, i)
     return roles
 
 

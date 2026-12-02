@@ -12,7 +12,7 @@ def timeline(nodes, edges, scope, papers_by_source, offset, page_size):
     entries = {p["id"]: {**_item(p), "relations": []} for p in papers[offset:offset + page_size]}
     for edge in edges:
         role = edge.get("semantic")
-        if (role not in {"CITES_PAPER", "IMPROVES_METHOD", "VARIANT_OF"}
+        if (role not in {"CITES_PAPER", "PROPOSES_METHOD", "IMPROVES_METHOD", "VARIANT_OF"}
                 or edge.get("verification_status") != "supported" or edge.get("trust_level") != "verified"):
             continue
         origin = edge.get("relation_origin")
@@ -28,6 +28,8 @@ def timeline(nodes, edges, scope, papers_by_source, offset, page_size):
             if citation:
                 if paper != edge["source"] or ev.get("citation_basis") not in {"doi", "exact_title"}:
                     continue
+            elif role == "PROPOSES_METHOD" and paper != edge["source"]:
+                continue
             elif not ev.get("claim_ids"):
                 continue
             by_paper.setdefault(paper, []).append(ev)

@@ -25,10 +25,10 @@ from .extraction.catalog import load_catalog
 from .extraction.synthesis import load_topic_synthesis
 from .extraction.quality import QualityGateError, assess_paper
 from .index.database import Database
-from .models import ParsedDocument, StructuredPaper
+from .models import METHOD_CATEGORY_LABELS, ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
-from .wiki.routing import catalog_headings, select_wiki_entities
+from .wiki.routing import catalog_headings, method_category_metadata, select_wiki_entities
 from .wiki import refine
 from .wiki.applications import current_details, render_studies
 from .extraction.evidence import DETAIL_FIELDS
@@ -650,6 +650,20 @@ class CompilationService:
                                 lines.append("- " + literal(point.get("text", "")) +
                                              (" · 来源：" + cited if cited else ""))
                             lines.append("")
+            if kind == "method":
+                categories = method_category_metadata(
+                    {"source_id": source.source_id, "paper_title": source.paper.title,
+                     "categories": mention.method_categories}
+                    for source, _, _ in contributors for mention in source.paper.methods
+                    if mention.method_categories and self.entities.resolve("method", mention.name)["canonical_id"] == spec["id"]
+                )
+                if categories["method_category_sources"]:
+                    front.update(categories)
+                    lines.extend(["## 方法类别", "", "以下为各来源的导航分类，待确认。", ""])
+                    for row in categories["method_category_sources"]:
+                        labels = "、".join(METHOD_CATEGORY_LABELS[key] for key in row["categories"])
+                        lines.append("- " + literal(row["paper_title"]) + " · " + labels)
+                    lines.append("")
             lines.extend(render_studies(spec, self.entities, literal))
             if kind == "method":
                 for other_kind, heading, attr in (("dataset", "关联数据集", "datasets"), ("topic", "相关研究主题", "topics"),

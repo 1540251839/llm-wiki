@@ -116,11 +116,13 @@ class PaperKnowledge:
         shared = self.entities[left] & self.entities[right]
         return [self.item(e) for e in self.ordered_entities(shared)]
 
-    def related(self, paper_id, limit=20):
+    def related(self, paper_id, limit=20, *, scope=None):
         peers = []
         for (left, right), score in self.scores.items():
             if paper_id in (left, right):
-                peers.append((right if paper_id == left else left, score))
+                peer = right if paper_id == left else left
+                if scope is None or peer in scope:
+                    peers.append((peer, score))
         result = []
         for peer, score in sorted(peers, key=lambda p: (-p[1], p[0]))[:limit]:
             node = self.nodes[peer]

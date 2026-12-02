@@ -12,6 +12,7 @@ ASSET = Path(__file__).parents[1] / "researchwiki/web/static/app.js"
 HARNESS = r"""
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const source = fs.readFileSync(process.argv[1], 'utf8');
+const evidenceURLHelper = source.slice(source.indexOf('function paperEvidenceHref('), source.indexOf('function inlineMarkdown('));
 const start = source.indexOf('const graphColors =');
 const end = source.indexOf('async function searchOriginalSource(', start);
 assert(start >= 0 && end > start, 'Graph function block must exist');
@@ -122,7 +123,7 @@ const sandbox = {
   },
 };
 vm.createContext(sandbox);
-vm.runInContext(source.slice(start, end), sandbox);
+vm.runInContext(evidenceURLHelper + source.slice(start, end), sandbox);
 function assertSvgObjects(expectedNodes, expectedEdges) {
   const markup = element('#graph-canvas').innerHTML;
   assert.strictEqual((markup.match(/data-graph-node=/g) || []).length, expectedNodes.length);

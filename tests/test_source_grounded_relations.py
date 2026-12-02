@@ -143,3 +143,161 @@ def test_body_longer_titles_other_versions_and_untrusted_doi_do_not_link(library
               "A\nMore Examples\n[5] Authors. " + target + ". In ACL.")
     page("paper", "Cross Corpus Analysis", source)
     assert graph() == {}
+
+
+@pytest.mark.parametrize(("sentence", "relation"), [
+    ("Nova builds on GCN.", "BASED_ON"),
+    ("We base Nova on GCN.", "BASED_ON"),
+    ("Nova is an improved version of GCN.", "IMPROVES_METHOD"),
+    ("Nova is a variant of GCN.", "VARIANT_OF"),
+    ("Nova 以 GCN 为基础。", "BASED_ON"),
+    ("Nova includes GCN.", "HAS_COMPONENT"),
+    ("GCN is a core component of Nova.", "HAS_COMPONENT"),
+    ("Nova 由 GCN 组成。", "HAS_COMPONENT"),
+    ("Nova combines Attention with GCN.", "COMBINES_METHOD"),
+    ("Nova 融合了 Attention 与 GCN。", "COMBINES_METHOD"),
+    ("Attention is built on Nova. We evaluate GCN.", ""),
+    ("Prior work claims that Nova builds on GCN.", ""),
+    ("Nova is based on GCN according to a cited paper.", ""),
+    ("If deployed, Nova might combine Attention with GCN.", ""),
+    ("Nova is not based on GCN.", ""),
+    ("Nova is based on GCN-v2.", ""),
+    ("Nova is based on GCN predictions.", ""),
+    ("We compare Nova against GCN.", ""),
+])
+def test_explicit_method_predicates_have_the_reviewed_direction(sentence, relation):
+    from researchwiki.graph.roles import entity_relation
+    assert entity_relation(sentence, "method", "Nova", "GCN", ["Attention"]) == relation
+    assert not entity_relation(sentence, "method", "GCN", "Nova", ["Attention"])
+
+
+def test_shared_wiki_and_graph_predicate_is_revoked_per_source(library):
+    from types import SimpleNamespace
+    from researchwiki.wiki.applications import _roles
+    from researchwiki.wiki.entities import load_entity_registry
+
+    db, page, graph, wiki = library
+    workspace = wiki.parent
+    ledger = workspace / "data" / "claims"
+    ledger.mkdir(parents=True)
+    sentence = "Nova builds on Encoder."
+    records, pages, sources = [], [], []
+    for title in ("First study", "Second study"):
+        text = title + "\n" + sentence
+        _, sid, _ = page("paper", title, text)
+        sources.append(sid)
+        record = {"source_id": sid, "claim_id": "claim:" + sid, "statement": sentence,
+                  "attributes": {"subject": "Nova", "predicate": "BASED_ON", "object": "Encoder"},
+                  "entities": [{"type": "method", "name": name} for name in ("Nova", "Encoder")],
+                  "verification": {"status": "supported", "method": "deterministic_extractive",
+                                   "verifier_version": VERIFIER_VERSION, "context_integrity": "complete"},
+                  "evidence": {"source_id": sid, "page_number": 1, "char_start": len(title) + 1,
+                               "char_end": len(text), "quote": sentence}}
+        records.append(record)
+        (ledger / (sid + ".json")).write_text(json.dumps({"source_id": sid, "claims": [record]}))
+        pages.append({"type": "paper", "sources": [sid], "claims": [record]})
+    for name in ("Nova", "Encoder"):
+        page("method", name)
+        pages.append({"type": "method", "path": "wiki/" + name + ".md", "sources": sources})
+    (wiki / "manifest.json").write_text(json.dumps({"pages": pages}))
+
+    key = ("Nova", "BASED_ON", "Encoder")
+    edge = graph()[key]
+    assert edge["label"] == "基于"
+    assert edge["trust_level"] == "verified"
+    assert {s["source_id"] for s in edge["evidence_items"]} == set(sources)
+    assert {r["claim_id"] for r in records} == set(edge["claim_ids"])
+    assert ("Nova", "IMPROVES_METHOD", "Encoder") not in graph()
+
+    registry = load_entity_registry(workspace, wiki_root=wiki)
+    pairs = [(SimpleNamespace(source_id=s, document=SimpleNamespace(parser_id="text", parser_version="1", quality={})), c)
+             for s, c in zip(sources, records)]
+    for name in ("Nova", "Encoder"):
+        spec = {"type": "method", "id": registry.resolve("method", name)["canonical_id"], "claims": pairs}
+        assert _roles(spec, registry) == {s: {"Nova 基于 Encoder": i} for i, s in enumerate(sources, 1)}
+
+    revoked = {**records[0], "verification": {"status": "contradicted"}}
+    (ledger / (sources[0] + ".json")).write_text(json.dumps({"source_id": sources[0], "claims": [revoked]}))
+    edge = graph()[key]
+    assert [s["source_id"] for s in edge["evidence_items"]] == [sources[1]]
+    db.mark_source_deleted(sources[1])
+    assert key not in graph()
+
+
+@pytest.mark.parametrize(("sentence", "attrs", "reviewed"), [
+    ("Nova builds on GCN.", {"subject": "GCN", "predicate": "BASED_ON", "object": "Nova"}, "Nova builds on GCN."),
+    ("Nova builds on GCN.", {"subject": "Nova", "predicate": "IMPROVES_METHOD", "object": "GCN"}, "Nova builds on GCN."),
+    ("GCN extends Nova.", {}, "Nova extends GCN."),
+    ("Prior work says Nova builds on GCN.", {}, "Nova builds on GCN."),
+])
+def test_structured_assertion_cannot_reverse_or_invent_the_quoted_relation(sentence, attrs, reviewed):
+    from researchwiki.graph.roles import claim_relations
+    claim = {"statement": reviewed, "attributes": attrs,
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "context_integrity": "complete", "verifier_version": VERIFIER_VERSION}}
+    assert not claim_relations(claim, sentence, [(name, "method", name) for name in ("Nova", "GCN")])
+
+
+def test_named_components_in_wrapped_pdf_list_remain_distinct():
+    from researchwiki.graph.roles import claim_relations
+
+    quote = ("Our Delta-NET consists of two com-\nponents: a Top-Down Graph Network (TD-\nNET) "
+             "and a Bottom-Up Graph Network (BU-\nNET).")
+    statement = quote.replace("com-\nponents", "components").replace("-\nNET", "-NET")
+    endpoints = [(name, "method", name) for name in ("Delta-NET", "TD-NET", "BU-NET", "TDNET")]
+    claim = {"statement": statement,
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "context_integrity": "complete", "verifier_version": VERIFIER_VERSION}}
+    assert claim_relations(claim, quote, endpoints) == {
+        ("Delta-NET", "TD-NET", "HAS_COMPONENT"), ("Delta-NET", "BU-NET", "HAS_COMPONENT")}
+    claim["attributes"] = {"subject": "Delta-NET", "predicate": "HAS_COMPONENT", "object": "BU-NET"}
+    assert claim_relations(claim, quote, endpoints) == {("Delta-NET", "BU-NET", "HAS_COMPONENT")}
+
+
+@pytest.mark.parametrize("text", [
+    "Nova combines Alpha with Beta and compares Gamma against the baseline.",
+    "Nova is a variant of Alpha and is compared to Gamma.",
+    "Nova contains Gamma as a baseline.",
+    "Nova includes Gamma in its experiments.",
+    "Nova includes two components: Alpha and Beta. We also compare Gamma.",
+])
+def test_other_predicates_and_comparison_lists_do_not_imply_membership(text):
+    from researchwiki.graph.roles import entity_relation
+    assert not entity_relation(text, "method", "Nova", "Gamma", ["Alpha", "Beta"])
+
+
+def test_nonactive_first_component_does_not_mask_a_declared_second_component(library):
+    db, page, graph, wiki = library
+    text = "Orbit combines Inactive with Attention."
+    pk, sid, _ = page("paper", "Alignment", text)
+    for method in ("Orbit", "Attention"):
+        target, *_ = page("method", method)
+        db.conn.execute("INSERT INTO links VALUES(?,?,?)", (pk, target, "LINKS_TO"))
+    db.conn.commit()
+    claim = {"statement": text, "claim_id": "claim:a", "source_id": sid,
+             "attributes": {"subject": "Orbit", "predicate": "COMBINES_METHOD", "object": "Attention"},
+             "entities": [{"type": "method", "name": n} for n in ("Orbit", "Inactive", "Attention")],
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "context_integrity": "complete", "verifier_version": VERIFIER_VERSION},
+             "evidence": {"source_id": sid, "quote": text, "page_number": 1, "char_start": 0, "char_end": len(text)}}
+    (wiki / "manifest.json").write_text(json.dumps({"pages": [
+        {"type": "paper", "sources": [sid], "claims": [claim]}]}))
+    assert ("Orbit", "COMBINES_METHOD", "Attention") in graph()
+    assert all("Inactive" not in key for key in graph())
+
+
+def test_claim_aliases_bind_to_existing_typed_identity_without_merging_variants(tmp_path):
+    from researchwiki.graph.roles import claim_endpoints, claim_relations
+    from researchwiki.wiki.entities import load_entity_registry
+
+    registry = load_entity_registry(tmp_path, wiki_root=tmp_path / "wiki")
+    claim = {"statement": "Nova incorporates Low-Rank Adaptation.",
+             "attributes": {"subject": "Nova", "predicate": "HAS_COMPONENT", "object": "LoRA"},
+             "entities": [{"type": "method", "name": name} for name in ("Nova", "LoRA")],
+             "verification": {"status": "supported", "method": "deterministic_extractive",
+                              "context_integrity": "complete", "verifier_version": VERIFIER_VERSION}}
+    endpoints = claim_endpoints(claim, registry.resolve)
+    nova = registry.resolve("method", "Nova")["canonical_id"]
+    lora = registry.resolve("method", "LoRA")["canonical_id"]
+    assert claim_relations(claim, "Nova contains LoRA.", endpoints) == {(nova, lora, "HAS_COMPONENT")}
+    assert not claim_relations(claim, "Nova contains LoRA-v2.", endpoints)

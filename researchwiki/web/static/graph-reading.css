@@ -1,5 +1,13 @@
 .map-node-heading h3 { margin: .25rem 0 .45rem; font-size: clamp(1.05rem, 1.4vw, 1.4rem); line-height: 1.35; overflow-wrap: anywhere; }
 .map-node-heading .inline-link { padding-inline: 0; }
+.method-category { display:inline-block; margin:.2rem .45rem .35rem 0; padding:.17rem .48rem; border:1px solid var(--line); border-radius:.35rem; color:var(--text); font-size:.75rem; }
+.method-category-details { margin-block:.3rem; color:var(--muted); font-size:.77rem; }
+.method-category-details summary { cursor:pointer; }
+.method-category-details ul { padding-inline-start:1.05rem; line-height:1.65; overflow-wrap:anywhere; }
+.method-directions { display:grid; gap:.3rem; margin-block:.5rem; }
+.method-directions span { display:flex; justify-content:space-between; gap:.5rem; color:var(--muted); font-size:.77rem; }
+.method-directions b { font-variant-numeric:tabular-nums; }
+.graph-role-heading { margin:.85rem 0 .35rem; color:var(--muted); font-size:.79rem; }
 .map-reading-authors { color: var(--muted); font-size: .82rem; line-height: 1.55; }
 .map-reading-section { padding-block: .85rem; border-bottom: 1px solid var(--line); }
 .map-reading-section h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; margin: 0 0 .4rem; }
@@ -91,3 +99,12 @@
 .dimension-results th, .dimension-results td { text-align: left; vertical-align: top; padding: .55rem; border-bottom: 1px solid var(--line); min-width: 12rem; }
 .dimension-results td p { margin: 0 0 .4rem; white-space: normal; }
 .dimension-results .top-actions { margin-top: .65rem; }
+
+.graph-overview-option, .graph-peer-select { display:flex; align-items:center; gap:.5rem; color:var(--muted); font-size:.83rem; }
+.graph-overview-option { padding:.4rem 0; }
+.graph-overview-option[hidden] { display:none; }
+.graph-peer-select { flex-wrap:wrap; justify-content:space-between; margin-bottom:.45rem; }
+.graph-peer-select select { max-width:100%; }
+.graph-peer-entry + .graph-peer-entry { margin-top:.3rem; }
+
+.map-evolution-quote { margin:.5rem 0; padding:.35rem .75rem; border-inline-start:2px solid var(--line); color:var(--muted); font-size:.87rem; overflow-wrap:anywhere; }
