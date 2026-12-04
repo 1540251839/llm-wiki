@@ -167,7 +167,7 @@ const state = {activeView:"wiki",wiki:{}};
 const location = {hash:""};
 const history = {state:null, replaceState(s,_t,url){this.state=s;location.hash=url;},
   pushState(s,t,url){this.replaceState(s,t,url);}};
-const show = new Function("state", "$", "$", "document", "history", "location", "syncWikiType", "loadWiki",
+const show = new Function("state", "$", "$$", "document", "history", "location", "syncWikiType", "loadWiki",
   route + ";return showView")(state,()=>node,()=>[],{getElementById:()=>node},
     history,location,()=>{},target=>target);
 const path = href.replaceAll("&amp;","&").slice(2);
