@@ -249,6 +249,19 @@ def organize_answer(question, rows, included, sources, stats, config, llm):
         ordered.append(row)
         all_checks.extend(checks)
         prev_kind = kind
+    revision = None
+    if config.get("research_revision") and config.get("evidence_needs"):
+        from .research_revision import repair_missing_facets
+
+        extra_rows, extra_checks, revision = repair_missing_facets(
+            question, ordered, all_checks, included, sources, stats, config, llm
+        )
+        if extra_rows:
+            if paragraphs:
+                paragraphs.append("**补充原文支持的研究要点**" if zh else "**Additional supported findings**")
+            paragraphs.extend(cited_text(row) for row in extra_rows)
+            ordered.extend(extra_rows)
+            all_checks.extend(extra_checks)
     omitted = sorted(set(range(1, len(rows) + 1)) - seen_ids)
     if not ordered:
         answer = "本轮资料未能支持对这个问题的具体结论。" if zh else "The available sources do not support a specific conclusion."
@@ -265,6 +278,8 @@ def organize_answer(question, rows, included, sources, stats, config, llm):
     result.update(statements=ordered, checks=all_checks, sources=sources, provider=llm.provider, model=llm.model)
     if audit:
         result["citation_review"] = audit
+    if revision is not None:
+        result["research_revision"] = revision
     if config.get("evidence_needs"):
         result["evidence_needs"] = config["evidence_needs"]
     if repairs or omitted:

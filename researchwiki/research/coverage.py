@@ -53,7 +53,7 @@ def assess(question, tasks, hits, owners, limit):
     return chosen[:limit], needs
 
 
-def gap_target(tasks, outcomes, owners, hits, needs):
+def gap_target(tasks, outcomes, owners, hits, needs, *, excluded=()):
     represented = {h["sources"][0]["source_id"] for h in hits}
     candidates = [(sid, None) for sid in owners if sid not in represented]
     candidates += [(n["source_id"], n) for n in needs if n["status"] != "direct"]
@@ -70,6 +70,8 @@ def gap_target(tasks, outcomes, owners, hits, needs):
             handles = [h for h, (sid, _) in t["catalog"].items() if not owner or owner == sid]
             if handles:
                 label = need["need"] if need else "paper"
+                if (t["catalog"][handles[0]][0], label) in excluded:
+                    continue
                 return (
                     t,
                     handles[0],

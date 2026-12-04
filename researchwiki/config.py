@@ -28,7 +28,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "qa": {"answer_policy": "augmented", "fallback_strategy": "model",
            "allow_general_knowledge": True, "strict_paper_facts": True,
            "citation_repair_attempts": 1, "augmented_variant": "B3", "paper_reading": "complete",
-           "compact_review": False, "research_coverage": False, "research_max_tokens": None,
+           "compact_review": False, "research_coverage": False, "research_refinement": True, "research_max_tokens": None,
            "knowledge_route": False, "concise_facts": False, "evidence_min_relevance": 0.0,
            "evidence_sufficiency": "rules"},
     "retrieval": {
@@ -274,6 +274,8 @@ def load_config(root: Union[str, Path] = ".") -> Config:
         raise ValueError("qa.citation_repair_attempts must be 0 or 1")
     if type(qa["research_coverage"]) is not bool:
         raise ValueError("qa.research_coverage must be boolean")
+    if type(qa["research_refinement"]) is not bool:
+        raise ValueError("qa.research_refinement must be boolean")
     token_cap = qa["research_max_tokens"]
     if token_cap is not None and (type(token_cap) is not int or token_cap < 1):
         raise ValueError("qa.research_max_tokens must be null or a positive integer")

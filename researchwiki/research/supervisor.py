@@ -128,6 +128,12 @@ def run_analysis(
     policy = answer_policy or config.qa["answer_policy"]
     trace = {}
     outcomes = []
+    # Explicit benchmark controls retain the historical one-pass path.
+    refine_requested = (
+        coverage is None and followup is None and not fixed and not single_worker
+        and config.qa.get("research_refinement", True)
+    )
+    refinement = False
     coverage = config.qa.get("research_coverage", False) if coverage is None else coverage
     followup = followup or ("targeted" if coverage else "legacy")
     targets, hits, needs, context = [], [], [], []
@@ -201,6 +207,13 @@ def run_analysis(
         parallel = False
     if scope_origin != "library":
         targets = [sid for sid, _ in catalog.values()]
+    # A small, opt-out extension for explicitly scoped multi-paper research.
+    # Protect four final requests for generation, review and one targeted addition.
+    refinement = refine_requested and len(targets) > 1
+    if refinement:
+        coverage = True
+        followup = "targeted"
+        run.final_reserve = 4
     if coverage and targets:
         assigned = {h for t in tasks for h in t["catalog"]}
         for h, paper in catalog.items():
@@ -215,6 +228,7 @@ def run_analysis(
         "goal": goal,
         "questions": questions,
         "parallel": parallel and len(tasks) > 1,
+        "refinement": refinement,
         "source_ids": sorted(run.scope),
         "source_titles": {sid: title for sid, title in catalog.values()},
         "tasks": [
@@ -263,24 +277,34 @@ def run_analysis(
                 message=t["goal"],
             )
     outcomes.sort(key=lambda x: x["task"])
-    missing = next((r for r in outcomes if not r["evidence_ids"]), None)
     with closing(Database(config.db_path, readonly=True)) as db:
-        target = None
-        if followup in {"targeted", "extension"}:
-            initial, initial_needs = assess(
-                question, tasks, list(run.registry.values()), targets, len(run.registry)
-            )
-            target = gap_target(tasks, outcomes, targets, initial, initial_needs)
-        elif missing:
-            t = tasks[missing["task"] - 1]
-            target = t, next(iter(t["catalog"])), "paper", t["query"]
-        if target and run.tools < run.max_tools:
+        attempted = set()
+        for _ in range(2 if refinement else 1):
+            run.check()
+            if run.tools >= run.max_tools:
+                break
+            missing = next((r for r in outcomes if not r["evidence_ids"]), None)
+            target = None
+            if followup in {"targeted", "extension"}:
+                initial, initial_needs = assess(
+                    question, tasks, list(run.registry.values()), targets, len(run.registry)
+                )
+                target = gap_target(tasks, outcomes, targets, initial, initial_needs, excluded=attempted)
+            elif missing:
+                t = tasks[missing["task"] - 1]
+                target = t, next(iter(t["catalog"])), "paper", t["query"]
+            if not target:
+                break
             t, h, facet, query = target
             missing = outcomes[t["id"] - 1]
             sid = t["catalog"][h][0]
+            attempted.add((sid, facet))
             args = {"source_id": h, "query": query, "limit": 3}
             if evidence_scope == "wiki":
                 name = "get_claims"
+            elif refinement and facet == "paper":
+                # An absent paper need not contain a recognizable methods section.
+                name = "search_original"
             elif followup == "targeted":
                 from ..qa.paper_reading import reading_intent
 
@@ -297,11 +321,17 @@ def run_analysis(
                 name = "search_original"
                 if followup == "extension":
                     args["query"] = question[:500]
-            trace["followup"] = {"source_id": sid, "facet": facet, "tool": name, "strategy": followup}
+            record = {"source_id": sid, "facet": facet, "tool": name, "strategy": followup}
+            trace["followup"] = record
+            if refinement:
+                trace.setdefault("followups", []).append(record)
             try:
+                before = set(run.registry)
                 more = ResearchTools(config, db, run, t["catalog"], evidence_scope).call(name, args)
                 found = [r["id"] for r in more["evidence"]]
-                trace["followup"]["new_to_task"] = len(set(found) - set(missing["evidence_ids"]))
+                record["new_to_task"] = len(set(found) - set(missing["evidence_ids"]))
+                if refinement:
+                    record["new_evidence"] = len(set(run.registry) - before)
                 if found:
                     missing["evidence_ids"] = list(dict.fromkeys([*missing["evidence_ids"], *found]))
                     missing["read_papers"] = list(dict.fromkeys([*missing["read_papers"], sid]))
@@ -326,8 +356,11 @@ def run_analysis(
                 raise
             except BudgetExceeded as exc:
                 missing["gaps"].append(str(exc))
+                record["status"] = "budget_exhausted"
+                break
             except (ValueError, RuntimeError, sqlite3.Error, OSError):
                 missing["gaps"].append("补查未取得资料")
+                record["status"] = "failed"
         # Interleave independently collected evidence; revalidate just before publication context is built.
         groups = []
         for task in outcomes:
@@ -380,6 +413,7 @@ def run_analysis(
         "research_brief": brief_text[:2400],
         "selected_background": selected_background,
         "research_comparison": bool(coverage and len(targets) > 1),
+        "research_revision": refinement,
         "evidence_sufficiency": assessment_mode,
         "sufficiency_source_ids": targets or source_ids,
         "evidence_needs": needs if coverage else [],
