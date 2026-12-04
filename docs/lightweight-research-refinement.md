@@ -11,3 +11,9 @@
 测试入口：python -m pytest -q tests/test_lightweight_research_refinement.py tests/test_research_coverage.py tests/test_research_worker_budget.py tests/test_deep_research.py
 
 真实多论文对照和在线模型质量须另行验收；本改动不主张已经获得性能提升。
+
+## 后续修复：导航与 CI 依赖
+
+PR #36 首轮 CI（193）安装 FastAPI 0.165.1 与 OpenTelemetry API 1.46.0，HTTP 请求在 fastapi/telemetry/_asgi.py 处触发 get_logger 签名不匹配，导致 73 failed、20 errors、1202 passed、1 skipped（另 9 个子测试通过）。上一轮成功的 #35 CI 安装 FastAPI 0.165.0 与 OpenTelemetry API 1.45.3。暂时限制这两个依赖的上界，后续确认兼容后再放开。新的全量测试结果以 CI 为准。
+
+原 Wiki 路由统一 replaceState，导致资料库、图谱与 Wiki 深链之间的浏览器返回记录被覆盖。改为用户跳转 pushState、恢复及刷新 replaceState，论文精读页新增返回按钮；无站内历史时回到资料库。新增 Node 路由回归，覆盖 Wiki 连续跳转、原文模式恢复、图谱返回及直接打开深链的情况。真实浏览器尚需验收。

@@ -35,7 +35,7 @@ const state = {wiki:{listRequest:0,detailRequest:0,selectedId:"",linkedSearch:fa
 const urls = [];
 const sandbox = {state, window:{}, escapeHTML:v=>String(v??""), wikiQuestions:{},
   sourceFileURL:()=>"", wikiSourceCount:()=>0, evidenceMarkup:()=>"", renderWikiReading:s=>s,
-  bindWikiLinks(){}, $:s=>panels[s] || (s === "#wiki-source-1" ? card : null),
+  bindWikiLinks(){}, returnFromWiki(){}, $:s=>panels[s] || (s === "#wiki-source-1" ? card : null),
   $$:s=>s === "[data-page-id]" || s === ".wiki-item" ? buttons : s === "[data-wiki-citation]" ? [citation] : [],
   api:async url=>{
     urls.push(url);
@@ -164,19 +164,90 @@ for (const path of ["/api/settings", base+"&redirect=external", base.replace("/e
 const route = asset.slice(asset.indexOf("function showView("), asset.indexOf("async function loadHealth("));
 const node = {classList:{toggle(){}}, value:""};
 const state = {activeView:"wiki",wiki:{}};
-let hash="";
-const show = new Function("state", "$", "$$", "document", "history", "syncWikiType", "loadWiki",
+const location = {hash:""};
+const history = {state:null, replaceState(s,_t,url){this.state=s;location.hash=url;},
+  pushState(s,t,url){this.replaceState(s,t,url);}};
+const show = new Function("state", "$", "$", "document", "history", "location", "syncWikiType", "loadWiki",
   route + ";return showView")(state,()=>node,()=>[],{getElementById:()=>node},
-    {replaceState:(_s,_t,url)=>{hash=url;}},()=>{},target=>target);
+    history,location,()=>{},target=>target);
 const path = href.replaceAll("&amp;","&").slice(2);
 const target = show(path);
 assert.equal(state.wiki.paperMode,"compare");
-assert.equal(hash,"#"+path);
+assert.equal(location.hash,"#"+path);
 assert.equal(target.evidence.char_start,12);
 assert.equal(target.evidence.char_end,32);
 assert.equal(target.evidence.page_number,4);
 assert.equal(target.evidence.evidence_url,base+"&parser_id=pymupdf&parser_version=1.24");
 assert.equal(show(path.replace("end=32","end=5")).evidence,undefined);
+"""
+    path = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
+    subprocess.run([node, "-e", script, str(path)], check=True)
+
+
+def test_wiki_navigation_preserves_history_and_fallback():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required for frontend behavior tests")
+    script = r"""
+const assert = require("node:assert/strict");
+const asset = require("node:fs").readFileSync(process.argv[1], "utf8");
+const route = asset.slice(asset.indexOf("function showView("), asset.indexOf("async function loadHealth("));
+const location = {hash:""};
+let cursor=0, entries=[{hash:"",state:null}];
+const history = {
+  get state(){return entries[cursor].state;},
+  replaceState(s,t,h){entries[cursor]={hash:h,state:s};location.hash=h;},
+  pushState(s,t,h){entries=entries.slice(0,cursor+1);entries.push({hash:h,state:s});cursor++;location.hash=h;},
+  back(){if(cursor){cursor--;location.hash=entries[cursor].hash;api.showView(location.hash.slice(1),undefined,{restore:true});}}
+};
+const state={activeView:"documents",wiki:{},graph:{center:"",mapOptions:{}}};
+const node={value:"",classList:{toggle(){}}};
+let graphLoads=[];
+const api=new Function("state","$","$$","document","history","location","syncWikiType","loadWiki","loadDocuments","setPaperShell","graphStopMotion","loadGraph",
+  route+";return {showView,writeViewRoute,returnFromWiki};")(state,()=>node,()=>[],{getElementById:()=>node},history,location,()=>{},x=>x,()=>{},()=>{},()=>{},(c,o)=>graphLoads.push([c,o]));
+const a="paper:"+ "a".repeat(64), b="method:"+"b".repeat(16);
+api.showView("documents",undefined,{restore:true});
+assert.equal(entries.length,1);
+api.showView("wiki");
+// Navigating from the Wiki index to an explicit related page must not overwrite the index.
+api.showView("wiki",{id:1});
+api.writeViewRoute("#wiki/"+encodeURIComponent(a),{replace:true});
+assert.equal(entries.length,3);
+api.returnFromWiki();
+assert.equal(location.hash,"#wiki");
+api.returnFromWiki();
+assert.equal(location.hash,"#documents");
+state.wiki.paperMode="compare";
+api.showView("wiki/"+encodeURIComponent(a));
+assert.equal(entries.length,2);
+assert.equal(history.state.rwRoute.depth,1);
+api.writeViewRoute("#wiki/"+encodeURIComponent(b));
+assert.equal(entries.length,3);
+api.returnFromWiki();
+assert.equal(location.hash,"#wiki/"+encodeURIComponent(a));
+assert.equal(entries.length,3);
+assert.equal(state.wiki.paperMode,"compare");
+api.returnFromWiki();
+assert.equal(location.hash,"#documents");
+api.showView("graph");
+state.graph.center="research:paper";state.graph.mapOptions={mode:"paper",depth:2};
+// Native internal evidence anchors create a hash entry with no state.
+history.pushState(null,"","#wiki/"+encodeURIComponent(a));
+api.showView(location.hash.slice(1),undefined,{restore:true});
+assert.equal(history.state.rwRoute.depth,2);
+api.returnFromWiki();
+assert.equal(location.hash,"#graph");
+assert.deepEqual(graphLoads.at(-1),["research:paper",{mode:"paper",depth:2}]);
+// A fresh deep link with no internal history must still offer a safe exit.
+entries=[{hash:"#wiki/"+encodeURIComponent(a),state:null}];cursor=0;location.hash=entries[0].hash;
+delete state.routeDepth;delete state.routeHash;
+api.showView(location.hash.slice(1),undefined,{restore:true});
+assert.equal(history.state.rwRoute.depth,0);
+api.returnFromWiki();
+assert.equal(location.hash,"#documents");
+assert.equal(entries.length,1);
+assert.match(asset,/id="wiki-back"/);
+assert.match(asset,/\$\("#wiki-back", root\)\?\.addEventListener\("click", returnFromWiki\)/);
 """
     path = Path(__file__).resolve().parents[1] / "researchwiki/web/static/app.js"
     subprocess.run([node, "-e", script, str(path)], check=True)

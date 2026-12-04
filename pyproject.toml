@@ -9,7 +9,10 @@ description = "A local, provenance-aware research knowledge wiki"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
-  "fastapi>=0.115",
+  # Keep the last CI-tested FastAPI/telemetry combination. The newer
+  # 0.165.1 + OpenTelemetry 1.46 pair fails HTTP requests in telemetry.
+  "fastapi>=0.115,<0.165.1",
+  "opentelemetry-api<1.46",
   "networkx>=3.2,<4",
   # Table and cell provenance use the PyMuPDF 1.x table detector.
   "pymupdf>=1.23,<2",

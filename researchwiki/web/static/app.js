@@ -79,7 +79,11 @@ function statusClass(status) {
   return "processing";
 }
 
-function showView(name, target) {
+function showView(name, target, options = {}) {
+  const saved = options.restore ? history.state?.rwRoute : null;
+  if (saved?.hash === location.hash && name.startsWith("wiki")) {
+    state.wiki.paperMode = saved.paperMode || "knowledge";
+  }
   if (name.startsWith("wiki/")) {
     const [encodedKey, query] = name.slice(5).split("?");
     let key;
@@ -112,8 +116,10 @@ function showView(name, target) {
     setPaperShell(false);
   }
   state.activeView = name;
-  history.replaceState(null, "", name === "wiki" && target?.stableId
-    ? "#wiki/" + encodeURIComponent(target.stableId) + (target.query ? "?" + target.query : "") : `#${name}`);
+  writeViewRoute(name === "wiki" && target?.stableId
+    ? "#wiki/" + encodeURIComponent(target.stableId) + (target.query ? "?" + target.query : "") : `#${name}`, {
+      ...options, forcePush: name === "wiki" && Boolean(target?.id || target?.title),
+    });
   $$(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === (name === "entities" ? "wiki" : name === "notes" ? "ask" : name)));
   $$(".view").forEach((node) => node.classList.toggle("active", node.id === `view-${name}`));
   const labels = {
@@ -134,12 +140,44 @@ function showView(name, target) {
   if (name === "documents") loadDocuments();
   if (name === "compilation") loadCompilation();
   if (name === "wiki") return loadWiki(target);
-  if (name === "graph") loadGraph(target || "__all__");
+  if (name === "graph") {
+    // Keep the last graph exploration when returning from a Wiki/evidence link.
+    const restoringGraph = options.restore && !target && state.graph.center;
+    loadGraph(restoringGraph || target || "__all__", restoringGraph ? state.graph.mapOptions || {} : {});
+  }
   if (name === "reviews") loadReviews();
   if (name === "settings") loadSettings();
   if (name === "ask") { renderAskHistory(); loadAskPapers(); window.ResearchNotes?.refresh(); }
   if (name === "entities") loadEntityGovernance();
   if (name === "notes") window.ResearchNotes?.refreshWorkspace();
+}
+
+// User navigation creates history entries; restoring a URL must never push another.
+function writeViewRoute(hash, {restore = false, replace = false, forcePush = false} = {}) {
+  const entry = history.state?.rwRoute;
+  const saved = entry?.hash === location.hash ? entry : null;
+  const previousDepth = Number.isInteger(saved?.depth) ? saved.depth
+    : Number.isInteger(state.routeDepth) ? state.routeDepth : 0;
+  const push = !restore && !replace && (location.hash !== hash || forcePush);
+  // Native evidence links create their own hash entries without a history state.
+  const nativeEntry = restore && !saved && Number.isInteger(state.routeDepth)
+    && state.routeHash !== location.hash;
+  const depth = previousDepth + Number(push || nativeEntry);
+  const route = {hash, depth, paperMode: state.wiki.paperMode || "knowledge"};
+  const payload = {...history.state, rwRoute: route};
+  if (push) history.pushState(payload, "", hash);
+  else history.replaceState(payload, "", hash);
+  state.routeDepth = depth;
+  state.routeHash = hash;
+}
+
+function returnFromWiki() {
+  if ((history.state?.rwRoute?.depth || 0) > 0) {
+    history.back();
+  } else {
+    state.wiki.paperMode = "knowledge";
+    showView("documents", undefined, {replace: true});
+  }
 }
 
 async function loadHealth() {
@@ -478,7 +516,7 @@ async function loadWiki(target = {}) {
     const empty = q ? "当前筛选没有匹配的 Wiki 页面。" : "当前类型尚无 Wiki 页面。";
     root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}">${escapeHTML(item.display_title || item.title)}<small>${escapeHTML(wikiTypeLabels[item.type] || item.type)} · ${escapeHTML(item.path)}</small></button>`).join("") || `<div class="empty-state">${empty}</div>`;
     const buttons = $$('[data-page-id]', root);
-    buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button)));
+    buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button, undefined, undefined, "push")));
     let selected;
     if (exactLink) {
       let match = value.items.find(item => item.stable_id && item.stable_id === target.stableId);
@@ -501,7 +539,8 @@ async function loadWiki(target = {}) {
     } else {
       selected = buttons.find(b => b.dataset.pageId === state.wiki.selectedId) || buttons[0];
     }
-    if (selected) return openWikiPage(selected, target.stableId, target.evidence);
+    if (selected) return openWikiPage(selected, target.stableId, target.evidence,
+      target.id || target.title ? "replace" : "automatic");
     state.wiki.selectedId = "";
     detail.innerHTML = `<div class="empty-state">${target.title && buttons.length ? "请选择要阅读的同名或相关页面。" : empty}</div>`;
   } catch (error) {
@@ -999,7 +1038,7 @@ function bindRelatedNotes(panel, page) {
   panel.addEventListener("refresh-notes", () => { if (panel.open) show(); });
 }
 
-async function openWikiPage(button, expectedKey, evidence) {
+async function openWikiPage(button, expectedKey, evidence, navigation = "refresh") {
   const request = ++state.wiki.detailRequest;
   state.wiki.paperViewer?.destroy();
   state.wiki.paperViewer = null;
@@ -1014,8 +1053,15 @@ async function openWikiPage(button, expectedKey, evidence) {
       root.textContent = "关联的知识页已变更，请刷新后重试。";
       return;
     }
-    if (!expectedKey && typeof location !== "undefined" && location.hash.startsWith("#wiki/")) {
-      history.replaceState(null, "", "#wiki");
+    if (!expectedKey && page.stable_id && typeof location !== "undefined") {
+      const hash = "#wiki/" + encodeURIComponent(page.stable_id);
+      if (navigation === "push" || navigation === "replace") {
+        writeViewRoute(hash, {replace: navigation === "replace"});
+      } else if (navigation === "automatic" && location.hash.startsWith("#wiki/")
+          && location.hash.split("?")[0] !== hash) {
+        // A filter may select another page. This is not a new navigation action.
+        writeViewRoute("#wiki", {replace: true});
+      }
     }
     const sourceCards = (page.sources || []).map((source, index) => { const citationIndex = Number(source.citation_index || index + 1); return `<article class="citation-card wiki-source-card" id="wiki-source-${citationIndex}" tabindex="-1"><span class="citation-number">${citationIndex}</span>${evidenceMarkup(source)}</article>`; }).join("");
     const relatedCards = (page.related || []).map((item) => `<button class="source-card" type="button" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}"><strong>${escapeHTML(item.title)}</strong><br>${escapeHTML(item.type)} · score ${Number(item.score || 0).toFixed(1)}</button>`).join("");
@@ -1029,6 +1075,7 @@ async function openWikiPage(button, expectedKey, evidence) {
     const paper = page.type === "paper" && /^[0-9a-f]{64}$/.test(String(page.experiment_source_id || ""));
     const header = `
       <header class="wiki-reading-header">
+        <button class="secondary" id="wiki-back" type="button" aria-label="返回上一页">← 返回</button>
         <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
@@ -1069,6 +1116,7 @@ async function openWikiPage(button, expectedKey, evidence) {
     const notesPanel = $("#wiki-related-notes", root);
     if (notesPanel) bindRelatedNotes(notesPanel, page);
     bindWikiLinks(root);
+    $("#wiki-back", root)?.addEventListener("click", returnFromWiki);
     $("#wiki-to-ask", root)?.addEventListener("click", () => {
       if (state.askController) return toast("请先等待当前问答完成");
       askFromKnowledge(page);
@@ -1248,6 +1296,9 @@ function bindPaperReader(root, page, request, initialEvidence) {
 
   function setMode(mode) {
     state.wiki.paperMode = mode;
+    if (typeof location !== "undefined" && location.hash.startsWith("#wiki")) {
+      writeViewRoute(location.hash, {replace: true});
+    }
     reader.dataset.mode = mode;
     if (mode !== "compare") { ++focusRequest; viewer?.clearHighlight(); }
     $$("[data-paper-mode]", root).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.paperMode === mode)));
@@ -4397,7 +4448,11 @@ function bindEvents() {
   zone.addEventListener("drop", (event) => { const file = event.dataTransfer?.files[0]; if (!file) return; if (!/\.(pdf|docx|txt|md|markdown)$/i.test(file.name)) { toast("请选择 PDF、Word、TXT 或 Markdown 文件"); return; } if (file.size > 50 * 1024 * 1024) { toast("单个文件不能超过 50 MiB"); return; } const transfer = new DataTransfer(); transfer.items.add(file); $("#file-input").files = transfer.files; $("#drop-label").textContent = file.name; });
   let graphResizeTimer;
   window.addEventListener("resize",()=>{window.clearTimeout(graphResizeTimer);graphResizeTimer=window.setTimeout(()=>{if(state.activeView==="graph")renderGraph();},150);});
-  window.addEventListener("hashchange", () => showView(location.hash.slice(1)));
+  window.addEventListener("popstate", () => {
+    // Hash changes are restored below. Handle only same-URL history entries here.
+    if (location.hash === state.routeHash) showView(location.hash.slice(1), undefined, {restore: true});
+  });
+  window.addEventListener("hashchange", () => showView(location.hash.slice(1), undefined, {restore: true}));
 }
 
 async function boot() {
@@ -4405,7 +4460,7 @@ async function boot() {
   bindEvents();
   await loadHealth();
   await loadOverview();
-  showView(location.hash ? location.hash.slice(1) : "documents");
+  showView(location.hash ? location.hash.slice(1) : "documents", undefined, {restore: true});
   renderAskHistory();
 }
 
