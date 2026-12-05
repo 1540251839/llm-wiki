@@ -1,0 +1,27 @@
+# Local, single-user CPU deployment. Do not publish this unauthenticated
+# service on a non-loopback address or attach untrusted containers to its network.
+services:
+  researchwiki:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: researchwiki:local
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 2m
+    ports:
+      - "127.0.0.1:${RW_HTTP_PORT:-8765}:8765"
+    volumes:
+      - workspace:/workspace
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Only this app is on the default project network in the base profile.
+    # Outbound networking remains available for explicitly configured model APIs.
+
+volumes:
+  workspace:

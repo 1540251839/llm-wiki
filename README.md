@@ -19,6 +19,18 @@
 
 ## 启动
 
+### Docker（基础 CPU 版）
+
+在安装 Docker Engine / Docker Desktop 和 Compose v2 后，于仓库目录运行：
+
+```bash
+docker compose up -d --build
+```
+
+访问 <http://127.0.0.1:8765/>，默认只在本机使用。原文、Wiki、数据库、审核、研究笔记及设置均在独立命名卷中保留。默认关闭 BGE 向量和重排，不需要 GPU；深度解读及生成式问答在设置页配置模型 API。升级不覆盖已有配置。备份、恢复、原生旧库迁移限制、安全边界及实际容器验收见 [Docker 部署说明](docs/docker-deployment.md)。不要删除工作卷。
+
+### 原生 Python 运行
+
 首次安装（Python 3.9+）：
 
 ```bash

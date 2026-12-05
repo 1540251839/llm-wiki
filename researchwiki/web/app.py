@@ -148,7 +148,9 @@ def _check_local_settings_write(request: Request) -> None:
     target = urlparse("http://" + host).hostname or ""
     # "testclient" / "testserver" exist only in in-process FastAPI tests.
     is_test_client = client == "testclient" and target == "testserver"
-    if not is_test_client and (client not in {"127.0.0.1", "::1"} or
+    from .local_access import local_peer
+    docker_peer = getattr(request.app.state, "docker_bridge_peer", None)
+    if not is_test_client and (not local_peer(client, docker_peer) or
                                target not in {"localhost", "127.0.0.1", "::1"}):
         raise HTTPException(status_code=403, detail="Model credentials can only be changed locally")
     if request.headers.get("x-rw-config-action") != "1":
@@ -352,7 +354,10 @@ def _public_answer(config: Config, result: Dict[str, Any], question: str) -> Dic
     return result
 
 
-def create_app(root: Union[str, Path] = ".") -> FastAPI:
+def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str] = None) -> FastAPI:
+    if docker_bridge_peer is not None:
+        from .local_access import bridge_peer
+        docker_bridge_peer = bridge_peer(docker_bridge_peer)
     config = load_config(root)
     initialize(config)
     startup_db = Database(config.db_path)
@@ -382,6 +387,10 @@ def create_app(root: Union[str, Path] = ".") -> FastAPI:
     app = FastAPI(title="ResearchWiki", version=__version__, lifespan=lifespan)
     app.state.config = config
     app.state.ingest_executor = ingest_executor
+    if docker_bridge_peer is not None:
+        from .local_access import DockerLocalAccess
+        app.state.docker_bridge_peer = docker_bridge_peer
+        app.add_middleware(DockerLocalAccess, gateway=docker_bridge_peer)
     from .reader_regions import register_region_routes
     register_region_routes(app, config)
     from .reader_tools import register_reader_tools

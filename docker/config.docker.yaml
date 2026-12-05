@@ -1,0 +1,49 @@
+# Copied only on first startup. Edit the persistent /workspace/config.yaml.
+# Other settings inherit researchwiki.config.DEFAULT_CONFIG.
+llm:
+  provider: deepseek
+  model: deepseek-flash
+  base_url: https://api.deepseek.com
+  timeout_seconds: 180
+  max_retries: 1
+
+wiki:
+  root: ./wiki
+  language: zh-CN
+  extraction_granularity: standard
+
+database:
+  path: ./data/researchwiki.db
+
+qa:
+  answer_policy: augmented
+  augmented_variant: B3
+  research_refinement: true
+
+retrieval:
+  evidence_strategy: A0
+  # Base image deliberately does not install or download BGE models.
+  vector:
+    enabled: false
+    include_sources: true
+    provider: local
+    model: BAAI/bge-m3
+    base_url: http://127.0.0.1:8766/v1
+    timeout_seconds: 120
+    batch_size: 32
+  rerank:
+    enabled: false
+    model: BAAI/bge-reranker-v2-m3
+    base_url: http://127.0.0.1:8766/v1
+    timeout_seconds: 30
+    max_candidates: 40
+
+ingestion:
+  quality_mode: basic
+  max_attempts: 3
+
+parser:
+  backend: auto
+  docling:
+    enabled: false
+    artifacts_path: ""
