@@ -312,10 +312,13 @@ assert(requests[1].path.includes('q=new'));
 """)
 
 
-def test_governance_remains_secondary_to_five_main_navigation_entries():
+def test_governance_remains_secondary_to_six_main_navigation_entries():
     html = (ROOT / "researchwiki/web/static/index.html").read_text()
-    assert html.count('class="nav-item') == 5
-    assert 'data-view="notes"' in html and 'data-view="entities"' not in html
+    # The existing research notes workspace now has its own navigation entry.
+    # Entity governance must remain a secondary action, not a main destination.
+    assert html.count('class="nav-item') == 6
+    assert 'class="nav-item" data-view="notes"' in html
+    assert 'data-view="entities"' not in html
     assert 'id="view-entities"' in html
     assert html.count('data-jump="entities"') >= 2
     assert 'id="entity-filter-form"' in html
