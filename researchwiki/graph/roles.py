@@ -4,30 +4,9 @@ from __future__ import annotations
 import re
 
 from ..models import ENTITY_RELATION_TYPES, claim_relation_key
+from ..relations import RELATION_LABELS as LABELS, allowed_relation
 from ..verification.claims import is_current_support
 from ..verification.text import normalized_offsets
-
-
-LABELS = {
-    "STUDIES_TOPIC": "研究主题",
-    "REFERENCES_METHOD": "关联方法",
-    "PROPOSES_METHOD": "提出方法",
-    "USES_METHOD": "采用方法",
-    "COMPARES_METHOD": "比较方法",
-    "IMPROVES_METHOD": "改进方法",
-    "BASED_ON": "基于",
-    "HAS_COMPONENT": "包含机制",
-    "COMBINES_METHOD": "组合技术",
-    "VARIANT_OF": "方法变体",
-    "SUBTOPIC_OF": "是其子主题",
-    "CITES_PAPER": "引用论文",
-    "MENTIONS_DATASET": "提及数据集",
-    "TESTED_ON": "已核验测试用途",
-    "TRAINED_ON": "已核验训练用途",
-    "VALIDATED_ON": "已核验验证用途",
-    "RELATED": "相关研究",
-    "EXTRACTED_ASSOCIATION": "抽取关联（待核验）",
-}
 
 
 def _dataset_role(quote: str, name: str) -> str:
@@ -231,7 +210,7 @@ def claim_endpoints(claim, resolve):
             record = resolve(kind, name.strip())
         except ValueError:  # Unknown or ambiguous aliases do not identify an endpoint.
             continue
-        for alias in dict.fromkeys([name.strip(), *record.get("aliases", ())]):
+        for alias in dict.fromkeys([name.strip(), *record.get("aliases", ()), *record.get("local_aliases", ())]):
             if not isinstance(alias, str) or not alias.strip():
                 continue
             try:
@@ -268,7 +247,9 @@ def _predicates(text, endpoints, declared):
                 if declared and (key, role, peer_key) != declared:
                     continue
                 facts.add((key, peer_key, role))
-    return facts
+    kinds = {key: kind for key, kind, _ in endpoints}
+    return {fact for fact in facts if allowed_relation(
+        fact[2], "paper" if fact[0] is None else kinds.get(fact[0]), kinds.get(fact[1]))}
 
 
 def _relation_text(text):

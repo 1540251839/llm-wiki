@@ -240,6 +240,16 @@ def _document(
         if isinstance(extraction, dict) and extraction.get("source_hash") == result["id"]:
             metadata = extraction.get("extraction_meta")
             result["bibliographic"] = metadata.get("bibliographic") or {} if isinstance(metadata, dict) else {}
+            # Read-only diagnosis from the existing extraction and review
+            # bundle. No model call, no automatic task, no cache rewrite.
+            from ..extraction.document_knowledge import knowledge_diagnostics
+            from ..models import StructuredPaper
+            from ..verification.claims import ClaimsService
+            try:
+                result["knowledge_diagnostics"] = knowledge_diagnostics(
+                    StructuredPaper.from_dict(extraction), ClaimsService(config).load(result["id"]))
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                result["knowledge_diagnostics"] = {"mode": "unavailable", "items": [], "alias_candidates": []}
         if not result.get("bibliographic") and re.fullmatch(r"[a-f0-9]{64}", result["id"]):
             sidecar = config.root / "data" / "bibliography" / (result["id"] + ".json")
             try:

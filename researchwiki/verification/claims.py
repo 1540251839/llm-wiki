@@ -164,7 +164,7 @@ def factual_extraction_payload(paper: StructuredPaper) -> Dict[str, Any]:
     # A checkpoint resume must not revoke unchanged human decisions solely
     # because this attempt was faster or reused more completed blocks.
     metadata = dict(serial.get("extraction_meta") or {})
-    for key in ("elapsed_ms", "completed_chunk_count", "cached_chunk_count"):
+    for key in ("elapsed_ms", "completed_chunk_count", "cached_chunk_count", "document_entity_resolution"):
         metadata.pop(key, None)
     serial["extraction_meta"] = metadata
     return serial

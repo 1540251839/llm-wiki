@@ -18,6 +18,7 @@ from .bibliography import extract_bibliography
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
 from .evidence import claim_attributes, verified_details, verify_field_evidence
+from .document_knowledge import record_document_aliases
 from .prompts import (PAPER_ANALYSIS_SYSTEM, PAPER_EXTRACTION_SYSTEM, DEEP_EXTRACTION_SYSTEM,
                       paper_analysis_prompt, paper_extraction_prompt, extraction_language_rules)
 
@@ -629,6 +630,7 @@ def _extract_chunks(document: ParsedDocument, llm: Any, analysis: str, purpose: 
                                   "cached_chunk_count": runner.cached, "elapsed_ms": int((time.monotonic() - runner.started) * 1000)})
     merged.extraction_meta.update({"language": language, "focus": focus,
                                   "scope": "reliable_sections" if scoped else "full_document"})
+    record_document_aliases(merged, document)
     if validate_quality:
         ensure_paper_quality(merged)
     return merged
@@ -751,6 +753,7 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
     result.extraction_meta["bibliographic_conflicts"] = _bibliographic_conflicts(
         result, result.extraction_meta.get("bibliographic_candidates") or [])
     result.extraction_mode = "high" if quality_mode == "high" else "deep"
+    record_document_aliases(result, document)
     ensure_paper_quality(result)
     return result
 
@@ -833,7 +836,9 @@ def supplement_paper(document: ParsedDocument, previous: StructuredPaper, llm: L
     system = DEEP_EXTRACTION_SYSTEM + "\nFOCUSED UPDATE: Return only these top-level fields: " + ", ".join(fields) + ", plus relevant knowledge_details, evidence and claims. Do not infer other sections."
     patch = _extract_chunks(document, llm, "", "", language, checkpoint_dir, options, progress_callback,
                             system, previous.title, focus, validate_quality=False)
-    return _merge_supplement(previous, patch, focus)
+    result = _merge_supplement(previous, patch, focus)
+    record_document_aliases(result, document)
+    return result
 
 
 def _merge_supplement(previous: StructuredPaper, patch: StructuredPaper, focus: str) -> StructuredPaper:

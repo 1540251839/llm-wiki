@@ -1,4 +1,5 @@
 from .evidence import DETAIL_FIELDS
+from ..relations import named_relation_directions
 
 
 PAPER_EXTRACTION_SYSTEM = """You extract scientific paper knowledge into JSON for a local research wiki.
@@ -77,8 +78,11 @@ and routine operations in the explanation of their owning method.
 If the original explicitly states a directed relation between two named methods or topics,
 include a single complete original sentence in claims with both endpoints in entities. Set
 attributes.subject and attributes.object to the two source names. Use one uppercase attributes.predicate
-with this direction: subject BASED_ON foundation, subject HAS_COMPONENT part, subject COMBINES_METHOD
-technique, improvement IMPROVES_METHOD baseline, variant VARIANT_OF parent, subtopic SUBTOPIC_OF topic.
+with this direction: """ + named_relation_directions() + """.
+For paper roles, preserve the author and study attribution: proposing, adopting and comparing
+a method are distinct; training, testing, validation and merely mentioning a dataset are distinct.
+If a long name and its abbreviation are explicitly defined, retain their original spellings
+in named mentions and evidence. Do not infer aliases from similar names, pronouns or variants.
 If a single sentence explicitly lists several named components, emit one claim per directed pair.
 For explicit directed relations copy that full original sentence into BOTH statement and evidence.quote
 verbatim, preserving attribution, negations, qualifiers and PDF line wraps.
