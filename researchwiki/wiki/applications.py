@@ -3,7 +3,7 @@ from collections import defaultdict
 from urllib.parse import urlencode
 
 from ..extraction.evidence import DETAIL_FIELDS
-from ..extraction.document_knowledge import resolve_paper_entity, name_key
+from ..extraction.document_knowledge import resolve_paper_entity, name_key, page_entity_spellings
 from ..graph.roles import LABELS, claim_endpoints, claim_relations
 from ..parsing.registry import document_parser_identity
 
@@ -13,16 +13,7 @@ def current_details(source, spec, registry=None):
     kind = spec["type"]
     # Match only known spellings on this page. Looking up a novel model-supplied
     # name via EntityRegistry.resolve() would register it as a new identity.
-    names = {spec["title"], *spec.get("aliases", [])}
-    # The paper's validated spellings are scoped to this contributor, never
-    # added to the globally published alias set.
-    if registry is not None and kind != "paper":
-        for alias in getattr(source, "entity_aliases", ()):
-            if alias["kind"] != kind:
-                continue
-            target = resolve_paper_entity(registry, source.entity_aliases, kind, alias["long"])
-            if target["canonical_id"] == spec["id"]:
-                names.update(target.get("local_aliases", ()))
+    names = page_entity_spellings(spec, source.source_id, getattr(source, "entity_aliases", ()), registry)
     name_keys = {name_key(name) for name in names}
     pages = {page.number: page.text for page in source.document.pages}
     identity = document_parser_identity(source.document)

@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from ..verification.claims import is_current_support
 from ..config import Config
 from ..models import StructuredPaper
+from ..extraction.document_knowledge import META_KEY, page_entity_spellings, validated_document_aliases
+from .entities import load_entity_registry
 from ..parsing.pdf import parse_file
 from ..parsing.registry import document_parser_identity, parse_for_paper
 from .manager import parse_frontmatter
@@ -158,6 +160,10 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
         excluded = {_safe_wiki_path(config, value) for value in _strings(manifest.get("excluded_paths"))}
         excluded.update((config.wiki_root / value).resolve() for value in _strings(manifest.get("excluded_wiki_paths")))
         bundles: Dict[str, Dict[str, Any]] = {}
+        # Parse at most once per source, and only when local definitions exist.
+        # No cached model offset may act as an identity verdict.
+        local_definitions = {}
+        registry = load_entity_registry(config.root, wiki_root=config.wiki_root)
         result: List[Dict[str, Any]] = []
         seen_ids = set()
         for page in pages:
@@ -186,13 +192,22 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
             manifest_claims = [claim for claim in page.get("claims", []) if isinstance(claim, dict)] if isinstance(page.get("claims"), list) else []
             claims = {str(claim.get("claim_id")): claim for claim in manifest_claims if claim.get("claim_id")}
             normalized_names = {formatting_key(value) for value in [*names, display]}
+            spec = {"id": canonical_id, "title": name, "type": page["type"], "aliases": names}
+            source_spellings = {}
             contexts = []
             for sid in source_ids:
+                if sid not in local_definitions:
+                    local_definitions[sid] = _local_definitions(config, sources[sid])
+                scoped = page_entity_spellings(spec, sid, local_definitions[sid], registry)
+                extra = [value for value in scoped if value not in names]
+                if extra:
+                    source_spellings[sid] = extra
+                scoped_names = normalized_names | {formatting_key(value) for value in scoped}
                 if sid not in bundles:
                     bundles[sid] = _read_json(config.root / "data" / "claims" / (sid + ".json"))
                 bundle = bundles[sid]
                 for claim in bundle.get("claims", []) if isinstance(bundle.get("claims"), list) else []:
-                    if isinstance(claim, dict) and claim.get("claim_id") and _claim_matches(claim, page["type"], normalized_names):
+                    if isinstance(claim, dict) and claim.get("claim_id") and _claim_matches(claim, page["type"], scoped_names):
                         claims[str(claim["claim_id"])] = claim
                 raw = Path(str(sources[sid].get("raw_path") or ""))
                 raw = raw if raw.is_absolute() else config.root / raw
@@ -212,6 +227,8 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
                       "display_name": display, "aliases": names, "sources": source_ids,
                       "claims_count": len(claims), "supported_claims_count": supported,
                       "wiki_page_id": int(row["id"]), "path": portable_path}
+            if source_spellings:
+                entity["source_spellings"] = source_spellings
             entity["fingerprint"] = _digest([entity, hashlib.sha256(content.encode()).hexdigest(), contexts, manifest_claims])
             result.append(entity)
             seen_ids.add(canonical_id)
@@ -404,6 +421,21 @@ def _validated_document(config: Config, record: Dict[str, Any]) -> Any:
         return None
 
 
+def _local_definitions(config, record, document=None):
+    sid = str(record.get("id") or "")
+    if not _HASH.fullmatch(sid):
+        return ()
+    payload = _read_json(config.root / "data" / "extractions" / (sid + ".json"))
+    meta = payload.get("extraction_meta")
+    if payload.get("source_hash") != sid or not isinstance(meta, dict) or META_KEY not in meta:
+        return ()
+    try:
+        document = document if document is not None else _validated_document(config, record)
+        return validated_document_aliases(StructuredPaper.from_dict(payload), document) if document is not None else ()
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ()
+
+
 def _evidence_row(record: Dict[str, Any], title: str, page: int, start: int, end: int,
                   text: str, kind: str, **details: Any) -> Dict[str, Any]:
     return {"kind": kind, "source_id": record["id"], "source_hash": record["id"],
@@ -441,6 +473,9 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
         anchors = {word for name in names for word in re.findall(r"\b[A-Za-z][A-Za-z0-9]+\b", name)
                    if len(word) >= 4 and any(char.isupper() for char in word[1:])}
         terms = list(dict.fromkeys([*names, *sorted(acronyms), *sorted(anchors)]))
+        registry = load_entity_registry(config.root, wiki_root=config.wiki_root)
+        spec = {"id": current["canonical_id"], "title": current["name"],
+                "type": current["type"], "aliases": current["aliases"]}
         for sid in current["sources"][:max(1, min(10, int(max_sources)))]:
             row = connection.execute("SELECT * FROM sources WHERE id=? AND deleted_at IS NULL", (sid,)).fetchone()
             if row is None:
@@ -450,6 +485,8 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
             if document is None:
                 continue
             parser_identity = document_parser_identity(document)
+            scoped_terms = list(dict.fromkeys([
+                *page_entity_spellings(spec, sid, _local_definitions(config, record, document), registry), *terms]))
             paper = connection.execute("SELECT title FROM papers WHERE id=?", (sid,)).fetchone()
             title = str(paper["title"]) if paper else ""
             pages = {int(value.number): value.text for value in document.pages}
@@ -481,7 +518,7 @@ def entity_evidence(config: Config, entity: Dict[str, Any], max_sources: int = 3
                     continue
             found = False
             for number, text in pages.items():
-                for term in terms:
+                for term in scoped_terms:
                     pattern = re.escape(term).replace(r"\ ", r"\s+")
                     if re.search(r"[A-Za-z0-9]", term):
                         pattern = r"(?<!\w)" + pattern + r"(?!\w)"

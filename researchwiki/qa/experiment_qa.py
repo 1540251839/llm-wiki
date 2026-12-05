@@ -29,9 +29,30 @@ _FIELDS = {"task": "任务", "dataset": "数据集", "dataset_version": "数据�
 _STATUS = {"strict": "严格可比", "partial": "部分可比", "incomparable": "不可直接比较", "unknown": "可比条件未知"}
 
 
+# Descriptive comparisons are not requests to select a physical score cell.
+# A metric name may occur in a protocol question; it does not override a
+# request to explain conditions unless the user explicitly requests numbers.
+_PROTOCOL = re.compile(
+    r"实验(?:条件|设置|协议|设计|流程)|评估(?:协议|设置|方式|方法)|训练(?:与|和|及|、)?测试|"
+    r"训练(?:设置|协议|方式|粒度)|测试(?:设置|协议|方式|粒度)|数据(?:集)?划分|标注(?:粒度|方式|规则)|"
+    r"\b(?:experimental (?:conditions?|settings?|protocols?|design)|"
+    r"(?:evaluation|training|testing|annotation) (?:protocols?|settings?|procedures?|granularit\w*|units?)|"
+    r"(?:train(?:ing)?\s+(?:and|versus|vs\.?)\s+test(?:ing)?)|data(?:set)? splits?)\b", re.I)
+_EXPLICIT_NUMBER = re.compile(
+    r"数值|分数|得分|各是多少|分别是多少|相差多少|差值|排名|孰优|哪个更高|哪个更低|"
+    r"\b(?:numerical values?|scores?|how (?:much|many)|rank\w*|higher|lower|outperform\w*)\b", re.I)
+
+
+def explicit_experiment_selection(question, experiment_ids=None):
+    return bool(experiment_ids or _CELL_ID.search(question))
+
+
 def is_experiment_question(question, experiment_ids=None):
-    return bool(experiment_ids or _CELL_ID.search(question)
-                or (_COMPARE.search(question) and (_MEASUREMENT.search(question) or _METRIC.search(question))))
+    if explicit_experiment_selection(question, experiment_ids):
+        return True
+    if _PROTOCOL.search(question) and not _EXPLICIT_NUMBER.search(question):
+        return False
+    return bool(_COMPARE.search(question) and (_MEASUREMENT.search(question) or _METRIC.search(question)))
 
 
 def _mentions(query, value):

@@ -887,7 +887,7 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
     if evidence_scope not in {"hybrid", "wiki", "raw"}:
         raise ValueError("evidence_scope must be hybrid, wiki or raw")
     from .qa.evidence_strategy import EVIDENCE_STRATEGIES
-    from .qa.experiment_qa import experiment_answer, is_experiment_question
+    from .qa.experiment_qa import experiment_answer, is_experiment_question, explicit_experiment_selection
 
     overrides = {}
     if evidence_strategy is not None:
@@ -910,12 +910,37 @@ def do_answer_events(config: Config, question: str, top_k: Optional[int] = None,
         comparison = experiment_answer(config, question, source_ids=source_ids,
                                        experiment_ids=experiment_ids, history=history)
         if comparison is not None:
-            comparison.update(conversation_id=conversation_id, retrieval_trace=[stage], answer_policy=policy)
-            yield {"event": "sources", "data": {"sources": comparison.get("sources", []),
-                                                 "context": comparison.get("context", {})}}
-            yield {"event": "delta", "data": {"text": comparison["answer"]}}
-            yield {"event": "result", "data": comparison}
-            return
+            if (comparison.get("reason") == "no_matching_experiments"
+                    and not explicit_experiment_selection(question, experiment_ids)):
+                # Table selection could not answer a natural-language question.
+                # Preserve the exact resolved comparison scope, even if it
+                # came from named papers/history rather than explicit IDs.
+                resolved = list(comparison.get("experiment_comparison", {}).get("candidate_counts", {}))
+                if resolved:
+                    allowed = set(source_ids) if source_ids is not None else set(resolved)
+                    source_ids = [sid for sid in resolved if sid in allowed]
+                    restricted = True
+                    evidence_scope = "raw"
+                    trace.append(stage)
+                    fallback = {"stage": "experiment_comparison", "status": "fallback",
+                                "reason": "no_matching_experiments", "source_ids": source_ids,
+                                "message": "没有匹配的结构化实验记录，改为在同一论文范围内核对原文。"}
+                    trace.append(fallback)
+                    yield {"event": "status", "data": fallback}
+                else:
+                    comparison.update(conversation_id=conversation_id, retrieval_trace=[stage], answer_policy=policy)
+                    yield {"event": "sources", "data": {"sources": comparison.get("sources", []),
+                                                         "context": comparison.get("context", {})}}
+                    yield {"event": "delta", "data": {"text": comparison["answer"]}}
+                    yield {"event": "result", "data": comparison}
+                    return
+            else:
+                comparison.update(conversation_id=conversation_id, retrieval_trace=[stage], answer_policy=policy)
+                yield {"event": "sources", "data": {"sources": comparison.get("sources", []),
+                                                     "context": comparison.get("context", {})}}
+                yield {"event": "delta", "data": {"text": comparison["answer"]}}
+                yield {"event": "result", "data": comparison}
+                return
     if not guard or can_resolve:
         # The worker owns its SQLite connection. The request thread consumes
         # progress immediately instead of withholding SSE until retrieval ends.
