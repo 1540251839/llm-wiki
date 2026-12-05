@@ -66,6 +66,7 @@ class ResearchRun:
         self.started = time.monotonic()
         self.max_requests = min(12, max_requests)
         self.max_tools = min(10, max_tools)
+        self.final_reserve = 3
         self.max_tokens = config.qa.get("research_max_tokens") if max_tokens is None else max_tokens
         if self.max_tokens is not None and (type(self.max_tokens) is not int or self.max_tokens <= 0):
             raise ValueError("max_tokens must be a positive integer")
@@ -95,7 +96,7 @@ class ResearchRun:
     def allocate_workers(self, tasks):
         """Partition exploration turns, leaving a final reporting turn per worker when possible."""
         with self.lock:
-            available = max(0, self.max_requests - 3 - self.requests)
+            available = max(0, self.max_requests - self.final_reserve - self.requests)
             self.submission_tokens = (self.max_tokens or 0) // (4 * max(1, len(tasks)))
             for index, task in enumerate(tasks):
                 share = available // len(tasks) + int(index < available % len(tasks))
@@ -113,7 +114,7 @@ class ResearchRun:
             final = stage == "final"
             submit = stage == "submission" and task_id in self.submissions
             limit = (
-                self.max_requests if final else self.max_requests - 3 - len(self.submissions) + int(submit)
+                self.max_requests if final else self.max_requests - self.final_reserve - len(self.submissions) + int(submit)
             )
             char_limit = self.context_limit * (6 if final else 3)
             if self.requests >= limit or self.prompt_chars + size > char_limit:

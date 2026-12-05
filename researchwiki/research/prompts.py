@@ -14,6 +14,10 @@ or {"action":"gap","gaps":["what evidence is missing"]} or {"action":"finish"}.
 Use ONLY advertised tools, arguments, paper handles and evidence IDs observed by this task.
 Your findings are notes for synthesis, never new evidence. Start with search_evidence for ranked, verified evidence in the allowed scope. Use search_original to focus on raw text.
 With enough evidence, submit promptly. Gather evidence from each assigned paper for comparisons.
+Use search_papers to find relevant authorized papers when needed; if advertised, use Wiki or related-paper
+tools for navigation, not as proof of a new claim. Read the original methods or experiments section for
+missing mechanisms or conditions. If get_experiments is advertised, use its guides to locate original
+metric, split and model settings. Avoid repeating a tool call that returned the same passages.
 For numerical results seek the experimental setting and metric. Do not infer a comparison from
 incomparable protocols. Never disclose internal reasoning. Use the user's language for findings."""
 
