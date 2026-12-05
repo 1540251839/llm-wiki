@@ -163,6 +163,22 @@ def test_alias_projection_keeps_one_method_page_and_original_relation(tmp_path):
         assert len(methods) == 1 and methods[0]["original_name"] == "Graph Neural Network"
         relations = [e for e in graph["edges"] if e["relation"] == "USES_METHOD"]
         assert relations and relations[0]["target"] == methods[0]["id"]
-        assert relations[0]["evidence_items"][0]["evidence_text"] == statement
+        # Edges aggregate all verified supports, including a longer extractive
+        # abstract. Ordering by claim ID does not guarantee the atomic claim
+        # comes first. Require that exact claim and check every raw locator.
+        edge = relations[0]
+        assert edge["trust_level"] == "verified"
+        bundle = json.loads((tmp_path / "data" / "claims" / (sid + ".json")).read_text())
+        atomic, = [c for c in bundle["claims"] if c["claim_type"] == "method"
+                   and c["statement"] == statement]
+        assert atomic["verification"]["status"] == "supported"
+        assert atomic["claim_id"] in edge["claim_ids"]
+        assert any(e["evidence_text"] == statement and atomic["claim_id"] in e["claim_ids"]
+                   for e in edge["evidence_items"])
+        for evidence in edge["evidence_items"]:
+            assert evidence["source_id"] == sid
+            assert evidence["page_number"] == 1
+            assert evidence["source_hash_verified"]
+            assert text[evidence["char_start"]:evidence["char_end"]] == evidence["evidence_text"]
     finally:
         db.close()
