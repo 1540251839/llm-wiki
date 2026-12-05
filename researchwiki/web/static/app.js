@@ -120,19 +120,23 @@ function showView(name, target, options = {}) {
     ? "#wiki/" + encodeURIComponent(target.stableId) + (target.query ? "?" + target.query : "") : `#${name}`, {
       ...options, forcePush: name === "wiki" && Boolean(target?.id || target?.title),
     });
-  $$(".nav-item").forEach((node) => node.classList.toggle("active", node.dataset.view === (name === "entities" ? "wiki" : name === "notes" ? "ask" : name)));
+  $$(".nav-item").forEach((node) => {
+    const active = node.dataset.view === (name === "entities" ? "wiki" : name);
+    node.classList.toggle("active", active);
+    node.setAttribute?.("aria-current", active ? "page" : "false");
+  });
   $$(".view").forEach((node) => node.classList.toggle("active", node.id === `view-${name}`));
   const labels = {
-    dashboard: ["OVERVIEW", "知识工作台"],
-    documents: ["SOURCE MANAGEMENT", "资料中心"],
-    compilation: ["KNOWLEDGE COMPILER", "知识编译"],
-    wiki: ["COMPILED KNOWLEDGE", "Wiki 页面"],
-    graph: ["RESEARCH KNOWLEDGE MAP", "科研知识地图"],
-    ask: ["SOURCE-AWARE QA", "可溯源问答"],
-    notes: ["RESEARCH NOTES", "研究笔记"],
-    reviews: ["HUMAN REVIEW", "Review 队列"],
-    settings: ["RUNTIME", "系统设置"],
-    entities: ["ENTITY GOVERNANCE", "实体去重审核"],
+    dashboard: ["科研工作空间", "知识工作台"],
+    documents: ["科研工作空间", "论文资料库"],
+    compilation: ["知识管理", "知识编译"],
+    wiki: ["科研知识组织", "知识 Wiki"],
+    graph: ["科研知识探索", "知识图谱"],
+    ask: ["循证科研分析", "研究问答"],
+    notes: ["个人知识积累", "研究笔记"],
+    reviews: ["知识质量管理", "待核对事项"],
+    settings: ["本地工作空间", "系统设置"],
+    entities: ["知识质量管理", "实体去重审核"],
   };
   const label = labels[name] || labels.documents;
   $("#view-eyebrow").textContent = label[0];
@@ -219,6 +223,15 @@ async function loadOverview() {
   try {
     const value = await api("/api/overview");
     state.overview = value;
+    const libraryStats = {
+      "library-stat-documents": value.documents,
+      "library-stat-wiki": value.wiki_pages,
+      "library-stat-indexed": value.statuses?.INDEXED ?? 0,
+    };
+    Object.entries(libraryStats).forEach(([id, count]) => {
+      const node = $("#" + id);
+      if (node) node.textContent = Number.isFinite(count) ? String(count) : "—";
+    });
     const processing = ["PENDING", "RUNNING", "PAUSED"].reduce((sum, key) => sum + Number(value.queue?.[key] || 0), 0);
     $("#metric-grid").innerHTML = [
       renderMetric("SOURCE / 01", value.documents, "资料总数（以数据库为准）"),
@@ -514,7 +527,7 @@ async function loadWiki(target = {}) {
     if (request !== state.wiki.listRequest) return;
     $("#wiki-count").textContent = value.items.length < value.total ? `${value.items.length} / ${value.total} 页` : `${value.total} 页`;
     const empty = q ? "当前筛选没有匹配的 Wiki 页面。" : "当前类型尚无 Wiki 页面。";
-    root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}">${escapeHTML(item.display_title || item.title)}<small>${escapeHTML(wikiTypeLabels[item.type] || item.type)} · ${escapeHTML(item.path)}</small></button>`).join("") || `<div class="empty-state">${empty}</div>`;
+    root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}" data-wiki-kind="${escapeHTML(item.type)}" title="${escapeHTML(item.path || "")}"><span class="wiki-entry-title">${escapeHTML(item.display_title || item.title)}</span><small>${escapeHTML(wikiTypeLabels[item.type] || item.type)}</small></button>`).join("") || `<div class="empty-state">${empty}</div>`;
     const buttons = $$('[data-page-id]', root);
     buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button, undefined, undefined, "push")));
     let selected;
@@ -1075,19 +1088,23 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
     const paper = page.type === "paper" && /^[0-9a-f]{64}$/.test(String(page.experiment_source_id || ""));
     const header = `
       <header class="wiki-reading-header">
-        <button class="secondary" id="wiki-back" type="button" aria-label="返回上一页">← 返回</button>
-        <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
+        <div class="wiki-header-top">
+          <button class="secondary" id="wiki-back" type="button" aria-label="返回上一页">← 返回</button>
+          <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
+        </div>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
         ${page.refined_items ? '<p class="wiki-original-title">文献综合解读 · 引用编号可定位到原文</p>' : ""}
         ${page.refinement_status === "outdated" ? '<p class="wiki-original-title">来源或综合配置已变化，可重新生成本页综合。</p>' : ""}
         ${paper ? paperModeSwitch() : ""}
         <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
+        <div class="wiki-reading-actions">
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? `<button class="secondary" id="wiki-to-ask" type="button">${paper ? "针对本篇论文提问" : "用本页来源论文提问"}</button>` : ''}
         ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button><button class="secondary" id="wiki-paper-document" type="button">资料详情与更多操作</button>' : ""}
         ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button><button type="button" class="secondary" id="wiki-history-open">知识版本历史</button>' : ""}
+        </div>
       </header>`;
     const notes = page.stable_id ? `<details class="wiki-supplement" id="wiki-related-notes"${paper ? " open" : ""}><summary>相关研究笔记</summary><div aria-live="polite"></div></details>` : "";
     const trailer = `

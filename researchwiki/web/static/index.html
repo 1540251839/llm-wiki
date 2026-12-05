@@ -4,24 +4,26 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>ResearchWiki · 可追溯研究知识库</title>
+    <title>研知循证 · ResearchWiki</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261203-reading" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-explore" />
+    <link rel="stylesheet" href="/assets/workbench.css?v=20261205-polish" />
   </head>
   <body>
     <div class="shell">
       <aside class="sidebar">
         <div class="brand">
-          <div class="brand-mark">RW</div>
-          <div><strong>ResearchWiki</strong><span>论文知识工作空间</span></div>
+          <div class="brand-mark"><svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v14"/><path d="m15 11 2 2 3-4"/></svg></div>
+          <div><strong>研知循证</strong><span>ResearchWiki</span></div>
         </div>
         <nav aria-label="主导航">
-          <button class="nav-item active" data-view="documents" data-short="资料"><span>01</span>资料库</button>
-          <button class="nav-item" data-view="wiki" data-short="Wiki"><span>02</span>知识 Wiki</button>
-          <button class="nav-item" data-view="graph" data-short="图谱"><span>03</span>知识图谱</button>
-          <button class="nav-item" data-view="ask" data-short="问答"><span>04</span>研究问答</button>
-          <button class="nav-item" data-view="settings" data-short="设置"><span>05</span>设置</button>
+          <button class="nav-item active" data-view="documents" data-short="资料" aria-label="资料库" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span class="nav-label">资料库</span></button>
+          <button class="nav-item" data-view="wiki" data-short="Wiki" aria-label="知识 Wiki"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v14"/></svg><span class="nav-label">知识 Wiki</span></button>
+          <button class="nav-item" data-view="graph" data-short="图谱" aria-label="知识图谱"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="m10.8 7.3-4.6 8.4m7-8.4 4.6 8.4M7.5 18h9"/></svg><span class="nav-label">知识图谱</span></button>
+          <button class="nav-item" data-view="ask" data-short="问答" aria-label="研究问答"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 11.5a8 8 0 0 1-8 8H5l1.5-4A8 8 0 1 1 20 11.5Z"/><path d="M9 9h6m-6 4h4"/></svg><span class="nav-label">研究问答</span></button>
+          <button class="nav-item" data-view="notes" data-short="笔记" aria-label="研究笔记"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8 2v4m5-4v4M9 10h6m-6 4h6m-6 4h3"/></svg><span class="nav-label">研究笔记</span></button>
+          <button class="nav-item nav-secondary" data-view="settings" data-short="设置" aria-label="系统设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="m10 3-.6 2.4-2 .9L5 5.5 3 9l1.8 1.7v2.6L3 15l2 3.5 2.4-.8 2 .9.6 2.4h4l.6-2.4 2-.9 2.4.8 2-3.5-1.8-1.7v-2.6L21 9l-2-3.5-2.4.8-2-.9L14 3Z"/></svg><span class="nav-label">系统设置</span></button>
         </nav>
         <div class="sidebar-foot">
           <div class="system-dot" id="api-dot"></div>
@@ -32,8 +34,8 @@
       <main>
         <header class="topbar">
           <div>
-            <p class="eyebrow" id="view-eyebrow">DOCUMENT LIBRARY</p>
-            <h1 id="view-title">资料库</h1>
+            <p class="eyebrow" id="view-eyebrow">科研工作空间</p>
+            <h1 id="view-title">论文资料库</h1>
           </div>
           <div class="top-actions">
             <div class="model-chip" id="model-chip">模型状态读取中</div>
@@ -73,6 +75,11 @@
         </section>
 
         <section class="view active" id="view-documents">
+          <div class="library-summary" aria-label="全库概览">
+            <div class="library-summary-item"><span class="library-summary-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span><div><small>全部资料</small><strong id="library-stat-documents">—</strong></div></div>
+            <div class="library-summary-item"><span class="library-summary-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v14"/></svg></span><div><small>知识页面</small><strong id="library-stat-wiki">—</strong></div></div>
+            <div class="library-summary-item"><span class="library-summary-icon"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg></span><div><small>已索引资料</small><strong id="library-stat-indexed">—</strong></div></div>
+          </div>
           <div class="toolbar panel">
             <label class="search-field"><span>⌕</span><input id="document-search" type="search" placeholder="搜索标题、作者或文件名" /></label>
             <select id="status-filter" aria-label="处理状态">
@@ -87,10 +94,10 @@
             <select id="type-filter" aria-label="资料类型"><option value="">全部格式</option><option value="pdf">PDF</option><option value="docx">Word</option><option value="md">Markdown</option><option value="txt">TXT</option></select>
             <button class="secondary" data-jump="reviews">待核对事项</button>
             <details class="more-actions toolbar-more"><summary class="secondary">更多操作</summary><div class="more-actions-menu"><button type="button" class="secondary" data-jump="compilation">知识编译管理</button></div></details>
-            <button class="primary" id="documents-upload">＋ 导入资料</button>
+            <button class="secondary" id="documents-upload">＋ 导入资料</button>
           </div>
           <article class="panel table-panel">
-            <div class="section-head"><div><p class="eyebrow">DOCUMENTS</p><h3>资料处理状态</h3></div><span id="document-count" class="truth-label">—</span></div>
+            <div class="section-head"><div><h3>我的文献</h3><p class="section-subtitle">管理论文、阅读进度与处理状态</p></div><span id="document-count" class="truth-label">—</span></div>
             <div id="library-organization" class="library-organization"></div>
             <div class="table-wrap">
               <table>
@@ -102,7 +109,7 @@
             <div class="pagination"><span id="documents-page-info">第 1 页</span><div class="top-actions"><button class="secondary" id="documents-prev">上一页</button><button class="secondary" id="documents-next">下一页</button></div></div>
           </article>
           <article class="panel table-panel source-search-panel">
-            <div class="section-head"><div><p class="eyebrow">ORIGINAL TEXT</p><h3>检索论文原文</h3></div><span class="truth-label">无需大模型</span></div>
+            <div class="section-head"><div><h3>检索论文原文</h3><p class="section-subtitle">直接查找原文中的研究术语与证据</p></div><span class="truth-label">无需大模型</span></div>
             <p class="muted">搜索已导入论文的全部可读取文本，包括未写入 Wiki 摘要的段落。点击结果可回到原始文件页码。</p>
             <form id="source-search-form" class="source-search-form">
               <label class="search-field"><span>⌕</span><input id="source-search-input" type="search" maxlength="500" placeholder="输入方法名、数据集、实验术语…" required /></label>
@@ -127,15 +134,15 @@
         <section class="view" id="view-wiki">
           <div class="split-layout">
             <article class="panel list-pane">
-              <div class="section-head"><div><p class="eyebrow">COMPILED WIKI</p><h3>知识页面</h3></div><span id="wiki-count" class="truth-label">—</span></div>
+              <div class="section-head"><div><h3>知识目录</h3><p class="section-subtitle">按知识类型浏览</p></div><span id="wiki-count" class="truth-label">—</span></div>
               <button class="secondary entity-review-entry" data-jump="entities" type="button">实体去重审核 ↗</button>
               <label class="search-field"><span aria-hidden="true">⌕</span><input id="wiki-search" type="search" aria-label="搜索 Wiki 标题" placeholder="搜索 Wiki 标题" /></label>
               <div class="wiki-type-tabs" role="group" aria-label="选择 Wiki 页面类型">
                 <button type="button" class="wiki-type-tab active" data-wiki-type="" aria-pressed="true">全部</button>
-                <button type="button" class="wiki-type-tab" data-wiki-type="paper" aria-pressed="false">论文<br><small>Paper</small></button>
-                <button type="button" class="wiki-type-tab" data-wiki-type="topic" aria-pressed="false">主题<br><small>Topic</small></button>
-                <button type="button" class="wiki-type-tab" data-wiki-type="method" aria-pressed="false">方法<br><small>Method</small></button>
-                <button type="button" class="wiki-type-tab" data-wiki-type="dataset" aria-pressed="false">数据集<br><small>Dataset</small></button>
+                <button type="button" class="wiki-type-tab" data-wiki-type="paper" aria-pressed="false">论文</button>
+                <button type="button" class="wiki-type-tab" data-wiki-type="topic" aria-pressed="false">主题</button>
+                <button type="button" class="wiki-type-tab" data-wiki-type="method" aria-pressed="false">方法</button>
+                <button type="button" class="wiki-type-tab" data-wiki-type="dataset" aria-pressed="false">数据集</button>
               </div>
               <select id="wiki-type-filter" class="hidden" aria-label="Wiki 页面类型"><option value="">全部</option><option value="paper">论文</option><option value="topic">主题</option><option value="method">方法</option><option value="dataset">数据集</option></select>
               <p class="wiki-guide" id="wiki-guide">论文解读：读懂一篇论文；研究主题：了解方向；研究方法：理解原理；数据集：了解任务与使用情况。</p>
@@ -149,7 +156,7 @@
 
         <section class="view" id="view-ask">
           <div class="ask-layout">
-            <aside class="panel ask-history"><div class="section-head"><div><p class="eyebrow">RESEARCH THREADS</p><h3>对话记录</h3></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p>
+            <aside class="panel ask-history"><div class="section-head"><div><h3>研究对话</h3><p class="section-subtitle">继续已有研究</p></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p>
               <details class="research-notes-panel" id="research-notes-panel" open>
                 <summary>研究笔记 <small id="research-note-count">0</small></summary>
                 <button type="button" class="secondary research-note-create" id="research-note-new">＋ 写研究笔记</button>
@@ -158,7 +165,7 @@
                 <p class="aside-note">笔记只用于个人研究沉淀，不会自动成为已核验的论文事实。</p>
               </details></aside>
             <article class="panel ask-console">
-              <div class="section-head"><h3>多智能体增强问答</h3></div>
+              <div class="section-head ask-console-heading"><div><h3>多智能体增强问答</h3><p class="section-subtitle">围绕论文证据开展研究分析</p></div></div>
               <div id="ask-question" class="question-bubble hidden"></div>
               <div id="ask-phases" class="ask-phases" aria-live="polite"></div>
               <section id="research-progress" class="ask-scope" aria-live="polite" hidden></section>
@@ -189,7 +196,7 @@
                 <div class="ask-actions"><span id="ask-mode" aria-live="polite"></span><div class="top-actions"><button class="secondary hidden" id="ask-stop" type="button">停止</button><button class="primary" id="ask-submit" type="submit">提问 ↗</button></div></div>
               </form>
             </article>
-            <aside class="panel ask-evidence"><div class="section-head"><div><p class="eyebrow">SOURCE LOCATOR</p><h3>证据与引用</h3></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
+            <aside class="panel ask-evidence"><div class="section-head"><div><h3>证据与引用</h3><p class="section-subtitle">核对原文与出处</p></div><span id="evidence-count" class="truth-label">0</span></div><div id="ask-evidence-list"><div class="empty-state">检索后显示来源、页码与证据片段。</div></div></aside>
           </div>
         </section>
 
@@ -498,6 +505,6 @@
   <script src="/assets/reading-selection.js" defer></script>
   <script src="/assets/paper-reader.js?v=20261203-reading" defer></script>
   <script src="/assets/wiki-history.js?v=20261130-evidence" defer></script>
-  <script src="/assets/app.js?v=20261203-explore" defer></script>
+  <script src="/assets/app.js?v=20261205-polish" defer></script>
   </body>
 </html>
