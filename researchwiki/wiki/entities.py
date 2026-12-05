@@ -201,6 +201,8 @@ class EntityRegistry:
         self._declared: Dict[str, Dict[str, Any]] = {}
         self.redirects: List[Dict[str, Any]] = []
         self._redirect_ids: Dict[str, str] = {}
+        self._paper_policy_ids: set = set()
+        self._paper_rejections: set = set()
         self.policy_fingerprint = self._fingerprint([], [])
         for record in [*DEFAULT_ALIASES, *(list(aliases) if aliases is not None else [])]:
             self._add(_checked_record(record, persistent=False))
@@ -227,6 +229,9 @@ class EntityRegistry:
         # are attached to that identity, never promoted to new canonical IDs.
         preferred = {}
         policy_ids = {item["canonical_id"] for item in policy["groups"]}
+        registry._paper_policy_ids = policy_ids
+        registry._paper_rejections = {key for key, value in policy.get("decisions", {}).items()
+                                      if isinstance(value, dict) and value.get("status") == "rejected"}
         for item in records:
             identity = item["canonical_id"]
             if identity in registry._redirect_ids:
@@ -334,6 +339,25 @@ class EntityRegistry:
             self._exact_lookup[(kind, name)] = record
         self._seen[record["canonical_id"]] = record
         return {**record, "aliases": list(record["aliases"])}
+
+    def permits_document_alias(self, kind: str, alias: str, target_id: str) -> bool:
+        """Local source definitions cannot override declared aliases or decisions.
+
+        Inspect rather than resolve: a paper-local abbreviation must not create
+        a global identity solely as a side effect of checking it.
+        """
+        key = (kind, entity_match_key(alias))
+        if key in self._ambiguous:
+            return False
+        existing = self._exact_lookup.get((kind, alias)) or self._lookup.get(key)
+        identity = existing["canonical_id"] if existing else self.resolve_id(_new_entity_id(kind, alias))
+        if identity == target_id:
+            return True
+        if existing and (key in self._strict_keys or identity in self._paper_policy_ids):
+            return False
+        pair = "pair:" + hashlib.sha256(json.dumps(sorted([identity, target_id]),
+            ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:24]
+        return pair not in self._paper_rejections
 
     def records(self) -> List[Dict[str, Any]]:
         return [self._seen[key] for key in sorted(self._seen)]

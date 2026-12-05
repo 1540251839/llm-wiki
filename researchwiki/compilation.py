@@ -24,6 +24,7 @@ from .config import Config
 from .extraction.catalog import load_catalog
 from .extraction.synthesis import load_topic_synthesis
 from .extraction.quality import QualityGateError, assess_paper
+from .extraction.document_knowledge import validated_document_aliases, resolve_paper_entity
 from .index.database import Database
 from .models import METHOD_CATEGORY_LABELS, ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
@@ -75,6 +76,10 @@ class _Source:
     claims: Dict[str, Any]
     has_catalog_headings: bool = False
     catalog_doi: str = ""
+    entity_aliases: tuple = ()
+
+    def resolve_entity(self, registry, kind, name):
+        return resolve_paper_entity(registry, self.entity_aliases, kind, name)
 
 
 class CompilationService:
@@ -210,7 +215,8 @@ class CompilationService:
                             for kind, terms in headings.items()
                         }
                 source = _Source(source_id, paper, raw, item["raw_path"], document,
-                                 _digest(stable_payload), bundle, bool(headings), doi)
+                                 _digest(stable_payload), bundle, bool(headings), doi,
+                                 validated_document_aliases(paper, document))
                 supported = self._verified_claims(source, diagnostics)
                 item.update(title=paper.title, ready=True, evidence_pages=len(document.pages),
                             supported_claims=len(supported), pending_claims=len(bundle.get("claims", [])) - len(supported),
@@ -297,7 +303,7 @@ class CompilationService:
                 for item in mentions:
                     name=item if isinstance(item,str) else item.name
                     if str(name).strip():
-                        ids.add(self.entities.resolve(kind,name)["canonical_id"])
+                        ids.add(source.resolve_entity(self.entities,kind,name)["canonical_id"])
             shared.update(ids)
         for source in sources:
             paper = source.paper
@@ -309,7 +315,8 @@ class CompilationService:
             # Page density only controls the navigation/aggregation projection.
             # All verified facts remain on their originating Paper page.
             selected = select_wiki_entities(
-                paper, claims, self.entities.resolve, self.config.wiki_granularity, shared
+                paper, claims, lambda kind, name: source.resolve_entity(self.entities, kind, name),
+                self.config.wiki_granularity, shared
             )
             if paper.extraction_mode != "basic" or source.has_catalog_headings:
                 for kind, values in (("method", paper.methods), ("dataset", paper.datasets), ("topic", paper.topics)):
@@ -317,7 +324,7 @@ class CompilationService:
                         name = original if isinstance(original, str) else original.name
                         if not str(name).strip():
                             continue
-                        entity = self.entities.resolve(kind, name)
+                        entity = source.resolve_entity(self.entities, kind, name)
                         if entity["canonical_id"] not in selected:
                             continue
                         spec = specs.setdefault(entity["canonical_id"], {
@@ -337,7 +344,7 @@ class CompilationService:
                     kind, name = str(mention.get("type") or ""), str(mention.get("name") or "").strip()
                     if kind not in ENTITY_TYPES or not name:
                         continue
-                    entity = self.entities.resolve(kind, name)
+                    entity = source.resolve_entity(self.entities, kind, name)
                     page_id = entity["canonical_id"]
                     if page_id not in selected:
                         continue
@@ -350,7 +357,7 @@ class CompilationService:
                     if not any(item[0].source_id == source.source_id for item in spec["contributors"]):
                         values = {"method": paper.methods, "dataset": paper.datasets, "topic": paper.topics}[kind]
                         original = next((value for value in values
-                                         if self.entities.resolve(kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
+                                         if source.resolve_entity(self.entities, kind, value if isinstance(value, str) else value.name)["canonical_id"] == page_id), None)
                         spec["contributors"].append((
                             source, getattr(original, "description", ""),
                             getattr(original, "role", "")
@@ -441,11 +448,11 @@ class CompilationService:
             paper = source.paper
             if spec["type"] == "topic":
                 labels.extend(str(label).strip() for original, label in paper.topic_labels_zh.items()
-                              if self.entities.resolve("topic", original)["canonical_id"] == spec["id"])
+                              if source.resolve_entity(self.entities, "topic", original)["canonical_id"] == spec["id"])
             else:
                 values = paper.methods if spec["type"] == "method" else paper.datasets
                 labels.extend(item.name_zh.strip() for item in values
-                              if self.entities.resolve(spec["type"], item.name)["canonical_id"] == spec["id"])
+                              if source.resolve_entity(self.entities, spec["type"], item.name)["canonical_id"] == spec["id"])
         labels = [label for label in labels if re.search(r"[\u3400-\u9fff]", label)]
         if not labels:
             return name
@@ -485,13 +492,13 @@ class CompilationService:
                 str(value).strip() for value in values if str(value).strip()
             )] or ["- 暂无相关记录。"]
 
-        def linked_entities(kind: str, values: List[Any]) -> List[str]:
+        def linked_entities(source: _Source, kind: str, values: List[Any]) -> List[str]:
             result = []
             for original in values:
                 name = original if isinstance(original, str) else getattr(original, "name", "")
                 if not str(name).strip():
                     continue
-                entity = self.entities.resolve(kind, name)
+                entity = source.resolve_entity(self.entities, kind, name)
                 if entity["canonical_id"] in title_by_id:
                     result.append(title_by_id[entity["canonical_id"]])
             return list(dict.fromkeys(result))
@@ -500,7 +507,7 @@ class CompilationService:
             for source, _, _ in contributors:
                 items = source.paper.methods if kind == "method" else source.paper.datasets
                 for item in items:
-                    entity = self.entities.resolve(kind, item.name)
+                    entity = source.resolve_entity(self.entities, kind, item.name)
                     if entity["canonical_id"] == spec["id"]:
                         value = str(getattr(item, field, "") or "").strip()
                         if value:
@@ -582,7 +589,7 @@ class CompilationService:
                     ("dataset", "数据集", paper.datasets),
                     ("topic", "相关研究主题", paper.topics),
                 ):
-                    names = linked_entities(kind, list(values) + claim_mentions[kind])
+                    names = linked_entities(source, kind, list(values) + claim_mentions[kind])
                     lines.extend(["## " + heading, "",
                                   *(["- [[" + name + "]]" for name in names] or ["- 暂无相关知识页。"]), ""])
                 lines.extend(["<!-- pending-reading:end -->", ""])
@@ -618,14 +625,14 @@ class CompilationService:
                               "按该主题下的论文涉及的方法导航；这不是自动认定的完整研究分类。", ""])
                 method_names = []
                 for source, _, _ in contributors:
-                    method_names.extend(linked_entities("method", source.paper.methods))
+                    method_names.extend(linked_entities(source, "method", source.paper.methods))
                 lines.extend(["- [[" + name + "]]" for name in dict.fromkeys(method_names)] or
                              ["- 尚无可关联的方法页。"])
                 lines.extend(["", "## 相关数据集", "",
                               "以下仅表示相关论文涉及的数据集，不自动推断其在本主题中的实验用途。", ""])
                 dataset_names = []
                 for source, _, _ in contributors:
-                    dataset_names.extend(linked_entities("dataset", source.paper.datasets))
+                    dataset_names.extend(linked_entities(source, "dataset", source.paper.datasets))
                 lines.extend(["- [[" + value + "]]" for value in dict.fromkeys(dataset_names)] or
                              ["- 暂无可关联的数据集页。"])
                 lines.append("")
@@ -655,7 +662,7 @@ class CompilationService:
                     {"source_id": source.source_id, "paper_title": source.paper.title,
                      "categories": mention.method_categories}
                     for source, _, _ in contributors for mention in source.paper.methods
-                    if mention.method_categories and self.entities.resolve("method", mention.name)["canonical_id"] == spec["id"]
+                    if mention.method_categories and source.resolve_entity(self.entities, "method", mention.name)["canonical_id"] == spec["id"]
                 )
                 if categories["method_category_sources"]:
                     front.update(categories)
@@ -669,7 +676,7 @@ class CompilationService:
                 for other_kind, heading, attr in (("dataset", "关联数据集", "datasets"), ("topic", "相关研究主题", "topics"),
                                                    ("method", "相关方法", "methods")):
                     others = dict.fromkeys(title for source, _, _ in contributors
-                                           for title in linked_entities(other_kind, getattr(source.paper, attr))
+                                           for title in linked_entities(source, other_kind, getattr(source.paper, attr))
                                            if title != title_by_id.get(spec["id"]))
                     if others:
                         lines.extend(["## " + heading, "", "同篇论文中的知识导航。", "",

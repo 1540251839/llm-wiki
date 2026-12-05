@@ -23,6 +23,8 @@ from ..wiki.entities import load_entity_registry
 from ..wiki.routing import method_category_metadata
 from ..qa.retrieval import _validated_span
 from ..verification.claims import ClaimsService, is_current_support
+from ..models import StructuredPaper
+from ..extraction.document_knowledge import META_KEY, validated_document_aliases, resolve_paper_entity
 from .citations import uploaded_citations
 from .roles import LABELS, _dataset_role, claim_endpoints, claim_relations
 
@@ -65,6 +67,19 @@ def _claim_relations(workspace, database, source_hash, claims, linked, registry,
         return
     if not bundle and (workspace / "data" / "extractions" / (source_hash + ".json")).is_file():
         return
+    # Read the optional local alias record once; source identity and its exact
+    # parser-owned definition are checked before using it for any edge.
+    alias_paper = None
+    aliases_by_parser = {}
+    if re.fullmatch(r"[a-f0-9]{64}", source_hash):
+        try:
+            payload = json.loads((workspace / "data" / "extractions" / (source_hash + ".json")).read_text(encoding="utf-8"))
+            if (isinstance(payload, dict) and payload.get("source_hash") == source_hash
+                    and isinstance(payload.get("extraction_meta"), dict)
+                    and META_KEY in payload["extraction_meta"]):
+                alias_paper = StructuredPaper.from_dict(payload)
+        except (OSError, ValueError, TypeError):
+            pass
     approved = {item.get("claim_id"): item for item in bundle.get("claims", [])
                 if isinstance(item.get("claim_id"), str) and item.get("source_id") == source_hash
                 and is_current_support(item)}
@@ -84,13 +99,23 @@ def _claim_relations(workspace, database, source_hash, claims, linked, registry,
                     or any(current.get("evidence", {}).get(k) != evidence.get(k)
                            for k in ("source_id", "quote", "page_number", "char_start", "char_end", "parser_id", "parser_version"))):
                 continue
-        endpoints = claim_endpoints(claim, registry.resolve)
-        if not any(key in active for key, _, _ in endpoints):
-            continue
+        if alias_paper is None:
+            endpoints = claim_endpoints(claim, registry.resolve)
+            if not any(key in active for key, _, _ in endpoints):
+                continue
         span = _validated_span(config, database, {**evidence, "source_id": source_hash}, documents)
         if not span:
             continue
-        document = documents[(source_hash, str(span.get("parser_id") or ""))][0]
+        parser_key = str(span.get("parser_id") or "")
+        document = documents[(source_hash, parser_key)][0]
+        if alias_paper is not None:
+            if parser_key not in aliases_by_parser:
+                aliases_by_parser[parser_key] = validated_document_aliases(alias_paper, document)
+            aliases = aliases_by_parser[parser_key]
+            endpoints = claim_endpoints(claim, lambda kind, name:
+                resolve_paper_entity(registry, aliases, kind, name))
+            if not any(key in active for key, _, _ in endpoints):
+                continue
         span.update(parser_id=document.parser_id, parser_version=document.parser_version)
         support = {"claim_id": claim["claim_id"], "span": span}
         for subject, target, role in claim_relations(claim, span["evidence_text"], endpoints):

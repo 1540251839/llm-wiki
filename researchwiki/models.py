@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
+from .relations import ENTITY_RELATION_TYPES
+
 
 @dataclass
 class Page:
@@ -59,12 +61,6 @@ def method_categories(values: Any) -> List[str]:
     if not isinstance(values, list):
         return []
     return [key for key in METHOD_CATEGORY_LABELS if key in values]
-
-
-ENTITY_RELATION_TYPES = {
-    "BASED_ON": "method", "HAS_COMPONENT": "method", "COMBINES_METHOD": "method",
-    "IMPROVES_METHOD": "method", "VARIANT_OF": "method", "SUBTOPIC_OF": "topic",
-}
 
 
 def claim_relation_key(attributes):

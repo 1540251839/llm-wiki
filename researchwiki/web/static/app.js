@@ -351,6 +351,35 @@ function openPaperReading(sourceId, mode = "compare") {
   return showView("wiki/" + encodeURIComponent("paper:" + sourceId));
 }
 
+function renderKnowledgeDiagnostics(item, idle) {
+  const report = item.knowledge_diagnostics;
+  if (!report || report.mode === "unavailable") return "";
+  if (report.mode === "basic") return '<details class="wiki-supplement"><summary>知识抽取覆盖</summary><p class="muted">当前为快速导入。尚未开展完整知识抽取，不评价知识缺失；可主动发起深度解读。</p></details>';
+  const labels = {recorded:"已有字段与核验记录", pending:"记录不完整或待核验", unrecorded:"尚无记录"};
+  const canSupplement = item.original_text_indexed && state.modelConfigured && idle;
+  const items = Array.isArray(report.items) ? report.items : [];
+  const rows = items.map(row => {
+    const focus = ["overview","method","experiment"].includes(row.focus) ? row.focus : "";
+    const action = canSupplement && focus && row.state !== "recorded"
+      ? `<button type="button" class="secondary" data-supplement-focus="${focus}">按需补充</button>` : "";
+    return `<div class="review-item"><div><strong>${escapeHTML(row.label || "")}</strong>
+      <p><span class="badge ${row.state === "recorded" ? "ok" : "neutral"}">${escapeHTML(labels[row.state] || "待检查")}</span>
+      · 候选 ${Number(row.candidate_count) || 0} · 核验记录 ${Number(row.supported_count) || 0}</p>
+      <p class="muted">${escapeHTML(row.hint || "")}</p></div>${action}</div>`;
+  }).join("");
+  const aliases = (Array.isArray(report.alias_candidates) ? report.alias_candidates : []).map(row => {
+    const evidence = row.evidence || {};
+    return `<div class="review-item"><div><strong>${escapeHTML(row.short || "")} → ${escapeHTML(row.long || "")}</strong>
+      <p class="muted">${escapeHTML(row.kind || "")} · 原文第 ${escapeHTML(evidence.page || "—")} 页 · 论文内候选（不自动修改全库别名）</p>
+      <blockquote>${escapeHTML(evidence.quote || "")}</blockquote></div></div>`;
+  }).join("");
+  return `<details class="wiki-supplement document-knowledge-diagnostics"><summary>知识抽取覆盖 · ${items.filter(row=>row.state==="recorded").length}/${items.length} 项有字段及核验记录</summary>
+    <p class="muted">依据抽取缓存与当前审核记录诊断；缺少记录不代表论文存在该知识，也不等同于完整性或科学真实性。补充须主动确认，并遵循原有原文核验。</p>
+    <div class="review-list">${rows}</div>
+    ${aliases ? '<h4>论文内显式简称</h4><p class="muted">编译时重新核对原文定义及实体治理限制。</p><div class="review-list">'+aliases+'</div>' : ""}
+  </details>`;
+}
+
 async function openDocument(id) {
   state.documentDetailId = id;
   const dialog = $("#document-dialog");
@@ -392,6 +421,7 @@ async function openDocument(id) {
         <div class="detail-cell"><span>原文检索</span><strong>${item.original_text_indexed ? `已索引 · ${item.original_text_chunks} 个片段` : "未建立索引"}</strong></div>
       </div>
       ${renderBibliographicDetails(item)}
+      ${renderKnowledgeDiagnostics(item, idle)}
       <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}

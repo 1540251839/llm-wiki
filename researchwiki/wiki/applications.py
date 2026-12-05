@@ -3,16 +3,27 @@ from collections import defaultdict
 from urllib.parse import urlencode
 
 from ..extraction.evidence import DETAIL_FIELDS
+from ..extraction.document_knowledge import resolve_paper_entity, name_key
 from ..graph.roles import LABELS, claim_endpoints, claim_relations
 from ..parsing.registry import document_parser_identity
 
 
-def current_details(source, spec):
+def current_details(source, spec, registry=None):
     """A located reading note stays pending even when the original matches."""
     kind = spec["type"]
     # Match only known spellings on this page. Looking up a novel model-supplied
     # name via EntityRegistry.resolve() would register it as a new identity.
     names = {spec["title"], *spec.get("aliases", [])}
+    # The paper's validated spellings are scoped to this contributor, never
+    # added to the globally published alias set.
+    if registry is not None and kind != "paper":
+        for alias in getattr(source, "entity_aliases", ()):
+            if alias["kind"] != kind:
+                continue
+            target = resolve_paper_entity(registry, source.entity_aliases, kind, alias["long"])
+            if target["canonical_id"] == spec["id"]:
+                names.update(target.get("local_aliases", ()))
+    name_keys = {name_key(name) for name in names}
     pages = {page.number: page.text for page in source.document.pages}
     identity = document_parser_identity(source.document)
     for row in source.paper.knowledge_details:
@@ -21,7 +32,7 @@ def current_details(source, spec):
             continue
         if kind != "paper":
             name = row.get("entity")
-            if not isinstance(name, str) or name.strip() not in names:
+            if not isinstance(name, str) or name_key(name) not in name_keys:
                 continue
         span = row.get("evidence")
         if not isinstance(span, dict) or span.get("status") != "quote_matched":
@@ -45,7 +56,8 @@ def _roles(spec, registry):
         parser = document_parser_identity(source.document)
         if any(evidence.get(k) and evidence[k] != v for k, v in parser.items()):
             continue
-        endpoints = claim_endpoints(claim, registry.resolve)
+        endpoints = claim_endpoints(claim, lambda kind, name:
+            resolve_paper_entity(registry, getattr(source, "entity_aliases", ()), kind, name))
         names = {}
         for key, _, name in endpoints:
             names.setdefault(key, name)
@@ -74,7 +86,7 @@ def render_studies(spec, registry, literal):
         verified = bindings[src.source_id]
         labels = "、".join(f"{literal(label)} [{i}]" for label, i in verified.items())
         lines.append("- [[" + src.paper.title + "]] · " + (labels or "关联记录（具体关系待核验）"))
-        notes = list(current_details(src, spec))
+        notes = list(current_details(src, spec, registry))
         legacy = {"method": ("role", "principle"), "dataset": ("role", "statistics"), "topic": ()}[kind]
         items = {"method": src.paper.methods, "dataset": src.paper.datasets, "topic": []}[kind]
         # Prefer richer anchored notes to older summaries for the same field.
@@ -88,7 +100,7 @@ def render_studies(spec, registry, literal):
             lines.append("  - " + label + "（待核验）：" + literal(row["text"]) + " · " + link)
             seen.add(row["field"])
         for item in items:
-            if registry.resolve(kind, item.name)["canonical_id"] != spec["id"]:
+            if resolve_paper_entity(registry, getattr(src, "entity_aliases", ()), kind, item.name)["canonical_id"] != spec["id"]:
                 continue
             for key in legacy:
                 field = missing[key]
