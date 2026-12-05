@@ -24,7 +24,9 @@ from .config import Config
 from .extraction.catalog import load_catalog
 from .extraction.synthesis import load_topic_synthesis
 from .extraction.quality import QualityGateError, assess_paper
-from .extraction.document_knowledge import validated_document_aliases, resolve_paper_entity
+from .extraction.document_knowledge import (
+    validated_document_aliases, resolve_paper_entity, page_entity_spellings,
+)
 from .index.database import Database
 from .models import METHOD_CATEGORY_LABELS, ParsedDocument, StructuredPaper
 from .parsing.registry import parse_for_paper, document_parser_identity
@@ -362,6 +364,20 @@ class CompilationService:
                             source, getattr(original, "description", ""),
                             getattr(original, "role", "")
                         ))
+        # Carry source-specific spellings to all downstream knowledge readers.
+        # This is an in-memory projection, not a global alias registration.
+        for spec in specs.values():
+            if spec["type"] not in ENTITY_TYPES:
+                continue
+            base = set(page_entity_spellings(spec, ""))
+            scoped = {}
+            for source, _, _ in spec["contributors"]:
+                names = page_entity_spellings(spec, source.source_id, source.entity_aliases, self.entities)
+                extra = [name for name in names if name not in base]
+                if extra:
+                    scoped[source.source_id] = extra
+            if scoped:
+                spec["source_spellings"] = scoped
         return sorted(specs.values(), key=lambda item: item["id"])
 
     def _legacy_matches(self, path: Path, spec: Dict[str, Any]) -> bool:
@@ -813,7 +829,8 @@ class CompilationService:
         return spec
 
     def knowledge_preview(self, entity_id: str) -> Dict[str, Any]:
-        return knowledge.preview(self._knowledge_spec(entity_id), knowledge.read_record(self.config.root, entity_id))
+        spec = self._knowledge_spec(entity_id)
+        return knowledge.preview(spec, knowledge.read_record(self.config.root, entity_id), registry=self.entities)
 
     def knowledge_restore_preview(self, entity_id: str, revision: int) -> Dict[str, Any]:
         return knowledge.restore_preview(self._knowledge_spec(entity_id), knowledge.read_record(self.config.root, entity_id), revision)
@@ -853,7 +870,7 @@ class CompilationService:
                                         "message": "请检查知识综合缓存：" + str(exc)})
                     record = {"entity_id": key, "revision": 0, "points": [], "sources": [], "history": []}
                 if fusion and key == fusion[0]:
-                    plan = knowledge.preview(spec, record)
+                    plan = knowledge.preview(spec, record, registry=self.entities)
                     record = knowledge.confirm(plan, record, fusion[1], _utc(), point_id=fusion[2] if len(fusion) == 3 else None)
                     if record["revision"]:
                         planned[knowledge.record_path(self.config.root, key)] = _json(record)

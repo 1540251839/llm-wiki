@@ -168,6 +168,29 @@ def resolve_paper_entity(registry, aliases, kind, name):
     return registry.resolve(kind, name)
 
 
+def page_entity_spellings(spec, source_id, aliases=(), registry=None):
+    """Spellings of one page in ONE contributing original.
+
+    Local aliases have already been reproduced from parser-owned spans. They
+    remain source-scoped, respect the current global governance policy, and
+    are never appended to the global page alias list. Compilers may carry a
+    transient source_spellings map to downstream readers.
+    """
+    names = [spec["title"], *spec.get("aliases", ())]
+    if spec["type"] not in KINDS:
+        return tuple(dict.fromkeys(names))
+    if registry is not None:
+        for row in aliases:
+            if row["kind"] != spec["type"]:
+                continue
+            target = resolve_paper_entity(registry, aliases, row["kind"], row["long"])
+            if target["canonical_id"] == spec["id"]:
+                names.extend(target.get("local_aliases", ()))
+    else:
+        names.extend(spec.get("source_spellings", {}).get(source_id, ()))
+    return tuple(dict.fromkeys(names))
+
+
 def knowledge_diagnostics(paper, bundle=None):
     """Field/claim coverage, not scientific completeness or factual truth."""
     from ..verification.claims import content_digest, factual_extraction_payload, is_current_support

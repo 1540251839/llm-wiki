@@ -123,6 +123,8 @@ wiki:
 
 注意：`ingestion.quality_mode = basic / standard / high` 决定是否以及如何深度解读原文；`wiki.extraction_granularity` 只选择已抽取知识中哪些实体值得独立成页。默认 basic 不生成未经深读的学术主题、方法和数据集事实。
 
+论文内实体称谓在 Wiki 深度综合、实验记录匹配和实体治理证据中按来源统一使用，不扩展全库别名。描述性实验协议问题使用正常原文分析；自然语言数值比较没有匹配表格记录时在原论文范围回退原文检索。新增离线[知识抽取专项评测](benchmarks/knowledge_extraction.md)，复用既有参考锚点，支持独立人工金标；不在默认运行中调用模型。
+
 ## 知识与证据边界
 
 Wiki 包含 Paper、Topic、Method、Dataset 四类专属模板。书目信息、待核验解读、已支持论断分别展示，不把模型解释与已审核事实混在一起。

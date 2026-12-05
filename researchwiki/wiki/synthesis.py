@@ -13,7 +13,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..graph.roles import entity_relation
+from ..graph.roles import entity_relation, claim_endpoints, claim_relations
+from ..extraction.document_knowledge import page_entity_spellings, resolve_paper_entity, name_key
 
 REVIEWABLE_ADDITIONS = {"ADD", "EXTEND", "MERGE", "IMPROVEMENT", "CONDITION"}
 
@@ -164,31 +165,42 @@ def _conditional_frame(point):
     return point["category"], tuple(sorted(conditions)), _NUM.sub("〈数值〉", frame)
 
 
-def _improvement_claims(spec):
+def _improvement_claims(spec, registry=None):
     if spec["type"] != "method":
         return set()
-    page_names = {name.casefold() for name in [spec["title"], *spec.get("aliases", [])]}
     result = set()
-    for _, claim in spec["claims"]:
+    for source, claim in spec["claims"]:
+        # Production uses the very same reviewed predicate binding as the
+        # graph, including direction, local identity and self-edge exclusion.
+        if registry is not None:
+            endpoints = claim_endpoints(claim, lambda kind, name:
+                resolve_paper_entity(registry, getattr(source, "entity_aliases", ()), kind, name))
+            facts = claim_relations(claim, claim["evidence"].get("quote"), endpoints)
+            if any(role == "IMPROVES_METHOD" and spec["id"] in (left, right)
+                   for left, right, role in facts):
+                result.add(claim["claim_id"])
+            continue
+        # Compatibility for standalone callers of the pure preview helper.
+        page_names = {name_key(name) for name in page_entity_spellings(spec, source.source_id)}
         text = " ".join(claim["statement"].split())
         if text not in " ".join(claim["evidence"]["quote"].split()):
             continue
         names = {e["name"] for e in claim.get("entities", []) if isinstance(e, dict)
                  and e.get("type") == "method" and isinstance(e.get("name"), str) and e["name"].strip()}
-        if any(child != parent and page_names.intersection({child.casefold(), parent.casefold()})
+        if any(child != parent and page_names.intersection({name_key(child), name_key(parent)})
                and entity_relation(text, "method", child, parent) == "IMPROVES_METHOD"
                for child in names for parent in names):
             result.add(claim["claim_id"])
     return result
 
 
-def preview(spec, record):
+def preview(spec, record, registry=None):
     current = _current_points(spec)
     old = {p["knowledge_id"]: p for p in record["points"]}
     by_family = defaultdict(list)
     by_stem = defaultdict(list)
     by_frame = defaultdict(list)
-    improvements = _improvement_claims(spec)
+    improvements = _improvement_claims(spec, registry)
     for point in current.values():
         by_family[_family(point)].append(point)
         by_stem[_stem(point, point["statement"])].append(point["knowledge_id"])

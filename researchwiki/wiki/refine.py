@@ -7,6 +7,7 @@ import re
 
 from ..extraction.checkpoints import digest, safe_response_meta
 from ..extraction.experiments import read_cache
+from ..extraction.document_knowledge import page_entity_spellings, name_key
 from ..extraction.prompts import WIKI_ATTRIBUTION, WIKI_REFINE, WIKI_ENTITY_INSTRUCTIONS, WIKI_PAPER_OUTLINE
 from ..parsing.registry import document_parser_identity
 from ..qa.excerpts import raw_sentences
@@ -103,6 +104,11 @@ def identity(config, spec):
         if spec["type"] == "topic":
             paper = paper_article(config, src)
             owners[-1] += (digest(paper["items"]) if paper else None,)
+        # Bind snapshots to the source-scoped projection. Unchanged historical
+        # pages with no additional local spellings retain their old cache key.
+        local = spec.get("source_spellings", {}).get(src.source_id)
+        if local:
+            owners[-1] += (("source_spellings", sorted(local)),)
     model = {
         k: config.llm.get(k)
         for k in ("provider", "model", "base_url", "temperature", "max_output_tokens")
@@ -218,17 +224,17 @@ def prior_method_article(config, spec, previous):
         return None
     from ..graph.roles import paper_roles
 
-    names = {n.casefold() for n in [spec["title"], *spec.get("aliases", [])]}
     for src, claim in spec["claims"]:
         if src.source_id in covered:
             continue
+        names = {name_key(n) for n in page_entity_spellings(spec, src.source_id)}
         names_in_claim = [e["name"] for e in claim.get("entities", []) if isinstance(e, dict)
                           and e.get("type") == "method" and isinstance(e.get("name"), str)]
         text = " ".join(claim["statement"].split())
         bound = set()
         if text in " ".join(claim["evidence"]["quote"].split()):
             for name in names_in_claim:
-                if name.casefold() in names:
+                if name_key(name) in names:
                     bound.update(paper_roles(text, "method", name, [n for n in names_in_claim if n != name]))
         if not bound or not bound <= {"USES_METHOD", "COMPARES_METHOD"}:
             return None
@@ -319,9 +325,9 @@ def _source_material(src, claims, spec):
         )
     }
     if spec["type"] != "paper":
-        names = [spec["title"], *spec.get("aliases", [])]
+        names = page_entity_spellings(spec, src.source_id)
         terms = [
-            re.compile(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", re.I)
+            re.compile(r"(?<![\w+#-])" + r"\s+".join(re.escape(w) for w in n.split()) + r"(?![\w+#-])", re.I)
             for n in names
             if n.strip()
         ]
@@ -370,18 +376,10 @@ def material(config, spec):
                     item["text"][:300] for item in article["items"][:8]
                 ]
         records = read_cache(config.root, src.source_id)["records"]
-        if spec["type"] == "method":
-            records = [
-                r
-                for r in records
-                if str(r.get("method_name") or "").casefold()
-                in {n.casefold() for n in [spec["title"], *spec.get("aliases", [])]}
-            ]
-        if spec["type"] == "dataset":
-            names = {n.casefold() for n in [spec["title"], *spec.get("aliases", [])]}
-            records = [
-                r for r in records if str(r.get("dataset") or "").casefold() in names
-            ]
+        if spec["type"] in {"method", "dataset"}:
+            names = {name_key(n) for n in page_entity_spellings(spec, src.source_id)}
+            field = "method_name" if spec["type"] == "method" else "dataset"
+            records = [r for r in records if name_key(r.get(field) or "") in names]
         guide["experiments"] = [
             {
                 k: r.get(k)
@@ -671,11 +669,12 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
                     "usage",
                     "versions",
                 }:
-                    names = [
-                        n.casefold() for n in [spec["title"], *spec.get("aliases", [])]
-                    ]
+                    owners = {r["source_id"] for r in spans}
+                    if len(owners) != 1:
+                        continue
+                    names = page_entity_spellings(spec, next(iter(owners)))
                     scoped = dataset_passages(spans, names)
-                    if len({r["source_id"] for r in spans}) != 1 or not scoped:
+                    if not scoped:
                         continue
                     if item["field"] in {
                         "size",
