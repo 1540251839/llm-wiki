@@ -1,0 +1,21 @@
+# Allowlist build inputs. Workspace originals, databases, secrets, logs,
+# virtual environments, Git history and benchmark outputs never enter the context.
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!README.md
+!purpose.md
+!researchwiki/
+!researchwiki/**
+!schema/
+!schema/*.md
+!docker/
+!docker/entrypoint.py
+!docker/workspace.py
+!docker/config.docker.yaml
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/private/
