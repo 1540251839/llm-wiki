@@ -1923,18 +1923,70 @@ function verificationMarkup(value) {
     (checks ? '<details class="ranking-detail"><summary>逐条核对结论与原文</summary><ol class="qa-verdicts">' + checks + '</ol></details>' : '');
 }
 
+function persistAskHistory() {
+  try { if (state.libraryId) localStorage.setItem("researchwiki.askHistory", JSON.stringify({library_id: state.libraryId, items: state.askHistory})); }
+  catch (_) { toast("浏览器存储空间不足，本次历史仅保留在当前会话"); }
+}
+
+function askHistoryGroup(value, now = new Date()) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "更早";
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  const week = new Date(today); week.setDate(today.getDate() - 6);
+  return day >= today ? "今天" : day >= yesterday ? "昨天" : day >= week ? "最近 7 天" : "更早";
+}
+
 function renderAskHistory() {
+  const list = $("#ask-history-list");
+  const scroll = list.scrollTop;
+  const expanded = new Set([...list.querySelectorAll("details[open]")].map(el => el.dataset.thread));
+  const query = $("#ask-history-search").value.trim().toLocaleLowerCase();
   const conversations = new Map();
   state.askHistory.forEach((item, index) => {
     const id = item.conversation_id || "legacy-" + index;
     if (!conversations.has(id)) conversations.set(id, []);
     conversations.get(id).push({item, index});
   });
-  $("#ask-history-list").innerHTML = [...conversations].map(([id, turns]) => {
-    const questions = turns.map(({item,index}) => `<button class="history-question" data-history-index="${index}"><strong>${escapeHTML(item.question)}</strong><small>${escapeHTML(formatDate(item.created_at))} · ${item.result.sources?.length || 0} 条证据</small></button>`).join("");
-    if (turns.length === 1) return questions;
-    return `<details class="ask-thread" ${id === state.askConversation ? "open" : ""}><summary>${escapeHTML(turns[turns.length - 1].item.question)} · ${turns.length} 轮</summary>${questions}</details>`;
-  }).join("") || '<div class="empty-state">你的研究问题会保存在这里。</div>';
+  const groups = new Map(["今天", "昨天", "最近 7 天", "更早"].map(label => [label, []]));
+  for (const [id, turns] of conversations) {
+    const latest = turns[0], first = turns[turns.length - 1];
+    const title = turns.find(({item}) => item.conversation_title)?.item.conversation_title || first.item.question;
+    if (query && ![title, ...turns.map(({item}) => item.question)].some(value => value.toLocaleLowerCase().includes(query))) continue;
+    const active = id === state.askConversation;
+    const selected = ({item,index}) => active && (state.askAnchor ? state.askAnchor === item.created_at : index === latest.index);
+    const rows = turns.map(turn => `<button type="button" class="history-question${selected(turn) ? " is-current" : ""}" data-history-index="${turn.index}" ${selected(turn) ? 'aria-current="true"' : ""}><strong>${escapeHTML(turn.item.question)}</strong><small>${escapeHTML(formatDate(turn.item.created_at))} · ${turn.item.result.sources?.length || 0} 条证据</small></button>`).join("");
+    groups.get(askHistoryGroup(latest.item.created_at)).push(`<div class="ask-thread-card${active ? " is-active" : ""}">
+      <div class="ask-thread-main"><button type="button" class="ask-thread-title" data-history-index="${latest.index}" title="${escapeHTML(title)}" ${active ? 'aria-current="true"' : ""}><strong>${escapeHTML(title)}</strong><small>${escapeHTML(formatDate(latest.item.created_at))} · ${turns.length} 轮</small></button>
+      <details class="ask-thread-menu"><summary aria-label="会话操作" title="会话操作">⋯</summary><div class="ask-thread-actions"><button type="button" data-history-rename="${latest.index}">重命名</button><button type="button" data-history-delete="${latest.index}">删除</button></div></details></div>
+      ${turns.length > 1 ? `<details class="ask-thread-turns" data-thread="${escapeHTML(id)}" ${expanded.has(id) || (query && turns.some(({item}) => item.question.toLocaleLowerCase().includes(query))) ? "open" : ""}><summary>查看 ${turns.length} 轮提问</summary>${rows}</details>` : ""}
+      </div>`);
+  }
+  list.innerHTML = [...groups].filter(([, rows]) => rows.length).map(([label, rows]) => `<section class="ask-history-group"><h4>${label}</h4>${rows.join("")}</section>`).join("") || `<div class="empty-state">${query ? "没有匹配的研究对话。" : "你的研究问题会保存在这里。"}</div>`;
+  list.scrollTop = scroll;
+  const getTurns = index => {
+    const item = state.askHistory[index];
+    return item ? state.askHistory.filter(turn => item.conversation_id ? turn.conversation_id === item.conversation_id : turn === item) : [];
+  };
+  list.querySelectorAll("[data-history-rename]").forEach(button => button.addEventListener("click", () => {
+    if (state.askController) return toast("请先停止当前回答");
+    const turns = getTurns(Number(button.dataset.historyRename));
+    if (!turns.length) return;
+    const title = turns.find(turn => turn.conversation_title)?.conversation_title || turns[turns.length - 1].question;
+    const name = window.prompt("修改研究对话名称", title);
+    if (name === null || !name.trim()) return;
+    turns.forEach(turn => { turn.conversation_title = name.trim().slice(0, 120); });
+    persistAskHistory(); renderAskHistory();
+  }));
+  list.querySelectorAll("[data-history-delete]").forEach(button => button.addEventListener("click", () => {
+    if (state.askController) return toast("请先停止当前回答");
+    const turns = getTurns(Number(button.dataset.historyDelete));
+    if (!turns.length || !window.confirm("删除这段研究对话及其历史问答？已保存的研究笔记不受影响。")) return;
+    if (turns.some(turn => turn.conversation_id && turn.conversation_id === state.askConversation)) $("#new-question").click();
+    state.askHistory = state.askHistory.filter(turn => !turns.includes(turn));
+    persistAskHistory(); renderAskHistory();
+  }));
   $$('[data-history-index]').forEach((button) => button.addEventListener("click", () => {
     if (state.askController) return toast("请先等待当前回答完成，或点击停止");
     const item = state.askHistory[Number(button.dataset.historyIndex)];
@@ -1950,6 +2002,7 @@ function renderAskHistory() {
     $("#ask-question").textContent = item.question; $("#ask-question").classList.remove("hidden");
     $("#ask-input").value = ""; $("#ask-input").placeholder = "继续追问这篇论文或这个方法…";
     renderAnswer(item.result, $("#ask-result"), $("#ask-mode"), true, item);
+    renderAskHistory();
   }));
 }
 
@@ -1962,6 +2015,7 @@ function syncLibraryIdentity(identity) {
   globalThis.ResearchAskMaterials?.restore();
   if (typeof window !== "undefined") window.ResearchNotes?.reset();
   state.askHistory = [];
+  $("#ask-history-search").value = "";
   state.askConversation = ""; state.askAnchor = ""; state.askSources = new Set(); state.askPapers = [];
   state.libraryId = identity;
   try {
@@ -1994,7 +2048,9 @@ function saveAnswer(question, result, request, retried = null) {
   for (const key of ["evidence_scope", "evidence_strategy", "evidence_selection", "semantic_verification", "evidence_sufficiency", "experiment_ids", "top_k", "context_wiki_keys", "context_note_ids"]) {
     if (request[key] != null) options[key] = request[key];
   }
-  const turn = {question, result, conversation_id, source_ids, turn_history: history,
+  const priorTurns = state.askHistory.filter(item => item.conversation_id === conversation_id);
+  const conversation_title = priorTurns.find(item => item.conversation_title)?.conversation_title || priorTurns[priorTurns.length - 1]?.question || question;
+  const turn = {question, result, conversation_id, conversation_title, source_ids, turn_history: history,
     request_options: options, created_at: retried?.created_at || new Date().toISOString()};
   const index = retried ? state.askHistory.indexOf(retried) : -1;
   if (index >= 0) {
@@ -2005,7 +2061,7 @@ function saveAnswer(question, result, request, retried = null) {
     state.askAnchor = "";
   }
   state.askHistory = state.askHistory.slice(0, 25);
-  try { if (state.libraryId) localStorage.setItem("researchwiki.askHistory", JSON.stringify({library_id: state.libraryId, items: state.askHistory})); } catch (_) { toast("浏览器存储空间不足，本次历史仅保留在当前会话"); }
+  persistAskHistory();
   renderAskHistory();
   return turn;
 }
@@ -4469,8 +4525,16 @@ function bindEvents() {
     if (state.researchRun) fetch("/api/ask/runs/"+encodeURIComponent(state.researchRun)+"/cancel",{method:"POST",keepalive:true}).catch(()=>{});
     state.askController?.abort();
   });
-  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); globalThis.ResearchAskMaterials?.restore(); showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; });
-  $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
+  $("#ask-history-search").addEventListener("input", renderAskHistory);
+  $("#ask-history-toggle").addEventListener("click", () => {
+    const toggle = $("#ask-history-toggle");
+    const collapsed = $("#view-ask").classList.toggle("ask-history-collapsed");
+    toggle.setAttribute("aria-expanded", String(!collapsed));
+    toggle.textContent = collapsed ? "展开" : "收起";
+    $("#ask-history-body").hidden = collapsed;
+  });
+  $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); globalThis.ResearchAskMaterials?.restore(); showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; state.currentAnswer = null; renderAskHistory(); });
+  $('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);
   $("#graph-global").addEventListener("click",()=>{

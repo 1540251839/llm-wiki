@@ -8,7 +8,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261203-reading" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-explore" />
-    <link rel="stylesheet" href="/assets/workbench.css?v=20261205-polish" />
+    <link rel="stylesheet" href="/assets/workbench.css?v=20261206-ask-history" />
   </head>
   <body>
     <div class="shell">
@@ -156,14 +156,19 @@
 
         <section class="view" id="view-ask">
           <div class="ask-layout">
-            <aside class="panel ask-history"><div class="section-head"><div><h3>研究对话</h3><p class="section-subtitle">继续已有研究</p></div><button class="text-button" id="new-question" aria-label="新建对话">新建对话</button></div><div id="ask-history-list"></div><p class="aside-note">点选历史提问可以继续追问。每轮重新检索论文原文。</p>
-              <details class="research-notes-panel" id="research-notes-panel" open>
+            <aside class="panel ask-history" aria-label="研究对话">
+              <div class="ask-history-heading"><h3>研究对话</h3><button type="button" class="text-button" id="ask-history-toggle" aria-expanded="true" aria-controls="ask-history-body" title="收起或展开研究对话">收起</button></div>
+              <div id="ask-history-body" class="ask-history-body">
+              <button type="button" class="primary ask-new-question" id="new-question" aria-label="新建对话">＋ 新建对话</button>
+              <input type="search" id="ask-history-search" placeholder="搜索研究对话" aria-label="搜索研究对话">
+              <div id="ask-history-list" aria-label="历史研究对话"></div>
+              <details class="research-notes-panel" id="research-notes-panel">
                 <summary>研究笔记 <small id="research-note-count">0</small></summary>
                 <button type="button" class="secondary research-note-create" id="research-note-new">＋ 写研究笔记</button>
                 <button type="button" class="text-button" data-view="notes" data-jump="notes">管理全部笔记 ↗</button>
                 <div id="research-note-list" aria-live="polite"><p class="muted">正在读取本地笔记…</p></div>
                 <p class="aside-note">笔记只用于个人研究沉淀，不会自动成为已核验的论文事实。</p>
-              </details></aside>
+              </details></div></aside>
             <article class="panel ask-console">
               <div class="section-head ask-console-heading"><div><h3>多智能体增强问答</h3><p class="section-subtitle">围绕论文证据开展研究分析</p></div></div>
               <div id="ask-question" class="question-bubble hidden"></div>
@@ -505,6 +510,6 @@
   <script src="/assets/reading-selection.js" defer></script>
   <script src="/assets/paper-reader.js?v=20261203-reading" defer></script>
   <script src="/assets/wiki-history.js?v=20261130-evidence" defer></script>
-  <script src="/assets/app.js?v=20261205-knowledge" defer></script>
+  <script src="/assets/app.js?v=20261206-ask-history" defer></script>
   </body>
 </html>
