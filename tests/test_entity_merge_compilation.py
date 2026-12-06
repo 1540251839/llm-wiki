@@ -64,7 +64,8 @@ def test_recompile_merges_aliases_and_keeps_facts_notes_and_source_bytes(tmp_pat
     immutable = {path: path.read_bytes() for path in (*first, *second)}
     service = CompilationService(config)
     # Reproduce the pre-fix split from the same exact source caches.
-    with patch("researchwiki.wiki.entities.DEFAULT_ALIASES", []):
+    with patch("researchwiki.wiki.entities.DEFAULT_ALIASES", []), \
+            patch("researchwiki.compilation.project_automatic_merges", return_value=([], [])):
         old_report = service.run()
         assert old_report["status"] == "succeeded", old_report
         old_manifest = service.manifest()

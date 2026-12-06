@@ -5,13 +5,13 @@ import json
 
 from .app import rebuild
 from .compilation import CompilationService
-from .notes import _now, get_note
+from .notes import _now, get_note, wiki_note_redirects
 from .qa.retrieval import _validated_span
 from .wiki.synthesis import REVIEWABLE_ADDITIONS, digest, read_record
 
 
 def _context(db, config, note_id, entity_id):
-    note = get_note(db, note_id)
+    note = get_note(db, note_id, redirects=wiki_note_redirects(config))
     if note is None:
         raise LookupError("研究笔记不存在")
     if note["note_kind"] != "literature_fact":

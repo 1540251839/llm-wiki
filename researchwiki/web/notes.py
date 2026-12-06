@@ -9,7 +9,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..index.database import Database
-from ..notes import MAX_NOTE_REFS, count_notes, create_note, delete_note, get_note, list_notes, update_note
+from ..notes import MAX_NOTE_REFS, count_notes, create_note, delete_note, get_note, list_notes, update_note, wiki_note_redirects
 
 
 WikiPageKey = Annotated[str, Field(pattern=r"^(paper:[0-9a-f]{64}|(method|dataset|topic):[0-9a-f]{16})$")]
@@ -59,14 +59,16 @@ def register_note_routes(app, config, ingest_lock):
             # The index may rebuild concurrently. Resolve the current identity,
             # count and list against one snapshot.
             db.conn.execute("BEGIN")
+            page_id = app.state.entity_governance.redirect_page_id(page_id, db)
             page = db.conn.execute("SELECT stable_id FROM wiki_pages WHERE id=?", (page_id,)).fetchone()
             if page is None:
                 raise HTTPException(404, "Wiki 页面不存在")
             key = page["stable_id"]
             if not key:
                 return {"stable_id": None, "items": [], "total": 0}
-            total = count_notes(db, stable_id=key)
-            return {"stable_id": key, "items": list_notes(db, limit, stable_id=key, offset=offset), "total": total}
+            redirects = {} if key.startswith("paper:") else wiki_note_redirects(config)
+            total = count_notes(db, stable_id=key, redirects=redirects)
+            return {"stable_id": key, "items": list_notes(db, limit, stable_id=key, offset=offset, redirects=redirects), "total": total}
         finally:
             db.close()
 
@@ -89,7 +91,7 @@ def register_note_routes(app, config, ingest_lock):
             # Return the note, its current links and its evidence availability
             # from the same revision if another editor is saving concurrently.
             db.conn.execute("BEGIN")
-            note = get_note(db, note_id)
+            note = get_note(db, note_id, redirects=wiki_note_redirects(config))
             if note is None:
                 raise HTTPException(404, "研究笔记不存在")
             # A saved locator may become stale after deletion or source repair.
@@ -120,7 +122,7 @@ def register_note_routes(app, config, ingest_lock):
         try:
             try:
                 with note_lock:
-                    note = update_note(db, note_id, **payload.model_dump())
+                    note = update_note(db, note_id, **payload.model_dump(), redirects=wiki_note_redirects(config))
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             if note is None:

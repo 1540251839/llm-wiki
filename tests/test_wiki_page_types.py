@@ -42,7 +42,8 @@ def test_wiki_page_types_have_distinct_content(tmp_path):
     assert "## 方法定义" in pages["method"] and "## 基本原理" in pages["method"]
     assert "Applies evidence weighting." in pages["method"]
     assert "## 统计信息" in pages["dataset"] and "100 queries." in pages["dataset"]
-    assert "## 研究方向分类" in pages["topic"] and "## 相关论文" in pages["topic"]
+    assert "## 相关方法索引" in pages["topic"] and "## 相关论文" in pages["topic"]
+    assert "## 论文路线对照" not in pages["topic"]
     for kind in ("method", "dataset", "topic"):
         assert "Improved score by 10%." not in pages[kind]
 
@@ -64,8 +65,9 @@ def test_attributed_article_retains_paper_scoped_usage_and_evidence(tmp_path):
     spec["knowledge_record"] = {"revision": 0, "points": [], "history": [], "sources": []}
     spec["article"] = {"items": []}
     rendered,_ = compiler._render(spec, {spec["id"]: spec["title"]})
-    assert "[[Usage Study]] · 采用方法 [1]" in rendered
+    role = f"[[paper:{spec['contributors'][0][0].source_id}|Usage Study]] · 采用方法 [1](#rw-evidence)"
+    assert role in rendered
     assert "在序列输入上应用" in rendered and "在序列输入上应用" not in factual_text(rendered)
     del spec["article"]
     basic,_ = compiler._render(spec, {spec["id"]: spec["title"]})
-    assert "[[Usage Study]] · 采用方法 [1]" in basic
+    assert role in basic

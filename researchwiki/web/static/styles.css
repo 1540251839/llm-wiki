@@ -729,7 +729,6 @@ dialog::backdrop { background: #14232c77; backdrop-filter: blur(3px); }
 .wiki-reading-header { margin-bottom: 26px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
 .wiki-reading-header h2 { font-size: clamp(20px, 2.4vw, 30px); line-height: 1.4; }
 .wiki-original-title { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.wiki-reading-question { font-size: 13px; line-height: 1.75; background: var(--accent-soft); padding: 13px 16px; border-radius: 9px; margin: 14px 0; }
 .wiki-reading-body { max-width: 850px; }
 .wiki-section { padding-bottom: 22px; margin: 0 0 21px; border-bottom: 1px solid var(--line); }
 .wiki-section > h3 { font-size: 16px; font-weight: 650; margin: 0 0 13px; }
@@ -1480,7 +1479,6 @@ button.graph-entity-pill { cursor:pointer; }
 .paper-reader[data-mode="compare"] .paper-knowledge { height: calc(100vh - 150px); }
 .paper-reader[data-mode="compare"] .paper-knowledge { overflow: auto; padding-right: 8px; }
 .paper-reader[data-mode="compare"] .wiki-reading-header { margin-bottom: 14px; padding-bottom: 14px; }
-.paper-reader[data-mode="compare"] .wiki-reading-question { display: none; }
 .paper-knowledge { min-width: 0; }
 .paper-original { position: sticky; top: 12px; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
 .paper-original-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; }

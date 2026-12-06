@@ -362,7 +362,7 @@ def _candidate_item(left: Dict[str, Any], right: Dict[str, Any], policy: Dict[st
     identifier, fingerprint = pair_key(left["canonical_id"], right["canonical_id"]), pair_fingerprint(left, right)
     decision = decisions.get(identifier) or {}
     prior_fingerprint = decision.get("fingerprint") or decision.get("candidate_fingerprint")
-    stale = bool(decision and prior_fingerprint != fingerprint)
+    stale = bool(decision and not decision.get("keep_separate") and prior_fingerprint != fingerprint)
     rejected = decision.get("status") == "rejected" and not stale
     if rejected and not include_rejected:
         return None

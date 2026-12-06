@@ -49,6 +49,14 @@ vm.runInContext(asset.slice(asset.indexOf("async function openWikiPage("),asset.
 sandbox.showView = (_name,target) => sandbox.loadWiki(target);
 const rows = items => ({items, total:items.length});
 (async()=>{
+  const shared = {...one, type:"topic", source_count:3, id:4, title:"Rumor Detection"};
+  const solo = {...two, type:"topic", source_count:1, id:5, title:"Single paper topic"};
+  pages = () => rows([one,shared,solo,{...two,type:"paper",title:"Paper A"}]);
+  fetchDetail = () => { throw Error("The Wiki home should not auto-open a paper"); };
+  await sandbox.loadWiki({directory:true});
+  assert.match(detail.innerHTML, /跨论文主题[\s\S]*Rumor Detection/);
+  assert.match(detail.innerHTML, /论文解读[\s\S]*Paper A/);
+  assert.ok(!detail.innerHTML.includes("Single paper topic"));
   pages = () => rows([one,two]); fetchDetail = id => id===1 ? one : two;
   await sandbox.setWikiType("method");
   assert.match(detail.innerHTML, /<h2>BERT<\/h2>/);

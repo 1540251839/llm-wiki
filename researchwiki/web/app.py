@@ -37,7 +37,7 @@ from ..parsing.registry import available_parsers, parse_for_paper
 from ..retrieval.search import fusion_settings
 from ..secrets import read_deepseek_key, save_deepseek_key, delete_deepseek_key
 from ..wiki.manager import parse_frontmatter
-from ..wiki.refine import ModelRequired, published_evidence_current
+from ..wiki.refine import ModelRequired, published_evidence_flags
 from ..wiki.governance import EntityGovernanceService, GovernanceConflict
 from ..verification import ClaimsService
 
@@ -132,6 +132,12 @@ class EntityRejectRequest(BaseModel):
     revision: int = Field(ge=0)
     fingerprint: str = Field(min_length=1, max_length=128)
     reason: str = Field(default="", max_length=2000)
+
+
+class SeparateAutomaticEntitiesRequest(BaseModel):
+    from_id: str = Field(min_length=1, max_length=100)
+    to_id: str = Field(min_length=1, max_length=100)
+    revision: int = Field(ge=0)
 
 
 class EntityUndoRequest(BaseModel):
@@ -1219,6 +1225,11 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         _check_local_settings_write(http_request)
         return governance_call(lambda: entity_governance.reject(**request.model_dump()), True)
 
+    @app.post("/api/entities/separate-automatic")
+    def separate_automatic_entities(request: SeparateAutomaticEntitiesRequest, http_request: Request) -> Dict[str, Any]:
+        _check_local_settings_write(http_request)
+        return governance_call(lambda: entity_governance.separate_automatic(**request.model_dump()), True)
+
     @app.post("/api/entities/undo")
     def undo_entity_change(request: EntityUndoRequest, http_request: Request) -> Dict[str, Any]:
         _check_local_settings_write(http_request)
@@ -1232,16 +1243,23 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         stable_id: str = Query(default="", max_length=100),
     ) -> Dict[str, Any]:
         # Stable entity identity is canonical; declared aliases remain searchable.
-        manifest = CompilationService(config).manifest()
-        labels = {
-            str(item.get("path") or ""): str(item.get("display_title") or item.get("title") or "")
+        compiler = CompilationService(config)
+        manifest = compiler.manifest()
+        requested_id = stable_id
+        if stable_id:
+            stable_id = compiler.entities.resolve_id(stable_id)
+        by_path = {
+            str(item.get("path") or ""): item
             for item in manifest.get("pages", [])
             if isinstance(item, dict)
         }
         def localized(page: Dict[str, Any]) -> Dict[str, Any]:
             relative = _relative_name(config.root, str(page.get("path") or ""))
+            compiled = by_path.get(relative, {})
             return {**page, "path": relative,
-                    "display_title": labels.get(relative) or str(page.get("title") or "")}
+                    "display_title": compiled.get("display_title") or page.get("title") or "",
+                    "source_count": len(set(compiled.get("sources", []))),
+                    "supported_claim_count": sum(is_current_support(c) for c in compiled.get("claims", []))}
 
         db = Database(config.db_path)
         try:
@@ -1258,7 +1276,10 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
                 total = len(pages) if stable_id else db.count_wiki_pages(query=q, page_type=type)
         finally:
             db.close()
-        return {"items": pages, "total": total}
+        result = {"items": pages, "total": total}
+        if requested_id != stable_id and pages:
+            result["redirected_from"] = requested_id
+        return result
 
     @app.get("/api/wiki/pages/{page_id}")
     def get_wiki_page(page_id: int) -> Dict[str, Any]:
@@ -1286,13 +1307,27 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         declared_sources = metadata.get("sources") or []
         if not isinstance(declared_sources, list):
             declared_sources = []
-        compiled_page = next((item for item in CompilationService(config).manifest().get("pages", []) if item["path"] == page["path"]), {})
+        compiler = CompilationService(config)
+        compiled_page = next((item for item in compiler.manifest().get("pages", []) if item["path"] == page["path"]), {})
         if any(not is_current_support(c) for c in compiled_page.get("claims", []) if isinstance(c, dict)):
             raise HTTPException(409, "本页含旧验证规则发布的论断，请运行 rw compile 重新核验论文后阅读。")
-        if compiled_page.get("refined_evidence"):
+        claims = compiled_page.get("evidence", [])
+        refined = compiled_page.get("refined_evidence", [])
+        issued = []
+        content = page.get("content") or ""
+        trusted_markup = "](#rw-evidence)" in content and compiler.owns_generated_body(content, compiled_page)
+        if trusted_markup:
+            issued = claims
+        valid = []
+        if issued or refined:
             with closing(Database(config.db_path, readonly=True)) as current:
-                if not published_evidence_current(config, current, compiled_page["refined_evidence"]):
-                    raise HTTPException(409, "本页综合的原文或论断已变化，请先重新编译 Wiki。")
+                valid = list(published_evidence_flags(config, current, [*issued, *refined]))
+        if not all(valid[len(issued):]):
+            raise HTTPException(409, "本页综合的原文或论断已变化，请先重新编译 Wiki。")
+        # A card also needs the original span from this very compile. Rebuilding
+        # an index or retaining a plain source fallback must never rebind [n].
+        claim_spans = {r["claim_id"]: r for r, ok in zip(issued, valid) if ok}
+        eligible = set()
         claim_order = {item["claim_id"]: index for index, item in enumerate(compiled_page.get("evidence", []), 1) if item.get("claim_id")}
         order = {str(value): index for index, value in enumerate(declared_sources, 1)}
         def citation_order(source: Dict[str, Any]) -> int:
@@ -1306,16 +1341,26 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
             ref={**{k:owner[k] for k in ("original_name","source_path","paper_title") if k in owner},**ref}
             fallback_index += 1
             numbered.append({**_public_evidence(config, ref), "citation_index":fallback_index})
+            if trusted_markup:
+                eligible.add(fallback_index)
         page["refinement_status"] = compiled_page.get("refinement_status","not_generated")
         page["refined_items"] = compiled_page.get("refined_items", 0)
         for source in sources:
             citation_index = claim_order.get(str(source.get("claim_id")))
+            span = claim_spans.get(source.get("claim_id"))
+            if span and all(source.get(key) == span.get(key) for key in (
+                "source_id", "parser_id", "parser_version", "page_number", "char_start", "char_end", "evidence_text"
+            )):
+                eligible.add(citation_index)
             if citation_index is None:
                 fallback_index += 1
                 citation_index = fallback_index
             numbered.append({**_public_evidence(config, source), "citation_index": citation_index})
         page["extraction_granularity"] = config.wiki_granularity
+        page["source_count"] = len(set(declared_sources))
+        page["supported_claim_count"] = len(compiled_page.get("claims", []))
         page["sources"] = sorted(numbered,key=lambda item:item["citation_index"])
+        page["wiki_citation_indices"] = sorted(eligible)
         page["backlinks"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in backlinks]
         page["outgoing"] = [{**item, "path": _relative_name(config.root, str(item["path"]))} for item in outgoing]
         page["related"] = [

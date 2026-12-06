@@ -10,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 import yaml
 
+from .markup import wiki_links
 from ..models import EntityMention, StructuredPaper
 
 
@@ -377,7 +378,9 @@ updated_at: {_yaml_value(now_iso())}
         """
         modified: List[str] = []
         trashed: List[str] = []
-        paper_link = "[[" + paper_title + "]]"
+        legacy_link = re.escape("[[" + paper_title + "]]")
+        typed_link = r"\[\[paper:" + re.escape(source_id) + r"\|[^\]\n]+\]\]"
+        paper_link = re.compile("(?:" + legacy_link + "|" + typed_link + ")")
         for path in list(self.all_pages()):
             content = path.read_text(encoding="utf-8")
             front = parse_frontmatter(content)
@@ -385,7 +388,10 @@ updated_at: {_yaml_value(now_iso())}
             sources = [value] if isinstance(value, str) else [str(item) for item in value] if isinstance(value, list) else []
             page_title = str(front.get("title") or front.get("name") or path.stem.replace("-", " "))
             is_paper_page = str(front.get("type") or "") == "paper" and normalize_name(page_title) == normalize_name(paper_title)
-            if source_id not in sources and not is_paper_page and paper_link not in content:
+            if front.get("source_hash") and front.get("type") == "paper":
+                is_paper_page = front["source_hash"] == source_id
+            generated = self._generated_part(content)
+            if source_id not in sources and not is_paper_page and not paper_link.search(generated):
                 continue
             if is_paper_page:
                 target = trash_root / path.relative_to(self.root)
@@ -395,14 +401,15 @@ updated_at: {_yaml_value(now_iso())}
                 continue
             remaining = [item for item in sources if item != source_id]
             updated = re.sub(
-                r"^###\s+\[\[" + re.escape(paper_title) + r"\]\]\s*$[\s\S]*?(?=^###\s+|^##\s+|\Z)",
+                r"^###\s+" + paper_link.pattern + r"[^\n]*$[\s\S]*?(?=^###\s+|^##\s+|\Z)",
                 "",
-                content,
+                generated,
                 flags=re.M,
             )
-            updated = "\n".join(line for line in updated.splitlines() if paper_link not in line) + "\n"
+            updated = "\n".join(line for line in updated.splitlines() if not paper_link.search(line)) + "\n"
             updated = replace_frontmatter(updated, {"sources": remaining})
-            notes = self._user_notes(updated)
+            notes = self._user_notes(content)
+            updated = self._compose(path, updated)
             note_body = notes.replace(NOTE_START, "").replace(NOTE_END, "").strip()
             has_other_links = bool(wiki_links(self._generated_part(updated)))
             if not remaining and not note_body and not has_other_links:
@@ -437,7 +444,3 @@ def replace_frontmatter(content: str, updates: Dict[str, Any]) -> str:
     body = content[match.end():] if match else content
     payload = yaml.safe_dump(front, allow_unicode=True, sort_keys=False, default_flow_style=False).rstrip()
     return "---\n" + payload + "\n---\n\n" + body.lstrip("\r\n")
-
-
-def wiki_links(content: str) -> List[str]:
-    return list(dict.fromkeys(match.strip() for match in re.findall(r"\[\[([^\]]+)\]\]", content)))

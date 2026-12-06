@@ -30,6 +30,8 @@ _GENERIC_NAMES = {
     "experiments", "result", "results", "task", "tasks", "framework",
     "方法", "模型", "数据", "数据集", "论文", "主题", "研究",
     "实验", "结论", "任务", "框架", "研究方法", "研究主题",
+    "our model", "our method", "our approach", "our proposed model", "the proposed model",
+    "本文模型", "本文方法", "我们的方法", "我们的模型",
 }
 _ROUTINE_METHOD_NAMES = {
     "concatenation", "feature concatenation", "vector concatenation", "element-wise addition",
@@ -98,7 +100,9 @@ def _usable_name(value: Any) -> bool:
     normalized = re.sub(r"\s+", " ", name.casefold()).strip(" .,:;:：-_")
     return bool(normalized and len(name) <= 180
                 and any(char.isalnum() for char in name)
-                and normalized not in _GENERIC_NAMES)
+                and normalized not in _GENERIC_NAMES
+                and not re.fullmatch(r"(?:(?:one|two|three|four|several|multiple|\d+) )?"
+                                     r"(?:(?:public|real[- ]world|benchmark) )+datasets?", normalized))
 
 
 def select_wiki_entities(

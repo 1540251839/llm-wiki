@@ -106,7 +106,8 @@ def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
 
 def _wiki_text(row: Dict[str, Any]) -> str:
     from ..qa.retrieval import factual_text
-    return str(row.get("title") or "") + "\n\n" + factual_text(str(row.get("content") or ""))[:24000]
+    from ..wiki.markup import compiler_plain_text
+    return str(row.get("title") or "") + "\n\n" + compiler_plain_text(factual_text(str(row.get("content") or "")))[:24000]
 
 
 def _source_text(row: Dict[str, Any]) -> str:

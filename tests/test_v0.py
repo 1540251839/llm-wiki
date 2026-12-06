@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -93,8 +94,10 @@ class ResearchWikiV0Test(unittest.TestCase):
             ingest(config, second, llm_client=FakeLLM())
             method_page = root / "wiki" / "methods" / "Evidential-Learning.md"
             method_content = method_page.read_text(encoding="utf-8")
-            self.assertIn("[[A Study of Label Noise]]", method_content)
-            self.assertIn("[[A Second Study]]", method_content)
+            first_id = hashlib.sha256(source.read_bytes()).hexdigest()
+            self.assertIn(f"[[paper:{first_id}|A Study of Label Noise]]", method_content)
+            second_id = hashlib.sha256(second.read_bytes()).hexdigest()
+            self.assertIn(f"[[paper:{second_id}|A Second Study]]", method_content)
 
     def test_ingest_stops_without_llm(self):
         with tempfile.TemporaryDirectory() as directory:

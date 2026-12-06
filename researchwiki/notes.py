@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .qa.retrieval import _validated_span
+from .wiki.entities import load_entity_registry
 
 
 NOTE_KINDS = {"literature_fact", "interpretation", "hypothesis", "experiment_proposal"}
@@ -34,11 +35,17 @@ def _note(row):
     return value
 
 
-def _note_filters(*, stable_id=None, query="", kind=None):
+def wiki_note_redirects(config):
+    registry = load_entity_registry(config.root, wiki_root=config.wiki_root)
+    return {entry["from_id"]: registry.resolve_id(entry["from_id"]) for entry in registry.redirects}
+
+
+def _note_filters(*, stable_id=None, query="", kind=None, redirects=None):
     clauses, params = [], []
     if stable_id is not None:
-        linked = "id IN (SELECT note_id FROM research_note_pages WHERE stable_id=?)"
-        params.append(stable_id)
+        keys = [stable_id, *(old for old, target in (redirects or {}).items() if target == stable_id)]
+        linked = "id IN (SELECT note_id FROM research_note_pages WHERE stable_id IN (SELECT value FROM json_each(?)))"
+        params.append(json.dumps(keys))
         if stable_id.startswith("paper:"):
             linked += """ OR EXISTS (SELECT 1 FROM json_each(research_notes.evidence_refs) AS ref
                                    WHERE json_extract(ref.value,'$.source_id')=?)"""
@@ -62,13 +69,13 @@ def _note_filters(*, stable_id=None, query="", kind=None):
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), params
 
 
-def count_notes(db, *, stable_id=None, query="", kind=None):
-    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind)
+def count_notes(db, *, stable_id=None, query="", kind=None, redirects=None):
+    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind, redirects=redirects)
     return db.conn.execute("SELECT count(*) FROM research_notes" + where, params).fetchone()[0]
 
 
-def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0, query="", kind=None):
-    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind)
+def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0, query="", kind=None, redirects=None):
+    where, params = _note_filters(stable_id=stable_id, query=query, kind=kind, redirects=redirects)
     sql = "SELECT id,title,origin,research_mode,note_kind,question,created_at,updated_at,evidence_refs FROM research_notes"
     params.extend((min(max(1, limit), 200), offset))
     rows = db.conn.execute(sql + where + " ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", params)
@@ -82,15 +89,18 @@ def list_notes(db, limit: int = 100, *, stable_id=None, offset: int = 0, query="
     return items
 
 
-def get_note(db, note_id: str):
+def get_note(db, note_id: str, *, redirects=None):
     row = db.conn.execute("SELECT * FROM research_notes WHERE id=?", (note_id,)).fetchone()
     if row is None:
         return None
     note = _note(row)
     pages = db.conn.execute(
-        """SELECT link.stable_id,wp.id,coalesce(wp.title,link.title) AS title,link.type
-           FROM research_note_pages link LEFT JOIN wiki_pages wp ON wp.stable_id=link.stable_id
-           WHERE link.note_id=? ORDER BY link.type,title,link.stable_id""", (note_id,))
+        """SELECT DISTINCT coalesce(wp.stable_id,link.stable_id) AS stable_id,wp.id,
+                           coalesce(wp.title,link.title) AS title,link.type
+           FROM research_note_pages link
+           LEFT JOIN json_each(?) redirect ON redirect.key=link.stable_id
+           LEFT JOIN wiki_pages wp ON wp.stable_id=coalesce(redirect.value,link.stable_id)
+           WHERE link.note_id=? ORDER BY link.type,title,stable_id""", (json.dumps(redirects or {}), note_id))
     note["wiki_pages"] = [{**dict(page), "available": page["id"] is not None} for page in pages]
     rows = db.conn.execute(
         "SELECT id,status,preview_json FROM research_note_suggestions WHERE note_id=? ORDER BY created_at,id",
@@ -99,7 +109,7 @@ def get_note(db, note_id: str):
     return note
 
 
-def _set_wiki_pages(db, note_id, keys):
+def _set_wiki_pages(db, note_id, keys, redirects=None):
     """Resolve explicit selections inside the note's write transaction.
 
     Keep a title/type snapshot so a withdrawn page remains identifiable.
@@ -107,15 +117,17 @@ def _set_wiki_pages(db, note_id, keys):
     """
     existing = {row[0] for row in db.conn.execute(
         "SELECT stable_id FROM research_note_pages WHERE note_id=?", (note_id,))}
-    requested = set(keys)
-    for key in requested - existing:
+    redirects = redirects or {}
+    requested = {redirects.get(key, key) for key in keys}
+    existing_targets = {redirects.get(key, key) for key in existing}
+    for key in requested - existing_targets:
         rows = db.conn.execute("SELECT type,title FROM wiki_pages WHERE stable_id=?", (key,)).fetchall()
         if len(rows) != 1:
             raise ValueError("所选 Wiki 页面已失效，请刷新后重新选择")
         db.conn.execute("INSERT INTO research_note_pages(note_id,stable_id,type,title) VALUES(?,?,?,?)",
                         (note_id, key, rows[0]["type"], rows[0]["title"]))
     db.conn.executemany("DELETE FROM research_note_pages WHERE note_id=? AND stable_id=?",
-                        ((note_id, key) for key in existing - requested))
+                        ((note_id, key) for key in existing if redirects.get(key, key) not in requested))
 
 
 def _verified_evidence(db, config, citations):
@@ -204,11 +216,12 @@ def create_note(db, config, *, title: str, content: str, origin: str,
             (note_id, title.strip(), content, origin, question if origin == "ai" else "",
              content if origin == "ai" else "", json.dumps(evidence, ensure_ascii=False), now, now, research_mode, note_kind)
         )
-        _set_wiki_pages(db, note_id, wiki_page_keys)
-        return get_note(db, note_id)
+        redirects = wiki_note_redirects(config) if wiki_page_keys else {}
+        _set_wiki_pages(db, note_id, wiki_page_keys, redirects)
+        return get_note(db, note_id, redirects=redirects)
 
 
-def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=None, note_kind=None):
+def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=None, note_kind=None, redirects=None):
     if note_kind is not None and note_kind not in NOTE_KINDS:
         raise ValueError("笔记性质无效")
     with db.conn:
@@ -224,8 +237,8 @@ def update_note(db, note_id: str, *, title=None, content=None, wiki_page_keys=No
         if note_kind == "literature_fact" and not get_note(db, note_id)["evidence_refs"]:
             raise ValueError("文献事实笔记需要可回查的原文引用")
         if wiki_page_keys is not None:
-            _set_wiki_pages(db, note_id, wiki_page_keys)
-        return get_note(db, note_id)
+            _set_wiki_pages(db, note_id, wiki_page_keys, redirects)
+        return get_note(db, note_id, redirects=redirects)
 
 
 def delete_note(db, note_id: str):

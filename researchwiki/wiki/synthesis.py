@@ -378,6 +378,8 @@ def restore_confirm(plan, record, token, timestamp):
 
 
 def render(spec, record, literal):
+    from .markup import evidence_citation
+
     if not record["revision"]:
         return [], set()
     current = _current_points(spec)
@@ -393,7 +395,7 @@ def render(spec, record, literal):
     for category, points in sorted(grouped.items()):
         lines.extend(["### " + category, ""])
         for point in sorted(points, key=lambda p: p["knowledge_id"]):
-            refs = " ".join(f"[{numbering[c]}]" for c in point["claim_ids"])
+            refs = " ".join(evidence_citation(numbering[c]) for c in point["claim_ids"])
             settings = [k + "=" + "、".join(v) for k, v in point["conditions"].items()]
             conditions = "（" + literal(" / ".join(settings)) + "）" if settings else ""
             lines.extend(["- " + literal(point["statement"]) + conditions + " " + refs, ""])
@@ -410,7 +412,7 @@ def render(spec, record, literal):
         for peers in differences:
             indices = sorted({numbering[c] for p in peers for c in p["claim_ids"]})
             lines.extend(["- 论文陈述在数值或否定表述上有差异，请核对各自实验条件。 " +
-                          " ".join(f"[{i}]" for i in indices), ""])
+                          " ".join(evidence_citation(i) for i in indices), ""])
     lines.extend(["## 知识变更记录", ""])
     for event in reversed(record["history"]):
         changes = [label + " " + str(event["operations"][op]) for op, label in labels.items() if event["operations"].get(op)]

@@ -82,12 +82,12 @@ def test_compiler_reuses_papers_aggregates_entities_and_preserves_notes(tmp_path
     path = config.root / shared[0]["path"]
     text = path.read_text(encoding="utf-8")
     assert text.count("A method") == 1  # shared definition not repeated per paper
-    assert text.count("[[Study Alpha]]") == 1 and text.count("[[Study Beta]]") == 1
+    assert text.count(f"[[paper:{first.source_hash}|Study Alpha]]") == 1 and text.count(f"[[paper:{second.source_hash}|Study Beta]]") == 1
     assert "Scores vary across setups." not in text  # Paper-specific findings
     assert "抽取来源：" in text
     topic = next(page for page in manifest["pages"] if page["type"] == "topic" and page["title"] == "Retrieval")
     topic_text = (config.root / topic["path"]).read_text(encoding="utf-8")
-    assert "[[DemoSet]]" in topic_text
+    assert f"[[{compiler.entities.resolve('dataset', 'DemoSet')['canonical_id']}|DemoSet]]" in topic_text
     assert first_run["wiki_granularity"] == "standard"
 
     paper_path = config.root / papers[0]["path"]
@@ -151,7 +151,7 @@ def test_claim_only_entity_still_links_from_paper(tmp_path):
     assert any(x["title"] == "Named Selector" and x["type"] == "method" for x in manifest["pages"])
     paper_page = next(x for x in manifest["pages"] if x["type"] == "paper")
     markdown = (tmp_path / paper_page["path"]).read_text()
-    assert "[[Named Selector]]" in markdown
+    assert f"[[{EntityRegistry().resolve('method', 'Named Selector')['canonical_id']}|Named Selector]]" in markdown
     assert statement in factual_text(markdown)
     assert paper_page["evidence"][0]["evidence_text"] == statement
 

@@ -18,10 +18,15 @@ _SOFT_HYPHEN = re.compile(r"(?<=[A-Za-z])[\u00ad-][ \t]*\r?\n[ \t]*(?=[a-z])")
 _WORD_ENDING = re.compile(r"(?:tions?|sions?|ments?|lution(?:al)?|ization|ations?|ingly|ities|ness)\b", re.I)
 
 
-def display_excerpt(quote):
+def display_excerpt(quote, *, joined_words=()):
     def unwrap(match):
         if match.group()[0] == "\u00ad" or _WORD_ENDING.match(quote, match.end()):
             return ""
+        if joined_words:
+            left = re.search(r"[A-Za-z]+$", quote[:match.start()])
+            right = re.match(r"[A-Za-z]+", quote[match.end():])
+            if left and right and (left[0] + right[0]).casefold() in joined_words:
+                return ""
         return "-"
 
     text = _WRAPPED_HOST.sub("", _SOFT_HYPHEN.sub(unwrap, quote))

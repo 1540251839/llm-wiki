@@ -143,7 +143,7 @@ function showView(name, target, options = {}) {
   $("#view-title").textContent = label[1];
   if (name === "documents") loadDocuments();
   if (name === "compilation") loadCompilation();
-  if (name === "wiki") return loadWiki(target);
+  if (name === "wiki") return loadWiki(target || {directory: true});
   if (name === "graph") {
     // Keep the last graph exploration when returning from a Wiki/evidence link.
     const restoringGraph = options.restore && !target && state.graph.center;
@@ -633,6 +633,28 @@ async function openDocument(id) {
 
 const wikiTypeLabels = {paper: "论文", topic: "主题", method: "方法", dataset: "数据集"};
 
+function setWikiDirectoryExpanded(open) {
+  const toggle = $("#wiki-directory-toggle");
+  if (!toggle) return;
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "收起目录" : "展开目录";
+}
+
+function renderWikiDirectoryHome(root, items) {
+  const topics = items.filter(p => p.type === "topic" && p.source_count > 1)
+    .sort((a, b) => b.source_count - a.source_count);
+  const papers = items.filter(p => p.type === "paper");
+  const groups = [["跨论文主题", topics], ["论文解读", papers]].filter(([, pages]) => pages.length);
+  if (!groups.length) groups.push(["知识页", items]);
+  root.innerHTML = groups.map(([label, pages]) => `<section class="wiki-entry-group"><h2>${label}</h2>${pages.slice(0, 4).map(p =>
+    `<button type="button" class="wiki-entry-row" data-entry-id="${p.id}"><strong>${escapeHTML(p.display_title || p.title)}</strong><small>${p.type === "topic" ? p.source_count + " 篇来源" : escapeHTML(wikiTypeLabels[p.type] || p.type)}</small></button>`).join("")}</section>`).join("");
+  $$("[data-entry-id]", root).forEach(button => button.addEventListener("click", () => {
+    const item = items.find(p => String(p.id) === button.dataset.entryId);
+    if (item?.stable_id) return showView("wiki/" + encodeURIComponent(item.stable_id));
+    if (item) return goToWikiPage(item.id);
+  }));
+}
+
 function syncWikiType(type) {
   $("#wiki-type-filter").value = type;
   $$(".wiki-type-tab").forEach((button) => {
@@ -668,16 +690,30 @@ async function loadWiki(target = {}) {
     if (request !== state.wiki.listRequest) return;
     $("#wiki-count").textContent = value.items.length < value.total ? `${value.items.length} / ${value.total} 页` : `${value.total} 页`;
     const empty = q ? "当前筛选没有匹配的 Wiki 页面。" : "当前类型尚无 Wiki 页面。";
-    root.innerHTML = value.items.map((item) => `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}" data-wiki-kind="${escapeHTML(item.type)}" title="${escapeHTML(item.path || "")}"><span class="wiki-entry-title">${escapeHTML(item.display_title || item.title)}</span><small>${escapeHTML(wikiTypeLabels[item.type] || item.type)}</small></button>`).join("") || `<div class="empty-state">${empty}</div>`;
+    root.innerHTML = value.items.map((item) => {
+      const summary = [wikiTypeLabels[item.type] || item.type];
+      if (item.source_count > 1) summary.push(`${item.source_count} 篇来源`);
+      if (item.supported_claim_count === 0) summary.push("尚无已核验论断");
+      return `<button class="wiki-item" data-page-id="${item.id}" data-page-title="${escapeHTML(item.title)}" data-wiki-kind="${escapeHTML(item.type)}" title="${escapeHTML(item.path || "")}"><span class="wiki-entry-title">${escapeHTML(item.display_title || item.title)}</span><small>${escapeHTML(summary.join(" · "))}</small></button>`;
+    }).join("") || `<div class="empty-state">${empty}</div>`;
     const buttons = $$('[data-page-id]', root);
-    buttons.forEach((button) => button.addEventListener("click", () => openWikiPage(button, undefined, undefined, "push")));
+    buttons.forEach((button) => button.addEventListener("click", () => {
+      setWikiDirectoryExpanded(false);
+      detail.focus?.({preventScroll: true});
+      return openWikiPage(button, undefined, undefined, "push");
+    }));
     let selected;
     if (exactLink) {
       let match = value.items.find(item => item.stable_id && item.stable_id === target.stableId);
-      if (!match && target.stableId && value.total > value.items.length) {
+      if (!match && target.stableId) {
         const found = await api("/api/wiki/pages?limit=1&stable_id=" + encodeURIComponent(target.stableId));
         if (request !== state.wiki.listRequest || initialDetail !== state.wiki.detailRequest) return;
         match = found.items.find(item => item.stable_id === target.stableId);
+        if (!match && found.redirected_from === target.stableId && found.items.length === 1) {
+          match = found.items[0];
+          target = {...target, stableId: match.stable_id};
+          writeViewRoute("#wiki/" + encodeURIComponent(match.stable_id), {replace: true});
+        }
       }
       if (!match) {
         state.wiki.selectedId = "";
@@ -690,12 +726,27 @@ async function loadWiki(target = {}) {
     } else if (target.title) {
       const exactMatches = buttons.filter(b => b.dataset.pageTitle === target.title);
       if (exactMatches.length === 1) selected = exactMatches[0];
+    } else if (target.directory && !q && !$("#wiki-type-filter").value && value.items.length) {
+      let entries = value.items;
+      if (value.total > entries.length) {
+        const [papers, topics] = await Promise.all(["paper", "topic"].map(type =>
+          api("/api/wiki/pages?type=" + type + "&limit=" + (type === "paper" ? 4 : 500))));
+        if (request !== state.wiki.listRequest || initialDetail !== state.wiki.detailRequest) return;
+        entries = [...papers.items, ...topics.items];
+      }
+      state.wiki.selectedId = "";
+      state.wiki.paperViewer?.destroy();
+      state.wiki.paperViewer = null;
+      setPaperShell(false);
+      renderWikiDirectoryHome(detail, entries.length ? entries : value.items);
+      return;
     } else {
       selected = buttons.find(b => b.dataset.pageId === state.wiki.selectedId) || buttons[0];
     }
     if (selected) return openWikiPage(selected, target.stableId, target.evidence,
       target.id || target.title ? "replace" : "automatic");
     state.wiki.selectedId = "";
+    if (target.title && buttons.length) setWikiDirectoryExpanded(true);
     detail.innerHTML = `<div class="empty-state">${target.title && buttons.length ? "请选择要阅读的同名或相关页面。" : empty}</div>`;
   } catch (error) {
     if (request !== state.wiki.listRequest || initialDetail !== state.wiki.detailRequest) return;
@@ -720,7 +771,7 @@ async function goToWikiTitle(title) {
 }
 
 const entityTypeLabels = {method: "方法", topic: "主题", dataset: "数据集", paper: "论文"};
-const entityActionLabels = {merge: "合并实体", reject: "保持独立", alias: "登记别名", undo: "回滚"};
+const entityActionLabels = {merge: "合并实体", reject: "保持独立", separate: "恢复独立", alias: "登记别名", undo: "回滚"};
 
 function entityId(entity) { return String(entity?.canonical_id || entity?.entity_id || entity?.id || ""); }
 function entityName(entity) { return String(entity?.display_name || entity?.name_zh || entity?.name || entity?.title || entityId(entity)); }
@@ -769,6 +820,38 @@ function renderEntityHistory(items) {
   $$('[data-entity-undo]', root).forEach(button => button.addEventListener("click", () => confirmEntityUndo(button.dataset.entityUndo)));
 }
 
+function renderAutomaticEntityMerges(items) {
+  const root = $("#entity-auto-list");
+  $("#entity-auto-count").textContent = `(${items.length})`;
+  root.innerHTML = items.map((item, index) => {
+    const label = entityTypeLabels[item.type] || item.type;
+    const links = (item.evidence || []).map(row => {
+      const {source_id: id, page_number: page, char_start: start, char_end: end} = row;
+      if (!id || !Number.isInteger(page) || page < 1 || !Number.isInteger(start) || start < 0 || !Number.isInteger(end) || end <= start) return "";
+      const url = `/api/documents/${encodeURIComponent(id)}/evidence?page=${page}&start=${start}&end=${end}`;
+      return `<a href="${paperEvidenceHref(url)}" target="_blank" rel="noopener">${escapeHTML(row.source_title || "原文")} · 第 ${page} 页 ↗</a>`;
+    }).filter(Boolean);
+    return `<article class="entity-history-item"><div><span class="entity-candidate-type">${escapeHTML(label)}</span><strong>${escapeHTML(item.from_name)} → ${escapeHTML(item.to_name)}</strong><small>${escapeHTML(item.reason)}</small>${links.length ? `<div class="evidence-actions">${links.join(" ")}</div>` : ""}</div><button class="secondary" type="button" data-entity-separate="${index}" data-entity-mutation>恢复独立</button></article>`;
+  }).join("") || '<div class="empty-state">当前范围没有自动合并记录。</div>';
+  $$("[data-entity-separate]", root).forEach(button => {
+    const item = items[Number(button.dataset.entitySeparate)];
+    button.addEventListener("click", () => separateAutomaticEntities(item));
+  });
+}
+
+async function separateAutomaticEntities(item) {
+  if (state.entities.busy || !state.entities.data?.auto_merges?.includes(item)) return;
+  entitySetBusy(true);
+  try {
+    const body = {from_id: item.from_id, to_id: item.to_id, revision: state.entities.revision};
+    await api("/api/entities/separate-automatic", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    await loadEntityGovernance({afterMutation: true});
+    await loadOverview();
+    entityStatus(`已恢复独立：${item.from_name} 和 ${item.to_name}。`);
+  } catch (error) { await entityMutationError(error); }
+  finally { entitySetBusy(false); }
+}
+
 async function loadEntityGovernance(options = {}) {
   if (state.entities.busy && !options.afterMutation) return;
   const requestId = ++state.entities.requestId;
@@ -781,7 +864,9 @@ async function loadEntityGovernance(options = {}) {
   state.entities.selected = null;
   entityStatus("正在离线计算候选与读取别名记录…");
   $("#entity-candidate-list").innerHTML = '<div class="empty-state">正在读取…</div>';
-  $("#entity-review-detail").innerHTML = '<div class="empty-state"><strong>先比较，再合并</strong><p>选择候选查看两侧证据；不会自动合并。</p></div>';
+  $("#entity-review-detail").innerHTML = '<div class="empty-state"><strong>核对疑似重复实体</strong><p>选择左侧候选，比较两侧定义和来源。</p></div>';
+  $("#entity-auto-list").innerHTML = "";
+  $("#entity-auto-count").textContent = "";
   try {
     const type = $("#entity-type-filter").value, q = $("#entity-search").value.trim();
     const value = await api(`/api/entities/governance?type=${encodeURIComponent(type)}&q=${encodeURIComponent(q)}&limit=100`);
@@ -791,7 +876,10 @@ async function loadEntityGovernance(options = {}) {
     renderEntityCandidates(value);
     renderEntityGroups(value.groups || []);
     renderEntityHistory(value.history || []);
-    entityStatus(`${Number(value.candidates?.total ?? value.candidates?.items?.length ?? 0)} 组待核对 · 已登记 ${value.groups?.length || 0} 个实体 · 没有自动合并`);
+    const automatic = value.auto_merges || [];
+    renderAutomaticEntityMerges(automatic);
+    const count = Number(value.candidates?.total ?? value.candidates?.items?.length ?? 0);
+    entityStatus(`${count} 组待核对 · ${automatic.length ? `已自动合并 ${automatic.length} 组` : "当前范围没有自动合并记录"}`);
     entitySetBusy(state.entities.busy);
   } catch (error) {
     if (requestId !== state.entities.requestId) return;
@@ -1025,11 +1113,22 @@ function paperEvidenceHref(apiPath) {
 function inlineMarkdown(text, citations = false, citationScope = "qa") {
   let value = escapeHTML(text);
   value = value.replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  value = value.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, title, label) => `<button class="inline-link" data-wiki-title="${title}">${label || title}</button>`);
+  value = value.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => {
+    if (/^(?:paper:[a-f0-9]{64}|(?:method|dataset|topic):[a-f0-9]{16})$/.test(target)) {
+      return `<a class="inline-link" href="#wiki/${encodeURIComponent(target)}">${label || target}</a>`;
+    }
+    return `<button class="inline-link" data-wiki-title="${target}">${label || target}</button>`;
+  });
   value = value.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1 ↗</a>');
   value = value.replace(/\[(原文第 \d+ 页)\]\((\/api\/documents\/[a-f0-9]{64}\/evidence\?page=\d+&amp;start=\d+&amp;end=\d+(?:&amp;parser_id=[\w.%+-]+)?(?:&amp;parser_version=[\w.%+-]+)?)\)/g,
     (_, label, path) => `<a href="${paperEvidenceHref(path)}">${label}</a>`);
-  if (citations) value = value.replace(/\[(\d+)\]/g, `<button class="citation-link" data-${citationScope === "wiki" ? "wiki-citation" : "citation"}="$1" aria-label="查看引用 $1">[$1]</button>`);
+  if (citationScope === "wiki") {
+    value = value.replace(/\[(\d+)\]\(#rw-evidence\)/g, (_, n) =>
+      Array.isArray(citations) && citations.includes(Number(n))
+        ? `<button class="citation-link" data-wiki-citation="${n}" aria-label="查看引用 ${n}">[${n}]</button>` : `[${n}]`);
+  } else if (citations) {
+    value = value.replace(/\[(\d+)\]/g, '<button class="citation-link" data-citation="$1" aria-label="查看引用 $1">[$1]</button>');
+  }
   return value;
 }
 
@@ -1045,7 +1144,14 @@ function renderMarkdown(text, citations = false, citationScope = "qa") {
     if (!code && /^\s*\|.+\|\s*$/.test(line) && /^\s*\|(?:\s*:?-{3,}:?\s*\|)+\s*$/.test(lines[i+1] || "")) {
       if (list) { output.push("</ul>"); list = false; }
       if (quote) { output.push("</blockquote>"); quote = false; }
-      const cells = row => row.trim().slice(1, -1).split("|");
+      const cells = row => {
+        const result = [""];
+        for (const part of row.trim().slice(1, -1).match(/\[\[[^\]\n]*\]\]|[^|[]+|\[|\|/g) || []) {
+          if (part === "|") result.push("");
+          else result[result.length - 1] += part;
+        }
+        return result;
+      };
       const tableRow = (row, tag) => "<tr>" + cells(row).map(cell =>
         "<" + tag + ">" + inlineMarkdown(cell.trim(), citations, citationScope) + "</" + tag + ">").join("") + "</tr>";
       output.push('<div class="reading-table"><table><thead>', tableRow(line, "th"), "</thead><tbody>");
@@ -1075,30 +1181,23 @@ function renderMarkdown(text, citations = false, citationScope = "qa") {
   return output.join("");
 }
 
-const wikiQuestions = {
-  paper: "这篇论文研究什么、怎么做、得到什么结果？",
-  topic: "这个方向是什么、有哪些具体研究问题？",
-  method: "这个方法是什么、怎样工作、在哪些研究中使用？",
-  dataset: "这个数据集研究什么任务，哪些论文怎样使用它？",
-};
-
-function renderWikiReading(markdown, type, granularity = "standard") {
+function renderWikiReading(markdown, type, granularity = "standard", citations = []) {
   const primary = {
     paper: /^(核心概述|方法原理|局限与适用范围|研究问题|核心思想|方法框架|关键机制|局限与适用条件|核心方法|主要贡献|关键发现|模型提取的结果|模型提取的局限性|局限性?|Research Questions?|Core Methods?|Contributions?|Key Findings|Results|Limitations)$/i,
     method: /^(知识概览|核心知识点?|方法定义|基本原理|方法来源|论文应用|改进与变体|评价与适用条件|文献分歧|经确认的跨论文知识|所属论文与应用场景|代表论文|Overview|Definition|Principles?|Representative Papers)$/i,
     dataset: /^(知识概览|核心知识点?|数据集简介|来源与任务|版本与子集|规模、类别与模态|各研究的数据划分|评价指标|论文中的实际用途|文献记录的局限|任务|统计信息|关联论文与用途记录|代表论文|Overview|Description|Tasks?|Statistics|Representative Papers)$/i,
-    topic: /^(知识概览|核心知识点?|本库研究概述|核心研究问题|技术路线与代表论文|路线对照|文献明确指出的局限|待验证的开放问题|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
+    topic: /^(知识概览|核心知识点?|本库研究概述|核心研究问题|技术路线与代表论文|路线对照|论文路线对照|文献明确指出的局限|待验证的开放问题|研究方向分类|相关论文|代表论文|Overview|Research Directions|Related Papers|Representative Papers)$/i,
   };
   const compact = ["standard", "focused"].includes(granularity) && primary[type];
   const body = String(markdown || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
   const matches = [...body.matchAll(/^##\s+(.+)$/gm)];
-  if (!matches.length) return renderMarkdown(body, true, "wiki");
+  if (!matches.length) return renderMarkdown(body, citations, "wiki");
   return matches.map((match, index) => {
     const name = match[1].trim();
     const start = match.index + match[0].length;
     const end = matches[index + 1]?.index ?? body.length;
     const section = body.slice(start, end).trim();
-    const content = renderMarkdown(section, true, "wiki");
+    const content = renderMarkdown(section, citations, "wiki");
     const supplementary = /^(更多已核对知识|原文摘要|字段级出处|原文来源|来源证据|证据说明|关键词)/.test(name);
     return supplementary || (compact && !primary[type].test(name))
       ? `<details class="wiki-supplement"><summary>${escapeHTML(name)}</summary><div class="prose">${content}</div></details>`
@@ -1117,7 +1216,7 @@ function paperSectionTab(name, parent = "") {
 }
 
 // Every heading lands in exactly one tab; unrecognised headings stay in the overview.
-function renderPaperTabs(markdown, granularity = "standard") {
+function renderPaperTabs(markdown, granularity = "standard", citations = []) {
   const body = String(markdown || "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
   const groups = Object.fromEntries(paperTabs.map(([key]) => [key, []]));
   const headings = [...body.matchAll(/^##\s+(.+)$/gm)];
@@ -1134,7 +1233,7 @@ function renderPaperTabs(markdown, granularity = "standard") {
       groups[paperSectionTab(part[1].trim(), name)].push(`## ${name} · ${part[1].trim()}\n${text}`);
     });
   });
-  return Object.fromEntries(paperTabs.map(([key]) => [key, groups[key].length ? renderWikiReading(groups[key].join("\n\n"), "paper", granularity) : ""]));
+  return Object.fromEntries(paperTabs.map(([key]) => [key, groups[key].length ? renderWikiReading(groups[key].join("\n\n"), "paper", granularity, citations) : ""]));
 }
 
 function sourceFileURL(source) {
@@ -1228,7 +1327,7 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
     const relatedCards = (page.related || []).map((item) => `<button class="source-card" type="button" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}"><strong>${escapeHTML(item.title)}</strong><br>${escapeHTML(item.type)} · score ${Number(item.score || 0).toFixed(1)}</button>`).join("");
     const backlinks = (page.backlinks || []).map((item) => `<button class="inline-link" data-related-page="${item.id}" data-related-title="${escapeHTML(item.title)}">↶ ${escapeHTML(item.title)}</button>`).join("");
     const displayTitle = page.display_title || page.title;
-    const sourceCount = wikiSourceCount(page.sources || []);
+    const sourceCount = page.source_count || wikiSourceCount(page.sources || []);
     const forceRefine = page.refinement_status === "current";
     const synthesisName = page.type === "topic" && state.modelConfigured && sourceCount >= 2 ? "跨论文综述" : "知识综合";
     const refineLabel = forceRefine ? `重新生成${synthesisName}（调用模型）` : `生成${synthesisName}`;
@@ -1238,21 +1337,22 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
       <header class="wiki-reading-header">
         <div class="wiki-header-top">
           <button class="secondary" id="wiki-back" type="button" aria-label="返回上一页">← 返回</button>
-          <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源 · ${(page.sources || []).length} 个引用条目</p>
+          <p class="eyebrow">${escapeHTML(wikiTypeLabels[page.type] || page.type)} · ${sourceCount} 篇来源${Number.isInteger(page.supported_claim_count) ? " · " + page.supported_claim_count + " 条已核验论断" : ""}</p>
         </div>
         <h2>${escapeHTML(displayTitle)}</h2>
         ${nativeTitle}
         ${page.refined_items ? '<p class="wiki-original-title">文献综合解读 · 引用编号可定位到原文</p>' : ""}
         ${page.refinement_status === "outdated" ? '<p class="wiki-original-title">来源或综合配置已变化，可重新生成本页综合。</p>' : ""}
         ${paper ? paperModeSwitch() : ""}
-        <p class="wiki-reading-question">${escapeHTML(wikiQuestions[page.type] || "阅读并核对相关知识")}</p>
         <div class="wiki-reading-actions">
         <button class="secondary" id="wiki-to-graph" type="button">在图谱中定位 ↗</button>
         ${sourceCount ? `<button class="secondary" id="wiki-to-ask" type="button">${paper ? "针对本篇论文提问" : "用本页来源论文提问"}</button>` : ''}
-        ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button><button class="secondary" id="wiki-paper-document" type="button">资料详情与更多操作</button>' : ""}
+        ${paper ? '<button class="secondary" id="wiki-paper-note" type="button">＋ 写本篇研究笔记</button>' : ""}
+        <details class="wiki-more-actions"><summary>更多操作</summary><div>
+        ${paper ? '<button class="secondary" id="wiki-paper-document" type="button">资料详情</button>' : ""}
         ${["paper","method","dataset","topic"].includes(page.type) && state.modelConfigured ? '<button type="button" class="secondary" id="wiki-refine">' + refineLabel + '</button>' : ""}
         ${["method","dataset","topic"].includes(page.type) ? '<button type="button" class="secondary" id="wiki-knowledge-preview">预览知识更新</button><button type="button" class="secondary" id="wiki-history-open">知识版本历史</button>' : ""}
-        </div>
+        </div></details></div>
       </header>`;
     const notes = page.stable_id ? `<details class="wiki-supplement" id="wiki-related-notes"${paper ? " open" : ""}><summary>相关研究笔记</summary><div aria-live="polite"></div></details>` : "";
     const trailer = `
@@ -1269,13 +1369,14 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
         <p class="wiki-location">${escapeHTML(page.path)}</p>
         <pre class="markdown">${escapeHTML(page.content)}</pre>
       </details>`;
+    const readingPage = wikiReadingPage(page);
     setPaperShell(paper && state.wiki.paperMode === "compare");
-    root.innerHTML = paper ? paperReaderMarkup(page, header, notes, trailer) : `${header}
+    root.innerHTML = paper ? paperReaderMarkup(readingPage, header, notes, trailer) : `${header}
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
       <section id="wiki-history-panel" hidden aria-live="polite"></section>
       <div id="wiki-experiments"></div>
       ${notes}
-      <article class="wiki-reading-body">${renderWikiReading(page.content, page.type, page.extraction_granularity)}</article>
+      <article class="wiki-reading-body">${renderWikiReading(readingPage.content, page.type, page.extraction_granularity, page.wiki_citation_indices)}</article>
       ${trailer}`;
     if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
     const notesPanel = $("#wiki-related-notes", root);
@@ -1363,6 +1464,13 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
   }
 }
 
+function wikiReadingPage(page) {
+  // Only the compiler-owned prefix may issue citations. Notes may contain
+  // pasted Markdown copied from the generated page.
+  return {...page, content: String(page.content || "").replace(/(?:<!-- user-notes:start -->|\n## 我的笔记)[\s\S]*$/,
+    notes => notes.replaceAll("](#rw-evidence)", "]"))};
+}
+
 function paperModeSwitch() {
   const mode = state.wiki.paperMode === "compare" ? "compare" : "knowledge";
   return `<div class="paper-mode-switch" role="group" aria-label="阅读模式">${[["knowledge", "知识阅读"], ["compare", "原文对照"]]
@@ -1376,7 +1484,7 @@ function setPaperShell(compare) {
 }
 
 function paperReaderMarkup(page, header, notes, trailer) {
-  const tabs = renderPaperTabs(page.content, page.extraction_granularity);
+  const tabs = renderPaperTabs(page.content, page.extraction_granularity, page.wiki_citation_indices);
   const current = paperTabs.some(([key]) => key === state.wiki.paperTab) ? state.wiki.paperTab : "overview";
   const empty = '<p class="muted paper-tab-empty">本篇 Wiki 暂无这一栏的内容。</p>';
   const panel = (key, body) => `<section class="paper-tab-panel" id="paper-tab-${key}" role="tabpanel" aria-labelledby="paper-tab-button-${key}"${key === current ? "" : " hidden"}>${body}</section>`;
@@ -4027,7 +4135,8 @@ function graphWikiPreview(page) {
   const sections=[];
   for(const heading of headings[page.type]||[]){
     const paragraph=(section(pending?.[1]||"",heading).split(/\n\s*\n/).find(p=>p&&!/^\*\*.+\*\*$/.test(p))||"")
-      .replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/\s+/g," ").trim();
+      .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => label || target)
+      .replace(/\[(\d+)\]\(#rw-evidence\)/g, "[$1]").replace(/\s+/g," ").trim();
     if(paragraph&&!/^(?:尚无|暂无|尚未|未提取)/.test(paragraph)){
       const sourceType=/(?:^|\n)(?:综合知识|本库文献综合) · 已逐项核对所引原文。/.test(pending[1])?"Wiki 综合":"待核验解读";
       sections.push('<section class="map-reading-section"><h4>'+escapeHTML(heading)+' <small>'+sourceType+'</small></h4><p>'+escapeHTML(paragraph.length>260?paragraph.slice(0,259)+"…":paragraph)+'</p></section>');
@@ -4619,6 +4728,9 @@ function bindEvents() {
     state.documentPage = 1;
     window.clearTimeout(documentSearchTimer);
     documentSearchTimer = window.setTimeout(loadDocuments, 250);
+  });
+  $("#wiki-directory-toggle").addEventListener("click", event => {
+    setWikiDirectoryExpanded(event.currentTarget.getAttribute("aria-expanded") !== "true");
   });
   $("#wiki-search").addEventListener("input", () => {
     state.wiki.linkedSearch = false;
