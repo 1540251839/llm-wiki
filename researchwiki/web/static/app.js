@@ -4534,7 +4534,7 @@ function bindEvents() {
     $("#ask-history-body").hidden = collapsed;
   });
   $("#new-question").addEventListener("click", () => { if (state.askController) return toast("请先停止当前回答"); state.askConversation = ""; state.askAnchor = ""; state.askSources.clear(); globalThis.ResearchAskMaterials?.restore(); showResearchProgress({}); $("#ask-policy").value = state.health?.qa?.answer_policy || "augmented"; delete $("#ask-policy").dataset.changed; $("#ask-mode").textContent = ""; drawPaperScope(); $("#ask-input").value = ""; $("#ask-input").focus(); $("#ask-question").classList.add("hidden"); $("#ask-phases").innerHTML = ""; $("#ask-result").className = "answer empty-state"; $("#ask-result").textContent = "开始一个新的研究问题。"; $("#ask-evidence-list").innerHTML = '<div class="empty-state">下一次检索的证据会显示在这里。</div>'; $("#evidence-count").textContent = "0"; state.currentAnswer = null; renderAskHistory(); });
-  $('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
+  $$('[data-question]').forEach((button) => button.addEventListener("click", () => { $("#ask-input").value = button.dataset.question; $("#ask-input").focus(); }));
   $("#refresh-reviews").addEventListener("click", loadReviews);
   $("#graph-search").addEventListener("input", renderGraph);
   $("#graph-global").addEventListener("click",()=>{
