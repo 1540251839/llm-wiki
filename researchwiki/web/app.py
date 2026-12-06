@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 import hashlib
 import json
 import logging
+import mimetypes
 import re
 import threading
 from urllib.parse import urlparse, urlencode
@@ -421,6 +422,9 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     if STATIC_ROOT.exists():
+        # ES modules require a JavaScript MIME type, even on Windows hosts
+        # whose registry maps .mjs to text/plain.
+        mimetypes.add_type("text/javascript", ".mjs", strict=True)
         app.mount("/assets", StaticFiles(directory=str(STATIC_ROOT)), name="assets")
 
     def health_payload() -> Dict[str, Any]:
