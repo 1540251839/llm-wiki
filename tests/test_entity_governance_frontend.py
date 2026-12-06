@@ -90,7 +90,36 @@ assert(element('#entity-candidate-list').innerHTML.includes('相似度 91% · �
 assert(element('#entity-candidate-list').innerHTML.includes('核对方法变体'));
 assert(element('#entity-group-list').innerHTML.includes('Greedy Coordinate Gradient'));
 assert(element('#entity-operation-history').innerHTML.includes('data-entity-undo="operation-1"'));
-assert(element('#entity-governance-status').textContent.includes('没有自动合并'));
+assert(element('#entity-governance-status').textContent.includes('当前范围没有自动合并记录'));
+""")
+
+
+def test_automatic_merges_display_proof_and_one_click_split_sends_revision():
+    run_js(r"""
+const row = {type:"dataset",from_id:"dataset:left",to_id:"dataset:right",
+  from_name:"MHC",to_name:"Multilingual HateCheck",reason:"原文明确给出别名 <example>",
+  evidence:[{source_id:"a".repeat(64),source_title:"Example",page_number:8,char_start:12,char_end:37}]};
+governance.auto_merges=[row];
+await sandbox.loadEntityGovernance();
+assert.equal(requests.length, 1);
+const markup = element('#entity-auto-list').innerHTML;
+assert(markup.includes('MHC → Multilingual HateCheck'));
+assert(markup.includes('&lt;example&gt;'));
+assert(markup.includes('/#wiki/paper%3A'+'a'.repeat(64)+'?page=8&start=12&end=37'));
+assert(markup.includes('恢复独立'));
+assert(element('#entity-governance-status').textContent.includes('已自动合并 1 组'));
+override = path => {
+  if (path === '/api/entities/separate-automatic') {governance.auto_merges=[]; return {ok:true};}
+  return governance;
+};
+await sandbox.separateAutomaticEntities(row);
+const split = requests.find(item=>item.path === '/api/entities/separate-automatic');
+assert.equal(split.options.method,'POST');
+assert.deepEqual(JSON.parse(split.options.body),{from_id:'dataset:left',to_id:'dataset:right',revision:'revision-1'});
+assert.equal(overviewLoads,1);
+assert(element('#entity-governance-status').textContent.includes('已恢复独立'));
+await sandbox.separateAutomaticEntities(row);
+assert.equal(requests.filter(item=>item.path === '/api/entities/separate-automatic').length, 1);
 """)
 
 

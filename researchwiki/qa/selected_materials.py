@@ -7,6 +7,7 @@ from contextlib import closing
 
 from ..index.database import Database
 from ..notes import get_note
+from ..wiki.markup import compiler_plain_text
 
 
 def _excerpt(text):
@@ -31,7 +32,7 @@ def resolve_materials(config, wiki_keys, note_ids, source_ids, get_wiki_page):
                 raise ValueError("Wiki 索引已更新，请重新选择辅助页面")
             owners = {ref["source_id"] for ref in page["sources"] if ref.get("source_id")}
             body = page["content"] if scope is None or (owners and owners <= scope) else ""
-            records.append(("wiki_overview", page.get("display_title") or page["title"], body))
+            records.append(("wiki_overview", page.get("display_title") or page["title"], compiler_plain_text(body)))
         for key in dict.fromkeys(note_ids):
             note = get_note(db, key)
             if not note:

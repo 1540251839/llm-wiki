@@ -62,7 +62,7 @@ def test_wiki_groups_pending_notes_without_promoting_relations(monkeypatch):
     monkeypatch.setattr(applications, "current_details", lambda *args: [
         ({"field": "principle", "text": "显式建模几何关系"}, "[原文第 2 页](/api/evidence)")])
     rendered = "\n".join(applications.render_studies(spec, None, str))
-    assert "### [[Example Paper]]" in rendered
+    assert "### [[paper:source|Example Paper]]" in rendered
     assert "相关文献 · 关系类型待核验" in rendered
     assert "阅读解读（待核验）" in rendered
     assert "基本原理：显式建模几何关系" in rendered

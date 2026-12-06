@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .retrieval import factual_text
 from ..wiki.manager import parse_frontmatter
+from ..wiki.markup import compiler_plain_text
 
 
 def _int_config(config: Dict[str, Any], key: str, default: int, minimum: int, maximum: int) -> int:
@@ -37,6 +38,8 @@ def assemble_context(question: str, results: List[Dict[str, Any]],
             content = factual_text(content)
         if parse_frontmatter(content).get("verification_status") == "no_supported_claims":
             continue
+        if kind == "wiki_excerpt":
+            content = compiler_plain_text(content)
         if kind == "supported_claim" and item.get("verification_status") != "supported":
             continue
         owners = {span.get("source_id") for span in (item.get("sources") or [])}

@@ -1,4 +1,4 @@
-"""Conservative entity identity: explicit aliases, never similarity matching."""
+"""Typed identities, reviewed aliases and reproducible compiler redirects."""
 from __future__ import annotations
 
 import hashlib
@@ -232,6 +232,9 @@ class EntityRegistry:
         registry._paper_policy_ids = policy_ids
         registry._paper_rejections = {key for key, value in policy.get("decisions", {}).items()
                                       if isinstance(value, dict) and value.get("status") == "rejected"}
+        for event in policy.get("history", []):
+            if event.get("action") == "merge" and event.get("undone_by") and event.get("left_id") and event.get("right_id"):
+                registry._paper_rejections.add(_identity_pair(event["left_id"], event["right_id"]))
         for item in records:
             identity = item["canonical_id"]
             if identity in registry._redirect_ids:
@@ -362,6 +365,53 @@ class EntityRegistry:
     def records(self) -> List[Dict[str, Any]]:
         return [self._seen[key] for key in sorted(self._seen)]
 
+    def permits_auto_pair(self, first: str, second: str) -> bool:
+        """A manual separation also applies to aliases of either identity."""
+        if not self._paper_rejections:
+            return True
+        left, right = {first}, {second}
+        for old in self._redirect_ids:
+            target = self.resolve_id(old)
+            if target == first:
+                left.add(old)
+            elif target == second:
+                right.add(old)
+        return all(_identity_pair(a, b) not in self._paper_rejections for a in left for b in right)
+
+    def apply_auto_redirect(self, row: Dict[str, Any]) -> bool:
+        """Unify lookups for a projected pair without editing the reviewed policy."""
+        kind = row.get("type")
+        source, target = self._declared.get(row.get("from_id")), self._declared.get(row.get("to_id"))
+        if not source or not target or kind != source["type"] or kind != target["type"] or source is target:
+            return False
+        old_id, new_id = source["canonical_id"], target["canonical_id"]
+        if not self.permits_auto_pair(old_id, new_id):
+            return False
+        target["aliases"] = list(dict.fromkeys([*target["aliases"], *source["aliases"]]))
+        for lookup in (self._lookup, self._exact_lookup):
+            for key, value in lookup.items():
+                if value is source:
+                    lookup[key] = target
+        for alias in source["aliases"]:
+            key = (kind, entity_match_key(alias))
+            if key in self._ambiguous and all(
+                value is target for (k, s), value in self._exact_lookup.items()
+                if k == kind and entity_match_key(s) == key[1]
+            ):
+                self._ambiguous.remove(key)
+                self._lookup[key] = target
+        self._redirect_ids[old_id] = new_id
+        self.redirects.append(dict(row))
+        del self._declared[old_id]
+        if self._seen.pop(old_id, None):
+            self._seen[new_id] = target
+        return True
+
+
+def _identity_pair(first, second):
+    wire = json.dumps(sorted([first, second]), ensure_ascii=False, separators=(",", ":"))
+    return "pair:" + hashlib.sha256(wire.encode()).hexdigest()[:24]
+
 
 def canonical_entity(kind: str, name: str) -> Dict[str, Any]:
     """Historical source-verification aliases, intentionally not local policy.
@@ -392,7 +442,7 @@ def registry_from_policy(policy: Dict[str, Any]) -> EntityRegistry:
     return EntityRegistry._from_validated_policy(validate_entity_policy(policy))
 
 
-def load_entity_registry(root: Path, wiki_root: Optional[Path] = None) -> EntityRegistry:
+def load_entity_registry(root: Path, wiki_root: Optional[Path] = None, *, include_automatic: bool = True) -> EntityRegistry:
     """Read the administrative policy fail-closed, without creating any file."""
     path = Path(root) / "data" / "entity_governance.json"
     if path.exists():
@@ -421,9 +471,18 @@ def load_entity_registry(root: Path, wiki_root: Optional[Path] = None) -> Entity
         policy_ids.update(item.get("from_id") for item in policy.get("redirects", []) if isinstance(item, dict))
     active_ids = {item["id"] for item in manifest.get("pages", [])
                   if isinstance(item, dict) and isinstance(item.get("id"), str)}
-    for record in manifest.get("entities", []):
+    # Recompute from individual names on compilation. Otherwise yesterday's
+    # inferred alias could become its own proof when a paper changes.
+    automatic = [row for row in manifest.get("auto_merges", []) if isinstance(row, dict)]
+    participating = {row.get(key) for row in automatic for key in ("from_id", "to_id")}
+    originals = [row for row in manifest.get("auto_merge_inputs", [])
+                 if isinstance(row, dict) and row.get("canonical_id") in participating]
+    records = [row for row in manifest.get("entities", [])
+               if isinstance(row, dict) and row.get("canonical_id") not in participating]
+    seed_ids = active_ids | participating
+    for record in [*records, *originals]:
         if (not isinstance(record, dict) or not isinstance(record.get("canonical_id"), str)
-                or record.get("canonical_id") not in active_ids):
+                or record.get("canonical_id") not in seed_ids):
             continue
         kind, name, identity = record.get("type"), record.get("name"), record.get("canonical_id")
         if identity in policy_ids:
@@ -439,4 +498,7 @@ def load_entity_registry(root: Path, wiki_root: Optional[Path] = None) -> Entity
         except ValueError:
             continue
         registry.seed_identity(record)
+    if include_automatic:
+        for row in automatic:
+            registry.apply_auto_redirect(row)
     return registry

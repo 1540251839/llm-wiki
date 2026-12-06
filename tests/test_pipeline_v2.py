@@ -104,8 +104,8 @@ class ResearchWikiPipelineV2Test(unittest.TestCase):
             method_path = root / "wiki" / "methods" / "Shared-Method.md"
             self.assertTrue(method_path.exists())
             method_content = method_path.read_text(encoding="utf-8")
-            self.assertNotIn("[[First Traceable Study]]", method_content)
-            self.assertIn("[[Second Traceable Study]]", method_content)
+            self.assertNotIn(f"[[paper:{first_id}|First Traceable Study]]", method_content)
+            self.assertIn(f"[[paper:{second_id}|Second Traceable Study]]", method_content)
             method_front = parse_frontmatter(method_content)
             self.assertEqual(method_front["sources"], [second_id])
 

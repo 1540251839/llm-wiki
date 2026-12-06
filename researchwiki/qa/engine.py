@@ -16,6 +16,7 @@ from .method_relevance import handling_passages, handling_target
 from .verification import CITATION, answer_body, is_evidence_gap, located_span, normalize_answer_citations, verify_answer
 from .retrieval import STOPWORDS, factual_text, query_terms
 from ..wiki.manager import normalize_name, parse_frontmatter
+from ..wiki.markup import compiler_plain_text
 
 
 LOGGER = logging.getLogger(__name__)
@@ -134,7 +135,9 @@ def _wiki_sentences(content, compiled):
             continue
         text = re.sub(r"^[-*>]\s*", "", text)
         if compiled:
-            text = re.sub(r"\s*\[\d+\]\s*$", "", text)
+            if "](#rw-evidence)" not in text:
+                text = re.sub(r"\s*\[\d+\]\s*$", "", text)
+            text = compiler_plain_text(text)
         for sentence in re.split(r"(?<=[。！？])|(?<=[.!?])\s+", text):
             if sentence.strip():
                 yield heading, sentence

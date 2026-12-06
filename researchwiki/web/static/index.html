@@ -8,7 +8,7 @@
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%236ea8ff'/%3E%3Ctext x='32' y='40' text-anchor='middle' font-family='sans-serif' font-size='22' font-weight='700' fill='white'%3ERW%3C/text%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/assets/styles.css?v=20261203-reading" />
     <link rel="stylesheet" href="/assets/graph-reading.css?v=20261203-explore" />
-    <link rel="stylesheet" href="/assets/workbench.css?v=20261206-ask-shortcuts" />
+    <link rel="stylesheet" href="/assets/workbench.css?v=20261206-wiki-reader" />
   </head>
   <body>
     <div class="shell">
@@ -134,8 +134,8 @@
         <section class="view" id="view-wiki">
           <div class="split-layout">
             <article class="panel list-pane">
-              <div class="section-head"><div><h3>知识目录</h3><p class="section-subtitle">按知识类型浏览</p></div><span id="wiki-count" class="truth-label">—</span></div>
-              <button class="secondary entity-review-entry" data-jump="entities" type="button">实体去重审核 ↗</button>
+              <div class="section-head wiki-directory-head"><h3>知识目录</h3><span id="wiki-count" class="truth-label">—</span><button type="button" class="secondary" id="wiki-directory-toggle" aria-expanded="false" aria-controls="wiki-directory-body">展开目录</button></div>
+              <div id="wiki-directory-body">
               <label class="search-field"><span aria-hidden="true">⌕</span><input id="wiki-search" type="search" aria-label="搜索 Wiki 标题" placeholder="搜索 Wiki 标题" /></label>
               <div class="wiki-type-tabs" role="group" aria-label="选择 Wiki 页面类型">
                 <button type="button" class="wiki-type-tab active" data-wiki-type="" aria-pressed="true">全部</button>
@@ -145,10 +145,11 @@
                 <button type="button" class="wiki-type-tab" data-wiki-type="dataset" aria-pressed="false">数据集</button>
               </div>
               <select id="wiki-type-filter" class="hidden" aria-label="Wiki 页面类型"><option value="">全部</option><option value="paper">论文</option><option value="topic">主题</option><option value="method">方法</option><option value="dataset">数据集</option></select>
-              <p class="wiki-guide" id="wiki-guide">论文解读：读懂一篇论文；研究主题：了解方向；研究方法：理解原理；数据集：了解任务与使用情况。</p>
               <div id="wiki-list" class="wiki-list"></div>
+              <button class="secondary entity-review-entry" data-jump="entities" type="button">实体去重审核 ↗</button>
+              </div>
             </article>
-            <article class="panel detail-pane" id="wiki-detail">
+            <article class="panel detail-pane" id="wiki-detail" tabindex="-1">
               <div class="empty-state" role="status">正在读取知识页…</div>
             </article>
           </div>
@@ -343,7 +344,7 @@
 
         <section class="view" id="view-entities">
           <div class="panel entity-governance-intro">
-            <div><p class="eyebrow">ENTITY GOVERNANCE</p><h3>让不同写法回到同一个知识对象</h3><p>相似度只用于发现候选，不代表同一实体的概率。检查定义、版本和原文，再决定合并或保持独立。</p></div>
+            <div><p class="eyebrow">ENTITY GOVERNANCE</p><h3>实体与别名</h3><p>编译 Wiki 时自动归并明确属于同一实体的写法。你可以查看归并依据、恢复独立页面，或核对有歧义的候选。</p></div>
             <button type="button" class="secondary" data-jump="wiki">返回 Wiki</button>
           </div>
           <div class="notice">审核完全离线，不调用模型。合并只整理知识对象、别名和连接，不会把原文摘录变成已支持论断，也不会改变研究结论或审核状态。</div>
@@ -353,9 +354,10 @@
             <button class="secondary" type="submit" id="entity-refresh">刷新候选</button>
           </form>
           <p class="entity-governance-status" id="entity-governance-status" role="status" aria-live="polite">正在读取实体治理状态…</p>
+          <details class="advanced-details entity-alias-catalog"><summary>最近编译的自动合并 <span id="entity-auto-count"></span></summary><div id="entity-auto-list"></div></details>
           <div class="entity-governance-layout">
             <article class="panel entity-candidate-pane"><div class="section-head"><div><p class="eyebrow">POSSIBLE DUPLICATES</p><h3>疑似重复</h3></div><span class="truth-label" id="entity-candidate-count">—</span></div><div id="entity-candidate-list"></div></article>
-            <article class="panel entity-review-pane" id="entity-review-detail"><div class="empty-state"><strong>先比较，再合并</strong><p>选择左侧候选，查看两侧来源和定义。没有原文依据时应保持独立。</p></div></article>
+            <article class="panel entity-review-pane" id="entity-review-detail"><div class="empty-state"><strong>核对疑似重复实体</strong><p>选择左侧候选，比较两侧定义和来源。</p></div></article>
           </div>
           <details class="advanced-details entity-alias-catalog"><summary>已登记的实体与别名 <span id="entity-group-count"></span></summary><div id="entity-group-list"></div></details>
           <article class="panel entity-history-pane"><div class="section-head"><div><p class="eyebrow">RECOVERABLE CHANGES</p><h3>合并与审核记录</h3></div><small>只允许回滚仍满足安全条件的记录</small></div><div id="entity-operation-history"></div><div id="entity-undo-confirmation" aria-live="polite"></div></article>
@@ -510,6 +512,6 @@
   <script src="/assets/reading-selection.js?v=20261206-ask-shortcuts" defer></script>
   <script src="/assets/paper-reader.js?v=20261206-floating" defer></script>
   <script src="/assets/wiki-history.js?v=20261130-evidence" defer></script>
-  <script src="/assets/app.js?v=20261206-floating" defer></script>
+  <script src="/assets/app.js?v=20261206-wiki-reader" defer></script>
   </body>
 </html>

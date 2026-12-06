@@ -297,7 +297,7 @@ def test_new_application_reuses_valid_prior_method_article_and_updates_studies(t
     page = next(p for p in svc.manifest()["pages"] if p["id"] == key)
     assert page["refinement_status"] == "incremental" and page["article_sources"] == [first.source_hash]
     body = (tmp_path/page["path"]).read_text()
-    assert "[[Application Study]] · 采用方法" in body and "已核对的 1 篇" in body
+    assert f"[[paper:{added.source_hash}|Application Study]] · 采用方法" in body and "已核对的 1 篇" in body
     assert svc.inventory()["input_digest"] == svc.manifest()["input_digest"]
 
     # A genuine new mechanism must not get mistaken for another ordinary application.

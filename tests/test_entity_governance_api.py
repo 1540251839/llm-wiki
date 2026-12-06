@@ -1,6 +1,7 @@
 """Offline entity-governance API acceptance against isolated, disposable data."""
 
 import hashlib
+import re
 import json
 from unittest.mock import patch
 
@@ -149,7 +150,8 @@ def indexed_snapshot(workspace):
 
 def immutable_paper_pages(workspace):
     # Identity governance may redirect navigation links, never rewrite paper prose.
-    return {page["path"]: (workspace["root"] / page["path"]).read_bytes().replace(b"[[GCG attack]]", b"[[GCG]]")
+    return {page["path"]: re.sub(rb"\[\[method:[a-f0-9]{16}\|GCG(?: attack)?\]\]", b"[[GCG]]",
+                                 (workspace["root"] / page["path"]).read_bytes())
             for page in CompilationService(workspace["config"]).manifest()["pages"] if page["type"] == "paper"}
 
 
@@ -417,3 +419,55 @@ def test_entity_mutations_require_explicit_local_same_origin_write(workspace, he
     assert wiki_snapshot(workspace) == before
     assert protected_files(workspace) == facts
     assert indexed_snapshot(workspace) == indexed
+
+
+def test_compilation_merges_similar_names_from_different_papers_and_remembers_a_split(tmp_path, monkeypatch):
+    for key in NO_KEYS:
+        monkeypatch.setenv(key, "")
+    config = load_config(tmp_path)
+    initialize(config)
+    short = "Bilateral Multimodal Fusion"
+    expanded = short + " (BMF)"
+    ids = [add_source(config, "Fusion Study Alpha", short),
+           add_source(config, "Fusion Study Beta", expanded),
+           add_source(config, "Fusion Study Gamma", short + " v2")]
+    compiler = CompilationService(config)
+    # Reproduce an existing library produced by the previous compiler.
+    with patch("researchwiki.compilation.project_automatic_merges", return_value=([], [])):
+        assert compiler.run()["status"] == "succeeded"
+        rebuild(config)
+    old = next(p for p in compiler.manifest()["pages"] if p["title"] == expanded)
+    old_path = tmp_path / old["path"]
+    old_path.write_text(old_path.read_text().replace(NOTE_START, NOTE_START + "\nFusion annotation"))
+    claims = {sid: (tmp_path / "data/claims" / (sid + ".json")).read_bytes() for sid in ids}
+    preview = compiler.inventory()
+    assert len(preview["auto_merges"]) == 1
+    assert len([p for p in compiler.manifest()["pages"] if p["type"] == "method"]) == 3
+    applied = compiler.run()
+    assert applied["status"] == "succeeded"
+    merge, = applied["auto_merges"]
+    assert merge["from_id"] == old["id"] and merge["from_page_id"]
+    stats = rebuild(config)
+    assert stats.get("compiled_pages_paused", 0) == 0
+    pages = [p for p in compiler.manifest()["pages"] if p["type"] == "method"]
+    assert {p["title"] for p in pages} == {short, short + " v2"}
+    canonical = next(p for p in pages if p["title"] == short)
+    assert set(canonical["sources"]) == set(ids[:2])
+    assert (tmp_path / canonical["path"]).read_text().count("Fusion annotation") == 1
+    assert compiler.run()["input_digest"] == applied["input_digest"]
+    from researchwiki.wiki.governance import EntityGovernanceService
+    service = EntityGovernanceService(config)
+    assert service.separate_automatic(merge["from_id"], merge["to_id"], 0)["status"] == "applied"
+    assert not compiler.run()["auto_merges"]
+    names = {p["title"] for p in compiler.manifest()["pages"] if p["type"] == "method"}
+    assert names == {short, expanded, short + " v2"}
+    db = Database(config.db_path)
+    try:
+        restored_id = service.redirect_page_id(merge["from_page_id"], db)
+        assert db.get_wiki_page(restored_id)["stable_id"] == merge["from_id"]
+    finally:
+        db.close()
+    action = service.policy()["history"][-1]
+    service.undo(action["id"], 1, True)
+    assert compiler.inventory()["auto_merges"]
+    assert all((tmp_path / "data/claims" / (sid + ".json")).read_bytes() == raw for sid, raw in claims.items())

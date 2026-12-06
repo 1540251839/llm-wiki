@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ..wiki.manager import WikiManager, normalize_name, parse_frontmatter, wiki_links
+from ..wiki.markup import compiler_plain_text
 from .source_text import source_chunks, chunk_settings, chunker_identity
 
 
@@ -1499,7 +1500,10 @@ class Database:
                FROM papers p LEFT JOIN sources s ON s.id=p.id
                WHERE p.status<>'DELETED' AND COALESCE(s.deleted_at,'')=''"""
         )]
-        source_by_title = {str(row["title"]).casefold(): str(row["id"]) for row in source_rows}
+        paper_titles: Dict[str, set] = {}
+        for row in source_rows:
+            paper_titles.setdefault(str(row["title"]).casefold(), set()).add(str(row["id"]))
+        source_by_title = {title: next(iter(ids)) for title, ids in paper_titles.items() if len(ids) == 1}
         source_by_path: Dict[str, str] = {}
         source_paths: Dict[str, str] = {}
         for row in source_rows:
@@ -1578,10 +1582,13 @@ class Database:
                 if matched:
                     declared_sources.append(matched)
             title_source = source_by_title.get(title.casefold())
-            if page_type == "paper" and title_source:
+            if page_type == "paper" and not declared_sources and title_source:
                 declared_sources.append(title_source)
             for linked_title in wiki_links(content):
-                linked_source = source_by_title.get(linked_title.casefold())
+                if re.fullmatch(r"paper:[0-9a-f]{64}", linked_title):
+                    linked_source = linked_title[6:] if linked_title[6:] in source_paths else None
+                else:
+                    linked_source = source_by_title.get(linked_title.casefold())
                 if linked_source:
                     declared_sources.append(linked_source)
             for source_id in dict.fromkeys(value for value in declared_sources if value):
@@ -1596,7 +1603,8 @@ class Database:
             fts_missing = self.fts_available and not self.conn.execute("SELECT 1 FROM wiki_fts WHERE page_id=?", (page_id,)).fetchone()
             if self.fts_available and (changed or fts_missing):
                 self.conn.execute("DELETE FROM wiki_fts WHERE page_id=?", (page_id,))
-                self.conn.execute("INSERT INTO wiki_fts(title,type,path,content,page_id) VALUES(?,?,?,?,?)", (title, page_type, str(path), content, page_id))
+                self.conn.execute("INSERT INTO wiki_fts(title,type,path,content,page_id) VALUES(?,?,?,?,?)",
+                                  (title, page_type, str(path), compiler_plain_text(content), page_id))
         stale_paths = set(existing) - set(page_ids)
         for stale in stale_paths:
             page_id = int(existing[stale]["id"])
@@ -1608,6 +1616,9 @@ class Database:
             if self.fts_available:
                 self.conn.execute("DELETE FROM wiki_fts WHERE page_id=?", (page_id,))
         self._clear_ambiguous_page_ids()
+        stable_targets = {row["stable_id"]: row["id"] for row in self.conn.execute(
+            "SELECT id,stable_id FROM wiki_pages WHERE stable_id IS NOT NULL"
+        )}
         self.conn.execute("DELETE FROM links")
         link_count = 0
         for path, source_id in page_ids.items():
@@ -1616,7 +1627,10 @@ class Database:
                 # An untyped Wiki link cannot distinguish two methods, or a
                 # method and a dataset, sharing a name. Never choose arbitrarily.
                 # A unique canonical title takes precedence over alias matches.
-                targets = title_targets.get(key) or alias_targets.get(key, set())
+                if re.fullmatch(r"paper:[0-9a-f]{64}|(?:method|dataset|topic):[0-9a-f]{16}", target):
+                    targets = {stable_targets[target]} if target in stable_targets else set()
+                else:
+                    targets = title_targets.get(key) or alias_targets.get(key, set())
                 if len(targets) == 1:
                     target_id = next(iter(targets))
                     if target_id != source_id:

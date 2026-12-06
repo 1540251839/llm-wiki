@@ -21,7 +21,7 @@ from ..config import Config
 from ..extraction.metadata_refresh import _TransactionConnection, _snapshot, _restore
 from ..graph import extract_graph
 from ..index.database import Database
-from .entities import empty_entity_policy, validate_entity_policy, registry_from_policy, entity_match_key
+from .entities import empty_entity_policy, validate_entity_policy, load_entity_registry, entity_match_key
 from .entity_candidates import candidates, entity_inventory, entity_evidence, pair_key, pair_fingerprint, hard_variant_conflict, definition_context, formatting_key, _claim_matches, find_candidate
 from .manager import WikiManager, parse_frontmatter, NOTE_START, NOTE_END
 
@@ -70,8 +70,15 @@ class EntityGovernanceService:
     def _materialize(self, policy: Dict[str, Any], inventory: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         result = copy.deepcopy(policy)
         known = {item["canonical_id"] for item in result["groups"]}
+        manifest = CompilationService(self.config).manifest()
+        inputs = {item["canonical_id"]: item for item in manifest.get("auto_merge_inputs", [])}
         for entity in inventory.values():
             if entity["canonical_id"] in known:
+                continue
+            # A separate manual change must not promote inferred aliases to an
+            # administrative decision that survives later disambiguation.
+            if entity["canonical_id"] in inputs:
+                result["groups"].append(dict(inputs[entity["canonical_id"]]))
                 continue
             front = parse_frontmatter((self.config.root / entity["path"]).read_text(encoding="utf-8"))
             group = {key: entity[key] for key in ("type", "canonical_id", "name", "aliases")}
@@ -92,7 +99,11 @@ class EntityGovernanceService:
         groups = [dict(item) for item in inventory.values()
                   if (not kind or item["type"] == kind) and
                   (not query or query.casefold() in " ".join([item["name"], *item["aliases"]]).casefold())]
+        automatic = [row for row in CompilationService(self.config).manifest().get("auto_merges", [])
+                     if (not kind or row["type"] == kind) and
+                     (not query or any(query.casefold() in row[key].casefold() for key in ("from_name", "to_name")))]
         return {"revision": policy["revision"], "candidates": candidates(self.config, policy, limit, query, kind),
+                "auto_merges": automatic,
                 "groups": groups, "history": history, "model_requests": 0}
 
     def detail(self, pair_id: str) -> Dict[str, Any]:
@@ -196,7 +207,8 @@ class EntityGovernanceService:
             source_id = next(value for value in (proposal["left_id"], proposal["right_id"])
                              if value != proposal["target_id"])
             source = inventory[source_id]
-            target["aliases"] = list(dict.fromkeys([*target["aliases"], *source["aliases"], source["name"]]))
+            origin = next(group for group in result["groups"] if group["canonical_id"] == source_id)
+            target["aliases"] = list(dict.fromkeys([*target["aliases"], *origin["aliases"], origin["name"]]))
             result["redirects"].append({"type": source["type"], "from_id": source_id,
                                         "to_id": target["canonical_id"], "from_page_id": source["wiki_page_id"],
                                         "from_path": source["path"]})
@@ -222,6 +234,10 @@ class EntityGovernanceService:
                 raise GovernanceConflict("存在未结束的导入任务，请完成或取消任务后再修改实体身份。")
             if self.policy() != current:
                 raise GovernanceConflict("治理规则在准备期间发生变化，请刷新。")
+            if action == "separate":
+                pairs = CompilationService(self.config, database=db).manifest().get("auto_merges", [])
+                if not any(pair_key(r["from_id"], r["to_id"]) == fields["pair_id"] for r in pairs):
+                    raise GovernanceConflict("自动合并记录在准备期间发生变化，请刷新。")
             snapshot = _snapshot(roots)
             captured = True
             claims_before = {path: json.loads(data) for path, data in snapshot.items()
@@ -302,6 +318,21 @@ class EntityGovernanceService:
         return self._publish(current, proposed, "reject", reason, {"pair_id": pair_id,
                              "label": candidate["left"]["display_name"] + " / " + candidate["right"]["display_name"]}, False, _state(current))
 
+    def separate_automatic(self, from_id: str, to_id: str, revision: int) -> Dict[str, Any]:
+        current = self.policy()
+        self._revision(current, revision)
+        rows = CompilationService(self.config).manifest().get("auto_merges", [])
+        row = next((r for r in rows if r["from_id"] == from_id and r["to_id"] == to_id), None)
+        if row is None:
+            raise GovernanceConflict("这两个实体的自动合并记录已变化，请刷新后再试。")
+        key = pair_key(from_id, to_id)
+        reason = "用户要求这两个实体保持独立。"
+        proposed = copy.deepcopy(current)
+        proposed["decisions"][key] = {"status": "rejected", "reason": reason, "keep_separate": True}
+        fields = {key: row[key] for key in ("from_id", "from_page_id", "from_path") if key in row}
+        fields.update(pair_id=key, label=row["from_name"] + " / " + row["to_name"])
+        return self._publish(current, proposed, "separate", reason, fields, True, _state(current))
+
     def undo(self, operation_id: str, revision: int, confirm: bool, reason: str = "") -> Dict[str, Any]:
         if not confirm:
             raise ValueError("撤销需要明确确认。")
@@ -315,32 +346,33 @@ class EntityGovernanceService:
         # Retain evidence of the operation; do not replace the corpus with an old snapshot.
         next(item for item in proposed["history"] if item["id"] == operation_id)["undone_by"] = "undo@" + str(revision + 1)
         return self._publish(current, proposed, "undo", reason, {"undoes": operation_id, "label": operation.get("label", "")},
-                             operation["action"] in {"merge", "alias"}, _state(current))
+                             operation["action"] in {"merge", "alias", "separate"}, _state(current))
 
     def redirect_page_id(self, old_page_id: int, database: Database) -> int:
-        policy = self.policy()
-        redirect = next((item for item in policy["redirects"] if item.get("from_page_id") == old_page_id), None)
+        # Avoid reading the corpus manifest on the normal active-page path.
+        if database.conn.execute("SELECT 1 FROM wiki_pages WHERE id=?", (old_page_id,)).fetchone():
+            return old_page_id
+        registry = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
+        redirect = next((item for item in registry.redirects if item.get("from_page_id") == old_page_id), None)
         if not redirect:
-            redirect = next((item for item in reversed(policy["history"])
-                             if item.get("action") == "merge" and item.get("from_page_id") == old_page_id), None)
+            redirect = next((item for item in reversed(self.policy()["history"])
+                             if item.get("action") in {"merge", "separate"} and item.get("from_page_id") == old_page_id), None)
         if not redirect:
             return old_page_id
-        target_id = registry_from_policy(policy).resolve_id(redirect["from_id"])
-        manifest = CompilationService(self.config).manifest()
-        target = next((page for page in manifest.get("pages", []) if page["id"] == target_id), None)
-        if target:
-            row = database.conn.execute("SELECT id FROM wiki_pages WHERE path=?", (str(self.config.root / target["path"]),)).fetchone()
-            if row:
-                return int(row[0])
-        return old_page_id
+        target_id = registry.resolve_id(redirect["from_id"])
+        row = database.conn.execute("SELECT id FROM wiki_pages WHERE stable_id=?", (target_id,)).fetchone()
+        return int(row[0]) if row else old_page_id
 
     def redirect_graph_center(self, center: str, database: Database) -> str:
-        for redirect in self.policy()["redirects"]:
+        registry = load_entity_registry(self.config.root, wiki_root=self.config.wiki_root)
+        for redirect in registry.redirects:
             path = redirect.get("from_path", "")
+            if not path:
+                continue
             old = "research:" + hashlib.sha256(path.encode()).hexdigest()[:20]
-            if center == old and redirect.get("from_page_id"):
-                new_id = self.redirect_page_id(redirect["from_page_id"], database)
-                page = database.get_wiki_page(new_id)
+            if center == old:
+                target = registry.resolve_id(redirect["from_id"])
+                page = database.conn.execute("SELECT path FROM wiki_pages WHERE stable_id=?", (target,)).fetchone()
                 if page:
                     relative = Path(page["path"]).relative_to(self.config.root).as_posix()
                     return "research:" + hashlib.sha256(relative.encode()).hexdigest()[:20]

@@ -209,7 +209,10 @@ def current(config, spec):
                     or pages[sid, p][a:b] != ref["evidence_text"]
                 ):
                     return None
-        return record
+        # Older snapshots already carry exact PDF coordinates. Re-check their
+        # ownership when the original uses a longer, separately named dataset.
+        items = [item for item in record["items"] if scoped_item(spec, item, item["refs"])]
+        return {**record, "items": items} if items else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -244,7 +247,7 @@ def prior_method_article(config, spec, previous):
     return (record, sorted(covered)) if record else None
 
 
-def published_evidence_current(config, db, refs):
+def published_evidence_flags(config, db, refs):
     """A previously compiled page may outlive a file or a human Claim decision."""
     from ..graph.retrieval import _live_claims, _same_span
     from ..qa.retrieval import _validated_span
@@ -253,15 +256,20 @@ def published_evidence_current(config, db, refs):
     for ref in refs:
         span = _validated_span(config, db, ref, documents)
         if not span:
-            return False
+            yield False
+            continue
         sid = span["source_id"]
         if ref.get("claim_id"):
             if sid not in claims:
                 claims[sid] = _live_claims(config, sid)
             claim = claims[sid].get(ref["claim_id"], {})
-            if not _same_span(claim.get("evidence"), span):
-                return False
-    return True
+            yield _same_span(claim.get("evidence"), span)
+        else:
+            yield True
+
+
+def published_evidence_current(config, db, refs):
+    return all(published_evidence_flags(config, db, refs))
 
 
 def _source_material(src, claims, spec):
@@ -468,7 +476,23 @@ def wire(v):
     return json.dumps(v, ensure_ascii=False, separators=(",", ":"))
 
 
-def dataset_passages(spans, names):
+def dataset_passages(spans, names, spec=None, *, numeric=False):
+    if spec and spec.get("name_indexes"):
+        passages = []
+        for ref in spans:
+            original = ref["evidence_text"]
+            index = spec["name_indexes"][ref["source_id"]]
+            owners = index.in_text("dataset", original)
+            if spec["id"] not in owners:
+                continue
+            if numeric and len(owners) > 1:
+                # A result in the neighbouring dataset's clause cannot support
+                # this page's size, split or metric. Ambiguous joint values stay out.
+                clauses = re.split(r"[;；。]|(?<=[.!?])\s+|\b(?:whereas|while|and|but)\b|而|但", original, flags=re.I)
+                passages.extend(c for c in clauses if index.in_text("dataset", c) == {spec["id"]})
+            else:
+                passages.append(original)
+        return passages
     patterns = [
         re.compile(r"(?<![a-z0-9])" + re.escape(n) + r"(?![a-z0-9])", re.I)
         for n in names
@@ -479,6 +503,28 @@ def dataset_passages(spans, names):
         for r in spans
         if any(p.search(r["evidence_text"]) for p in patterns)
     ]
+
+
+def scoped_item(spec, item, spans):
+    from .attribution import dataset_statistics, research_limitation
+    if item["field"] == "limitations" and not research_limitation(item["text"]):
+        return False
+    if spec["type"] in {"method", "dataset"} and spec.get("name_indexes"):
+        for sid in {r["source_id"] for r in spans}:
+            index = spec["name_indexes"][sid]
+            if index.needs_role(spec["type"], spec["id"]) and not any(
+                spec["id"] in index.in_text(spec["type"], r["evidence_text"]) for r in spans if r["source_id"] == sid
+            ):
+                return False
+    if spec["type"] != "dataset" or item["field"] not in {"size", "splits", "metrics", "usage", "versions"}:
+        return True
+    if item["field"] == "size" and any(field == "标注一致性" for field, _ in dataset_statistics(item["text"])):
+        return False
+    if not spec.get("name_indexes"):
+        return True
+    numeric = item["field"] in {"size", "splits", "metrics"}
+    originals = dataset_passages(spans, (), spec, numeric=numeric)
+    return bool(originals) and (not numeric or numbers_supported(item["text"], originals))
 
 
 def numbers_supported(statement, quotations):
@@ -639,6 +685,8 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
             if not _numbers(ids, len(refs)) or not set(ids) <= cited:
                 continue
             spans = [refs[n - 1] for n in ids]
+            if not scoped_item(spec, item, spans):
+                continue
             if (
                 statement_support(item["text"], [r["evidence_text"] for r in spans])[0]
                 == "conflict"
@@ -673,7 +721,7 @@ def _draft_and_check(config, spec, llm, inputs, trace=None):
                     if len(owners) != 1:
                         continue
                     names = page_entity_spellings(spec, next(iter(owners)))
-                    scoped = dataset_passages(spans, names)
+                    scoped = dataset_passages(spans, names, spec)
                     if not scoped:
                         continue
                     if item["field"] in {
@@ -878,6 +926,7 @@ def article_highlights(record, kind):
 
 
 def render(record, kind, evidence_count, literal, titles=None):
+    from .markup import evidence_citation
     from .synthesis import digest
 
     spans, numbers = [], {}
@@ -897,9 +946,9 @@ def render(record, kind, evidence_count, literal, titles=None):
                         "ref_id": digest(key),
                     }
                 )
-            indices.append(f"[{numbers[key]}]")
+            indices.append(evidence_citation(numbers[key]))
         text = re.sub(
-            r"[（(]\s*(?:refs?\.?|originals?|证据)\s*[#：:]?\s*\d+(?:\s*[,，、-]\s*\d+)*\s*[)）]|\[\d+\]",
+            r"[（(]\s*(?:refs?\.?|originals?|证据)\s*[#：:]?\s*\d+(?:\s*[,，、-]\s*\d+)*\s*[)）]",
             "",
             literal(row["text"]),
             flags=re.I,
