@@ -2,8 +2,9 @@
 from collections import defaultdict
 from urllib.parse import urlencode
 
-from ..extraction.evidence import DETAIL_FIELDS, clean_reading_text
+from ..extraction.evidence import DETAIL_FIELDS, clean_reading_text, current_detail_span
 from ..extraction.document_knowledge import resolve_paper_entity, name_key, page_entity_spellings
+from ..extraction.paper_fusion import reading_key
 from ..graph.roles import LABELS, claim_endpoints, claim_relations
 from ..parsing.registry import document_parser_identity
 
@@ -26,19 +27,28 @@ def current_details(source, spec, registry=None):
             if not isinstance(name, str) or name_key(name) not in name_keys:
                 continue
         span = row.get("evidence")
-        if not isinstance(span, dict) or span.get("status") != "quote_matched":
+        if not current_detail_span(span, pages, identity):
             continue
-        page, start, end = (span.get(k) for k in ("page", "char_start", "char_end"))
-        if any(type(x) != int for x in (page, start, end)) or page not in pages:
-            continue
-        if (not 0 <= start < end <= len(pages[page]) or pages[page][start:end] != span.get("quote")
-                or any(span.get(k) != v for k, v in identity.items())):
-            continue
+        page, start, end = (span[k] for k in ("page", "char_start", "char_end"))
         text = clean_reading_text(row.get("text"))
         if text:
             query = urlencode({"page": page, "start": start, "end": end, **identity})
             link = f"[原文第 {page} 页](/api/documents/{source.source_id}/evidence?{query})"
             yield {**row, "text": text}, link
+
+
+def grouped_details(source, spec, registry=None):
+    """Fold equivalent readings on a single entity page, keeping every distinct locator."""
+    groups = {}
+    for row, link in current_details(source, spec, registry):
+        quote = (row.get("evidence") or {}).get("quote", "")
+        # A single page can receive multiple studies; the calling loop invokes
+        # this separately for each source. Narrower evidence stays separate.
+        key = (row["field"], reading_key(row["text"]), reading_key(quote))
+        _, links = groups.setdefault(key, (row, []))
+        if link not in links:
+            links.append(link)
+    return [(row, " · ".join(links)) for row, links in groups.values()]
 
 
 def _roles(spec, registry):
@@ -79,7 +89,7 @@ def render_studies(spec, registry, literal):
         labels = "、".join(f"{literal(label)} [{i}]" for label, i in verified.items())
         lines.extend(["### [[" + src.paper.title + "]] · " + (labels or "相关文献 · 关系类型待核验"), ""])
         details = []
-        notes = list(current_details(src, spec, registry))
+        notes = grouped_details(src, spec, registry)
         legacy = {"method": ("role", "principle"), "dataset": ("role", "statistics"), "topic": ()}[kind]
         items = {"method": src.paper.methods, "dataset": src.paper.datasets, "topic": []}[kind]
         # Prefer richer anchored notes to older summaries for the same field.

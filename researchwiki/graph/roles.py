@@ -9,7 +9,7 @@ from ..verification.claims import is_current_support
 from ..verification.text import normalized_offsets
 
 
-def _dataset_role(quote: str, name: str) -> str:
+def dataset_roles(quote: str, name: str) -> set[str]:
     """Project only affirmative, non-modal uses in the target's own clause.
 
     A supported quotation can faithfully report a negation or a future plan.
@@ -38,6 +38,7 @@ def _dataset_role(quote: str, name: str) -> str:
         r"|(?:拟|将|若|应)(?:在|使用|采用|进行|对|用于)"
         r"|[?？]"
     )
+    roles = set()
     for clause in clauses:
         attributed = re.search(r"\b(?:earlier|prior|previous|other) (?:work|studies|research)|"
                                r"\b(?:according to|et al|cited work)\b|先前研究|此前研究|已有研究|据报道", clause, re.I)
@@ -55,13 +56,19 @@ def _dataset_role(quote: str, name: str) -> str:
                 for match in re.finditer(pattern, clause, re.I):
                     # Do not bind another explicit role's target to this one.
                     if not re.search(r"\band\s+(?:train|test|evaluat|validat)", match.group(), re.I):
-                        return relation
+                        roles.add(relation)
         for relation, verb in (("TRAINED_ON", "训练"), ("TESTED_ON", "测试|评测|评估"), ("VALIDATED_ON", "验证")):
             if re.search(r"(?:在|使用|采用)\s*" + term + r"[^，。；\n]{0,12}(?:" + verb + ")", clause):
-                return relation
+                roles.add(relation)
             if re.search(term + r"\s*(?:数据集)?\s*(?:用于|用作)(?:" + verb + ")", clause):
-                return relation
-    return ""
+                roles.add(relation)
+    return roles
+
+
+def _dataset_role(quote: str, name: str) -> str:
+    """Legacy single-role lookup in stable order."""
+    roles = dataset_roles(quote, name)
+    return next((r for r in ("TRAINED_ON", "TESTED_ON", "VALIDATED_ON") if r in roles), "")
 
 
 def _affirmative_sentences(quote: str):
@@ -232,9 +239,7 @@ def _predicates(text, endpoints, declared):
     for key, kind, name in endpoints:
         peers = [other for other_key, other_kind, other in endpoints if key != other_key and other_kind == kind]
         if kind == "dataset":
-            role = _dataset_role(text, name)
-            if role:
-                facts.add((None, key, role))
+            facts.update((None, key, role) for role in dataset_roles(text, name))
             continue
         facts.update((None, key, role) for role in paper_roles(text, kind, name, peers))
         for peer_key, peer_kind, peer in endpoints:

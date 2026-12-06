@@ -404,6 +404,8 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
     register_graph_retrieval_routes(app, config)
     from .chunks import register_chunk_routes
     register_chunk_routes(app, config)
+    from .reading_reviews import register_reading_review_routes
+    register_reading_review_routes(app, config, _INGEST_LOCK)
     from .structure import register_structure_routes
     register_structure_routes(app, config, _INGEST_LOCK)
     from .notes import register_note_routes
@@ -689,11 +691,40 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         app.state.ingest_executor.submit(_drain_ingest_queue, config.root)
         return {"action": "queued", "job": job, "source_id": paper_id}
 
+    @app.get("/api/documents/{paper_id}/knowledge")
+    def document_knowledge(paper_id: str) -> Dict[str, Any]:
+        from ..extraction.paper_fusion import paper_knowledge
+        from ..parsing.registry import paper_parser_identity
+        from ..qa.retrieval import verified_document
+        from ..wiki.entities import load_entity_registry
+        from ..verification.claims import ClaimsService
+
+        if not re.fullmatch(r"[a-f0-9]{64}", paper_id):
+            raise HTTPException(status_code=404, detail="Document not found")
+        with closing(Database(config.db_path)) as db:
+            row = db.get_paper(paper_id)
+            if not row or row["status"] == "DELETED":
+                raise HTTPException(status_code=404, detail="Document not found")
+            try:
+                path = config.root / "data" / "extractions" / (paper_id + ".json")
+                paper = StructuredPaper.from_dict(json.loads(path.read_text(encoding="utf-8")))
+                if paper.source_hash != paper_id:
+                    raise ValueError("论文身份已变化。")
+                if paper.extraction_mode == "basic":
+                    return {"source_id": paper_id, "mode": "basic", "entities": [], "mechanisms": []}
+                source = verified_document(config, db, paper_id, paper_parser_identity(paper).get("parser_id", ""), {})
+                if not source:
+                    raise ValueError("原件或解析器不可用。")
+                return paper_knowledge(paper, source[0], ClaimsService(config).load(paper_id),
+                                       load_entity_registry(config.root, config.wiki_root))
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError) as exc:
+                raise HTTPException(status_code=409, detail="请确认原件、抽取缓存和解析器仍然匹配。") from exc
+
     @app.post("/api/documents/{paper_id}/supplement", status_code=202)
     def supplement_document(
         request: Request,
         paper_id: str,
-        focus: str = Query(pattern="^(method|experiment|overview)$"),
+        focus: str = Query(pattern=r"^(method|experiment|overview|gap:[a-f0-9]{24})$"),
         force_refresh: bool = False, force: bool = False, confirm: bool = False,
     ) -> Dict[str, Any]:
         """Explicit on-demand update of a single research facet."""
@@ -703,6 +734,11 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         refresh = force_refresh or force
         if refresh and not confirm:
             raise HTTPException(status_code=400, detail="Set confirm=true to force a paid recomputation and invalidate approvals")
+        if focus.startswith("gap:"):
+            report = document_knowledge(paper_id)
+            target = next((item for item in report["mechanisms"] if "gap:" + item["id"] == focus), None)
+            if not target or target["state"] != "missing":
+                raise HTTPException(status_code=409, detail="请刷新诊断并选择当前缺少记录的原文步骤。")
         with _UPLOAD_LOCK:
             db = Database(config.db_path)
             try:

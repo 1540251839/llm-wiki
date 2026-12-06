@@ -6,10 +6,11 @@ never reordered. PDF creation dates, filenames and reference years are not facts
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-VERSION = "front-matter-bibliography-1"
+VERSION = "front-matter-bibliography-2"
 _ABSTRACT = re.compile(r"(?im)^\s*(?:abstract|a\s+b\s+s\s+t\s+r\s+a\s+c\s+t|摘\s*要)\s*[:：]?\s*")
 _FURNITURE = re.compile(
     r"published as|conference paper at|contents lists available|journal homepage|"
@@ -20,6 +21,12 @@ _AFFILIATION = re.compile(
     r"university|institute|department|laboratory|school|college|research (?:center|centre)|"
     r"center for|centre for|information security|technology|deepmind|safety|gmbh|"
     r"大学|学院|研究所|实验室|研究院|有限公司|基金|教授|邮箱|邮件|@", re.I)
+_BYLINE_ORGANIZATION = re.compile(
+    r"\b(?:labs?|research (?:group|team)|ai research|dept|univ|universidad|université|universität)\b"
+    r"|^\s*[①-⑳0-9]+\s*[A-Z][^,;]*(?:\bgroup\b|研究组)", re.I)
+_CREDENTIAL = re.compile(
+    r"^(?:(?:life|graduate|student|senior|associate)\s+)*(?:member|fellow)(?:\s+of\s+(?:the\s+)?ieee)?$",
+    re.I)
 _SURNAME_PARTICLES = {"de", "del", "da", "di", "van", "von", "der", "den", "dos", "bin", "al", "le"}
 
 
@@ -95,7 +102,14 @@ def _pdf_header(path: Optional[Path]) -> Dict[str, Any]:
                         continue
                     lines.append({"text": text, "bbox": line["bbox"],
                                   "size": max(float(item.get("size", 0)) for item in spans)})
-            return {"lines": sorted(lines, key=lambda row: (round(row["bbox"][1] / 3), row["bbox"][0])),
+            # Superscripts in adjacent author columns can shift a baseline across
+            # a rounding boundary. Order each physical row from left to right.
+            rows = []
+            for line in sorted(lines, key=lambda item: item["bbox"][1]):
+                if not rows or line["bbox"][1] - rows[-1][0]["bbox"][1] > 3:
+                    rows.append([])
+                rows[-1].append(line)
+            return {"lines": [line for row in rows for line in sorted(row, key=lambda item: item["bbox"][0])],
                     "metadata_title": str((pdf.metadata or {}).get("title") or "")}
     except (OSError, ValueError, RuntimeError, ImportError):
         return {}
@@ -112,7 +126,7 @@ def _layout_title(header: Dict[str, Any]) -> tuple[str, list[Dict[str, Any]]]:
     large = [row for row in candidates if row["size"] >= size * .94]
     first = large[0]
     band = [row for row in large if first["bbox"][1] - 2 <= row["bbox"][1] <= first["bbox"][1] + size * 3.5]
-    value = _compact(" ".join(row["text"] for row in band))
+    value = _compact(" ".join(row["text"] for row in band)).rstrip(" ✩⋆†‡")
     # Without a larger title font, prefer the more conservative textual path.
     body_sizes = [row["size"] for row in header.get("lines", []) if row not in band]
     if body_sizes and size < min(body_sizes) * 1.1:
@@ -121,7 +135,11 @@ def _layout_title(header: Dict[str, Any]) -> tuple[str, list[Dict[str, Any]]]:
 
 
 def _clean_author(value: str) -> str:
-    value = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹*∗†‡✉✩]", "", value)
+    value = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹①-⑳*∗†‡✉✩⋆]", " ", value)
+    # Some PDF fonts emit the spacing diaeresis before its vowel.
+    value = unicodedata.normalize("NFC", re.sub(r"¨([aeiouAEIOU])", "\\1" + "\u0308", value))
+    # "Name,1,2 Next Name" uses affiliation marks as the author separator.
+    value = re.sub(r"(?<=[^\W\d_]),\s*\d+(?:\s*,\s*\d+)*(?=\s|,|$)", ", ", value)
     value = re.sub(r"(?<=[^\W\d_])\d+(?:\s*[,，]\s*\d+)*", "", value)
     value = re.sub(r"\s+\d+(?:\s*[,，]\s*\d+)*\s*$", "", value)
     value = _compact(value).strip(" ,;，；、")
@@ -131,7 +149,9 @@ def _clean_author(value: str) -> str:
 
 
 def _name(value: str) -> bool:
-    if _AFFILIATION.search(value) or _FURNITURE.search(value):
+    if (_AFFILIATION.search(value) or _FURNITURE.search(value) or _CREDENTIAL.fullmatch(value)
+            or is_journal_masthead(unicodedata.normalize("NFKC", value))
+            or re.match(r"^(?:[IVX]+\.|\d+[.)])\s+(?:introduction|background|abstract|methodology)\b", value, re.I)):
         return False
     if re.fullmatch(r"[\u3400-\u9fff]{2,4}(?:·[\u3400-\u9fff]{2,8})?", value):
         return value not in {"研究方法", "研究背景", "数据分析", "主要作者", "论文标题"}
@@ -148,6 +168,15 @@ def _name(value: str) -> bool:
 
 def _names(value: str) -> list[str]:
     # Remove affiliation references before splitting commas (e.g. Zou1,2).
+    # An entire institutional row belongs together. Splitting it on commas
+    # first used to promote cities, lab names and research fields to authors.
+    organization = [match.start() for pattern in (_AFFILIATION, _BYLINE_ORGANIZATION)
+                    if (match := pattern.search(value))]
+    if organization:
+        # For a byline and institution on the same row retain names preceding
+        # the institutional clause, but ignore later fragments such as cities.
+        prefix = re.split(r"[,;，；]", value[:min(organization)])
+        value = ",".join(prefix[:-1])
     cleaned = _clean_author(value)
     items = re.split(r"[,;，；、]|\s+(?:and|&)\s+", cleaned)
     if len(items) == 1 and re.fullmatch(r"[\u3400-\u9fff\s\d*†‡]+", value):
@@ -257,14 +286,15 @@ def extract_bibliography(document: Any, source_path: Optional[Path] = None) -> D
     if labelled:
         authors = _names(labelled.group(1))
         if not authors:
-            authors = [item for raw in re.split(r"[,;，；、]", labelled.group(1))
-                       if (item := _clean_author(raw)) and re.fullmatch(r"[A-Z][A-Za-z'-]{1,40}", item)
-                       and not _AFFILIATION.search(item) and not _FURNITURE.search(item)]
+            tokens = [_clean_author(raw) for raw in re.split(r"[,;，；、]", labelled[1])]
+            if all(re.fullmatch(r"[A-Z][A-Za-z'-]{1,40}", item)
+                   and not _AFFILIATION.search(item) and not _FURNITURE.search(item) for item in tokens):
+                authors = tokens
         quotes = [labelled.group(0).strip()] if authors else []
     elif band:
         bottom = max(row["bbox"][3] for row in band)
         abstract_rows = [row for row in header.get("lines", []) if _ABSTRACT.match(row["text"])]
-        end = min((row["bbox"][1] for row in abstract_rows if row["bbox"][1] > bottom), default=bottom + 160)
+        end = min((row["bbox"][1] - 2 for row in abstract_rows if row["bbox"][1] > bottom), default=bottom + 160)
         for row in header.get("lines", []):
             if bottom - 2 <= row["bbox"][1] < end:
                 names = _names(row["text"])
@@ -276,7 +306,8 @@ def extract_bibliography(document: Any, source_path: Optional[Path] = None) -> D
         started = False
         for line in front.splitlines():
             raw = line.strip()
-            if raw and _compact(raw) in title:
+            if raw and (_compact(raw) in title or explicit and raw == explicit[0].strip()
+                        or marked and raw == marked[0].strip()):
                 started = True
                 continue
             if started:
@@ -292,7 +323,8 @@ def extract_bibliography(document: Any, source_path: Optional[Path] = None) -> D
                   "confidence": "high" if band or explicit else "medium",
                   "evidence": [_span(document, row["text"]) for row in band] if band else [_span(document, title)] if title else []},
         "authors": {"status": "identified" if authors else "missing", "rule": "labelled_authors" if labelled else "front_matter_author_lines",
-                    "confidence": "high" if authors else "none", "evidence": [span for quote in quotes if (span := _span(document, quote))]},
+                    "confidence": ("high" if labelled else "medium") if authors else "none",
+                    "evidence": [span for quote in quotes if (span := _span(document, quote))]},
         "year": year_provenance,
     }
     return {"title": title, "authors": authors, "year": year, "provenance": provenance}

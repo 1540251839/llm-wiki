@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 
 from ..models import ENTITY_RELATION_TYPES, Page, ParsedDocument
 from ..parsing.registry import document_parser_identity
+from ..verification.text import attested_wraps, normalized_offsets, quantities
 
 # These describe a paper's own treatment of an entity, never a new Wiki type.
 DETAIL_FIELDS = {
@@ -38,20 +39,54 @@ def locate_quote(document: ParsedDocument, quote: str, *, ranges=None) -> Dict[s
     if not parts:
         return {"status": "unverified", "reason": "quote_missing_or_invalid"}
     expr = re.compile(r"\s+".join(re.escape(part) for part in parts), re.I)
-    for page in document.pages or [Page(1, document.text)]:
+    pages = document.pages or [Page(1, document.text)]
+    hits = set()
+    windows = []
+    for page in pages:
         for low, high in ([(0, len(page.text))] if ranges is None else ranges.get(page.number, ())):
-            found = expr.search(page.text, low, high)
-            if not found:
-                continue
-            a,b = found.span()
-            return {
-                "status": "quote_matched", "page": page.number,
-                **document_parser_identity(document),
-                "char_start": a, "char_end": b,
-                "quote": page.text[a:b],
-                "locator": f"page:{page.number}#chars={a}-{b}",
-            }
-    return {"status": "unverified", "reason": "quote_not_found_in_source"}
+            windows.append((page, low, high))
+            for found in expr.finditer(page.text, low, high):
+                a, b = found.span()
+                if quantities(quote) == quantities(page.text[a:b]):
+                    hits.add((page.number, a, b))
+                if len(hits) > 1:
+                    return {"status": "unverified", "reason": "quote_ambiguous_in_source"}
+
+    # Normalize typographic ligatures and attested line wraps only for locating
+    # an original slice. Keep the raw quote, parser identity and offsets downstream.
+    maps = getattr(document, "_reading_quote_maps", None)
+    if maps is None:
+        maps = {}
+        document._reading_quote_maps = maps
+    for page, low, high in windows:
+        raw = page.text[low:high]
+        if not re.search(r"[\ufb00-\ufb06\u00ad]|-[ \t]*\r?\n", raw + quote):
+            continue
+        if "vocabulary" not in maps:
+            maps["vocabulary"] = attested_wraps(p.text for p in pages)
+        key = (page.number, low, high)
+        target, _ = normalized_offsets(quote, maps["vocabulary"])
+        if not target:
+            continue
+        if key not in maps:
+            maps[key] = normalized_offsets(raw, maps["vocabulary"])
+        normalized, offsets = maps[key]
+        pos = normalized.find(target)
+        while pos != -1:
+            a, b = offsets[pos] + low, offsets[pos + len(target) - 1] + low + 1
+            original = page.text[a:b]
+            if normalized_offsets(original, maps["vocabulary"])[0] == target and quantities(original) == quantities(quote):
+                hits.add((page.number, a, b))
+            if len(hits) > 1:
+                return {"status": "unverified", "reason": "quote_ambiguous_in_source"}
+            pos = normalized.find(target, pos + 1)
+    if len(hits) != 1:
+        return {"status": "unverified", "reason": "quote_not_found_in_source"}
+    page, a, b = hits.pop()
+    original = next(p.text[a:b] for p in pages if p.number == page)
+    return {"status": "quote_matched", "page": page, **document_parser_identity(document),
+            "char_start": a, "char_end": b, "quote": original,
+            "locator": f"page:{page}#chars={a}-{b}"}
 
 
 def _chunk_ranges(chunk):
@@ -105,6 +140,18 @@ def clean_reading_text(value):
     return "\n\n".join(part.strip() for part in re.split(r"\n\s*\n", value)
                        if part.strip() and " ".join(part.strip().casefold().strip(" .:：。").split())
                        not in _READING_PLACEHOLDERS)
+
+
+def current_detail_span(evidence, pages, parser):
+    """Return a reading anchor only while the exact parser-owned slice still exists."""
+    if not isinstance(evidence, dict) or evidence.get("status") != "quote_matched":
+        return False
+    page, start, end = (evidence.get(k) for k in ("page", "char_start", "char_end"))
+    if any(type(v) is not int for v in (page, start, end)) or page not in pages:
+        return False
+    return (all(evidence.get(k) == v for k, v in parser.items())
+            and 0 <= start < end <= len(pages[page])
+            and pages[page][start:end] == evidence.get("quote"))
 
 
 def verified_details(document, rows, chunk):

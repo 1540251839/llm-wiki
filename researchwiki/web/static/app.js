@@ -380,6 +380,101 @@ function renderKnowledgeDiagnostics(item, idle) {
   </details>`;
 }
 
+function readingReviewPanel() {
+  const panel = document.createElement("details");
+  panel.className = "wiki-supplement";
+  panel.innerHTML = '<summary>中文解读与原文复核</summary><p role="status"></p><ol></ol><button class="secondary" hidden>用模型复核下一批（最多 8 项）</button>';
+  return panel;
+}
+
+function mountReadingReviews(panel, sourceId) {
+  if (!panel) return;
+  const status = panel.querySelector("[role=status]");
+  const list = panel.querySelector("ol");
+  const button = panel.querySelector("button");
+  const labels = {pending:"待复核", model_supported:"模型判定原文支持", insufficient:"依据不足",
+    conflict:"与原文冲突", rule_conflict:"数值或方向冲突", rule_insufficient:"条件或数值待核对", oversize:"超出单项复核预算"};
+  let loaded = false;
+  const load = async (generate) => {
+    button.disabled = true;
+    status.textContent = generate ? "正在核对原文…" : "正在读取已定位的知识属性…";
+    try {
+      const result = await api(`/api/documents/${encodeURIComponent(sourceId)}/reading-reviews`,
+        generate ? {method:"POST", headers:{"X-RW-Config-Action":"1"}} : {});
+      loaded = true;
+      status.textContent = result.items.length
+        ? `共 ${result.items.length} 条已定位属性，${result.remaining} 条待模型复核。模型判定单独记录，人工审核请查看论断。`
+        : "此论文缺少带原文定位的分项解读。可先按需补充方法或实验。";
+      if (result.invalid_anchors) status.textContent += ` 另有 ${result.invalid_anchors} 项缺少有效定位。`;
+      // Display disjoint reviewed pairs only. Similarity is not transitive across conditions.
+      const items = new Map(result.items.map(row => [row.id, row]));
+      const paired = new Map(), folded = new Set();
+      for (const [a,b] of result.equivalent_pairs || []) {
+        if (!items.has(a) || !items.has(b) || paired.has(a) || paired.has(b) || folded.has(a) || folded.has(b)) continue;
+        paired.set(a,items.get(b)); folded.add(b);
+      }
+      const original = row => {
+        const e = row.evidence;
+        const params = new URLSearchParams({page:e.page, start:e.char_start, end:e.char_end,
+          parser_id:e.parser_id, parser_version:e.parser_version});
+        const url = `/api/documents/${encodeURIComponent(sourceId)}/evidence?${params.toString()}`;
+        return `<a target="_blank" rel="noopener" href="${escapeHTML(paperEvidenceHref(url))}">原文第 ${Number(e.page)} 页 ↗</a>`;
+      };
+      list.innerHTML = result.items.filter(row => !folded.has(row.id)).map(row => {
+        const other = paired.get(row.id);
+        const parallel = other ? `<details><summary>同义表述与依据</summary>${escapeHTML(other.text)} · ${original(other)}</details>` : "";
+        return `<li><strong>${escapeHTML(labels[row.state] || row.state)}</strong> · ${escapeHTML(row.text)} ${original(row)}${parallel}</li>`;
+      }).join("");
+      button.hidden = !result.remaining || !state.modelConfigured;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally { button.disabled = false; }
+  };
+  panel.addEventListener("toggle", () => { if (panel.open && !loaded && !button.disabled) load(false); });
+  button.addEventListener("click", () => load(true));
+}
+
+function mountPaperKnowledge(root, item, idle) {
+  const panel = $("#paper-knowledge", root);
+  if (!panel) return;
+  const body = $(".paper-knowledge-content", panel);
+  const source = encodeURIComponent(item.id);
+  const label = {missing:"待补查", located:"已定位解读", supported:"已核验论断"};
+  const link = (span) => {
+    const query = new URLSearchParams({page:span.page, start:span.char_start, end:span.char_end});
+    if (span.parser_id) query.set("parser_id", span.parser_id);
+    if (span.parser_version) query.set("parser_version", span.parser_version);
+    const fragment = `/api/documents/${source}/evidence?${query.toString()}`;
+    return `<a href="${escapeHTML(paperEvidenceHref(fragment))}" target="_blank" rel="noopener">原文第 ${Number(span.page)} 页 ↗</a>`;
+  };
+  panel.addEventListener("toggle", async () => {
+    if (!panel.open || panel.dataset.loaded) return;
+    panel.dataset.loaded = "true";
+    body.textContent = "正在核对原文…";
+    try {
+      const report = await api(`/api/documents/${source}/knowledge`);
+      const groups = report.entities.map(entity => {
+        const roles = [...new Set(entity.roles.map(row => row.role))];
+        const points = entity.points.map(point =>
+          `<li>${escapeHTML(point.text)} · ${point.status === "supported" ? "已核验论断" : "原文已定位，解读待核验"} ${point.evidence.map(link).join(" · ")}</li>`).join("");
+        return `<details><summary>${escapeHTML(entity.entity)} · ${entity.points.length} 项</summary>
+          ${roles.length ? `<p>逐块抽取的用途（待核验） · ${escapeHTML(roles.join("、"))}</p>` : ""}
+          ${points ? `<ul>${points}</ul>` : ""}</details>`;
+      }).join("");
+      const steps = kind => report.mechanisms.filter(row => row.kind === kind).map(row => {
+        const action = (row.state === "missing" && idle && state.modelConfigured && /^[a-f0-9]{24}$/.test(row.id))
+          ? `<button type="button" class="secondary" data-supplement-focus="gap:${row.id}">补查这一步</button>` : "";
+        return `<div class="review-item"><div><strong>${escapeHTML(row.section)}</strong>
+          <span class="badge neutral">${escapeHTML(label[row.state] || "")}</span>
+          <blockquote>${escapeHTML(row.label)}</blockquote>${link(row.evidence)}</div>${action}</div>`;
+      }).join("");
+      body.innerHTML = `<h4>论文内知识归并</h4>${groups || '<p>尚无可定位的知识属性。</p>'}
+        <h4>方法步骤</h4>${steps("method") || '<p>未定位到候选方法步骤。</p>'}
+        <h4>数据构造与标注</h4>${steps("dataset") || '<p>未定位到候选数据处理步骤。</p>'}`;
+    } catch (error) { body.textContent = error.message; delete panel.dataset.loaded; }
+  });
+}
+
 async function openDocument(id) {
   state.documentDetailId = id;
   const dialog = $("#document-dialog");
@@ -428,6 +523,7 @@ async function openDocument(id) {
       </div>
       ${renderBibliographicDetails(item)}
       ${renderKnowledgeDiagnostics(item, idle)}
+      ${!basicOnly ? '<details class="wiki-supplement" id="paper-knowledge"><summary>论文级知识与机制缺口</summary><div class="paper-knowledge-content"></div></details>' : ""}
       <div id="document-experiments"></div>
       <div id="ingest-progress">${renderJobProgress(job)}</div>
       ${reasons.length ? `<div class="notice">${reasons.map(escapeHTML).join("；")}</div>` : ""}
@@ -455,7 +551,13 @@ async function openDocument(id) {
         </div></details>
       </div>
       ${item.file_type === "pdf" || (item.chunk_preview_enabled && item.original_text_indexed) ? '<details class="wiki-supplement document-diagnostics"><summary>分块诊断与解析结构</summary><div id="document-chunks"></div><div id="document-structure"></div></details>' : ""}`;
+    if (Array.isArray(extraction.knowledge_details) && extraction.knowledge_details.length) {
+      const panel = readingReviewPanel();
+      root.append(panel);
+      mountReadingReviews(panel, id);
+    }
     window.LibraryReader?.details(root, item);
+    mountPaperKnowledge(root, item, idle);
     $("#read-paper", root)?.addEventListener("click", () => openPaperReading(item.id, item.file_type === "pdf" ? "compare" : "knowledge"));
     $("#document-compilation", root)?.addEventListener("click", () => { dialog.close(); showView("compilation"); });
     if (item.file_type === "pdf") window.ResearchExperiments?.documentPanel($("#document-experiments"), item.id);
@@ -478,7 +580,9 @@ async function openDocument(id) {
         toast("完整分块抽取已进入队列"); startPolling(id); await openDocument(id);
       } catch (error) { toast(error.message); }
     }));
-    $$('[data-supplement-focus]',root).forEach(control=>control.addEventListener("click", async()=>{
+    root.onclick = async event => {
+      const control = event.target.closest("[data-supplement-focus]");
+      if (!control || !root.contains(control)) return;
       const focus=control.dataset.supplementFocus;
       if(!window.confirm("只更新所选知识字段，其余论文内容保持不变。此操作会调用已配置的模型。继续吗？"))return;
       const old=control.textContent;control.disabled=true;control.textContent="正在补充…";
@@ -491,7 +595,7 @@ async function openDocument(id) {
         await openDocument(id);
       }catch(error){toast(`补充失败：${error.message}`);}
       finally{control.disabled=false;control.textContent=old;}
-    }));
+    };
     $$("[data-retry-mode]", root).forEach(button=>button.addEventListener("click", async () => {
       const mode = button.dataset.retryMode;
       if (!["basic","standard","high"].includes(mode)) return;
@@ -716,7 +820,14 @@ function entityEvidenceMarkup(evidence) {
 }
 
 function entityComparisonMarkup(entity, evidence, side) {
-  return `<section class="entity-comparison-side"><p class="eyebrow">${side === "left" ? "LEFT ENTITY" : "RIGHT ENTITY"}</p><h4>${escapeHTML(entityName(entity))}</h4><small>${escapeHTML(entityTypeLabels[entity?.type] || entity?.type || "知识对象")} · ${(entity?.sources || []).length} 篇来源 · ${Number(entity?.claims_count || 0)} 条论断（已支持 ${Number(entity?.supported_claims_count || 0)}）</small><div class="entity-aliases">${(entity?.aliases || []).map(alias => `<span>${escapeHTML(alias)}</span>`).join("")}</div>${entity?.wiki_page_id ? `<button type="button" class="text-button" data-entity-page="${escapeHTML(entity.wiki_page_id)}">阅读 Wiki ↗</button>` : ""}${entityEvidenceMarkup(evidence)}</section>`;
+  const definitions = (entity?.definitions || []).map(def => {
+    const e = def.evidence;
+    const params = new URLSearchParams({page:e.page, start:e.char_start, end:e.char_end,
+      parser_id:e.parser_id, parser_version:e.parser_version});
+    const link = `/api/documents/${encodeURIComponent(def.source_id)}/evidence?${params.toString()}`;
+    return `<li>${escapeHTML(def.short)} · ${escapeHTML(def.long)} <a target="_blank" rel="noopener" href="${escapeHTML(paperEvidenceHref(link))}">定义原文第 ${Number(e.page)} 页 ↗</a></li>`;
+  }).join("");
+  return `<section class="entity-comparison-side"><p class="eyebrow">${side === "left" ? "LEFT ENTITY" : "RIGHT ENTITY"}</p><h4>${escapeHTML(entityName(entity))}</h4><small>${escapeHTML(entityTypeLabels[entity?.type] || entity?.type || "知识对象")} · ${(entity?.sources || []).length} 篇来源 · ${Number(entity?.claims_count || 0)} 条论断（已支持 ${Number(entity?.supported_claims_count || 0)}）</small><div class="entity-aliases">${(entity?.aliases || []).map(alias => `<span>${escapeHTML(alias)}</span>`).join("")}</div>${entity?.wiki_page_id ? `<button type="button" class="text-button" data-entity-page="${escapeHTML(entity.wiki_page_id)}">阅读 Wiki ↗</button>` : ""}${definitions ? `<ul>${definitions}</ul>` : ""}${entityEvidenceMarkup(evidence)}</section>`;
 }
 
 async function openEntityCandidate(pairId) {
@@ -1169,6 +1280,11 @@ async function openWikiPage(button, expectedKey, evidence, navigation = "refresh
     if (page.type === "paper") window.ResearchExperiments?.documentPanel($("#wiki-experiments"), page.experiment_source_id);
     const notesPanel = $("#wiki-related-notes", root);
     if (notesPanel) bindRelatedNotes(notesPanel, page);
+    if (paper) {
+      const panel = readingReviewPanel();
+      root.append(panel);
+      mountReadingReviews(panel, page.experiment_source_id);
+    }
     bindWikiLinks(root);
     $("#wiki-back", root)?.addEventListener("click", returnFromWiki);
     $("#wiki-to-ask", root)?.addEventListener("click", () => {
