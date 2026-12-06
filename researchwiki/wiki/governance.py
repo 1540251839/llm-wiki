@@ -22,7 +22,7 @@ from ..extraction.metadata_refresh import _TransactionConnection, _snapshot, _re
 from ..graph import extract_graph
 from ..index.database import Database
 from .entities import empty_entity_policy, validate_entity_policy, registry_from_policy, entity_match_key
-from .entity_candidates import candidates, entity_inventory, entity_evidence, pair_key, pair_fingerprint, hard_variant_conflict, formatting_key, _claim_matches, find_candidate
+from .entity_candidates import candidates, entity_inventory, entity_evidence, pair_key, pair_fingerprint, hard_variant_conflict, definition_context, formatting_key, _claim_matches, find_candidate
 from .manager import WikiManager, parse_frontmatter, NOTE_START, NOTE_END
 
 
@@ -142,6 +142,8 @@ class EntityGovernanceService:
             raise ValueError("跨类型同名实体不能合并。")
         if hard_variant_conflict(left["name"], right["name"]):
             raise ValueError("检测到不同版本、变体或消融标记，禁止作为拼写别名合并。")
+        if definition_context(left, right) == "ambiguous":
+            raise GovernanceConflict("同一简称在来源论文中有不同的明确全称；请保留论文内指代并独立核对。")
         if fingerprint != pair_fingerprint(left, right):
             raise GovernanceConflict("名称、来源或证据发生变化，请重新预览。")
         proposal = {"action": "merge", "revision": revision, "left_id": left_id,

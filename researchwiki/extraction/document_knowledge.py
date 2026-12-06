@@ -42,6 +42,37 @@ def _compatible(long, short):
                 and "".join(w[0].upper() for w in words[1:]) == rest)
 
 
+# Only the final architectural noun can change grammatical number. The rest
+# (modifiers, scientific spelling and qualifiers) must be identical.
+_METHOD_HEADS = {"network", "model", "encoder", "decoder", "classifier", "algorithm", "architecture"}
+
+
+def _method_number_key(name):
+    if not _LONG.fullmatch(name):
+        return ""
+    prefix, _, head = name_key(name).rpartition(" ")
+    if head.endswith("s"):
+        head = head[:-1]
+    return prefix + " " + head if prefix and head in _METHOD_HEADS else ""
+
+
+def _number_spellings(names, long, short):
+    family = _method_number_key(long)
+    if not family:
+        return []
+    variants = []
+    for name in names:
+        match = _COMBINED.fullmatch(name)
+        spelling = match[1] if match else name
+        if _method_number_key(spelling) != family:
+            continue
+        if match and match[2] != short and _SHORT.fullmatch(match[2]):
+            return []  # A competing short name requires a governance decision.
+        if name_key(spelling) != name_key(long) and (not match or match[2] == short):
+            variants.append(name)
+    return variants
+
+
 def _typed_names(paper):
     values = {kind: {} for kind in KINDS}
     def add(kind, name):
@@ -92,6 +123,30 @@ def _definition(document, long, short):
     return None
 
 
+def _competing_expansion(document, short, long):
+    """A second written definition can veto a number variant even when extraction omitted it."""
+    mark = re.compile(r"[（(]\s*" + re.escape(short) + r"\s*[)）]")
+    prefix = re.compile(r"(?<![A-Za-z-])(?:[A-Za-z]+(?:[-–][A-Za-z]+)*\s+){1,11}"
+                        r"[A-Za-z]+(?:[-–][A-Za-z]+)*\s*$")
+    family = _method_number_key(long)
+    for page in document.pages or [Page(1, document.text)]:
+        boundary = next((m.start() for m in re.finditer(r"(?m)^\s*[^\n]+$", page.text)
+                         if _REFERENCE.fullmatch(m.group(0))), len(page.text))
+        for occurrence in mark.finditer(page.text, 0, boundary):
+            before = page.text[max(0, occurrence.start()-190):occurrence.start()]
+            candidates = prefix.search(before)
+            if not candidates or not _body_span(document, page.number, occurrence.start(), occurrence.end()):
+                continue
+            words = candidates.group().split()
+            for i in range(len(words) - 1):
+                name = " ".join(words[i:])
+                if _compatible(name, short) and _method_number_key(name) != family:
+                    return True
+        if boundary != len(page.text):
+            break
+    return False
+
+
 def find_document_aliases(paper, document):
     """Only unambiguous, same-type explicit long-form (short-form) definitions.
 
@@ -121,7 +176,18 @@ def find_document_aliases(paper, document):
                     candidates[kind, name_key(short)].append({
                         "kind": kind, "short": short, "long": long, "evidence": evidence,
                     })
-    result = [items[0] for _, items in sorted(candidates.items()) if len(items) == 1]
+    result = []
+    for (kind, _), items in sorted(candidates.items()):
+        families = {_method_number_key(item["long"]) for item in items}
+        if len(items) > 1 and (kind != "method" or "" in families or len(families) != 1):
+            continue
+        primary = min(items, key=lambda item: (item["evidence"]["page"], item["evidence"]["char_start"]))
+        variants = _number_spellings(names[kind].values(), primary["long"], primary["short"]) if kind == "method" else []
+        if variants:
+            if _competing_expansion(document, primary["short"], primary["long"]):
+                continue
+            primary["number_spellings"] = variants
+        result.append(primary)
     return result if len(result) <= _MAX_ALIASES else []
 
 
@@ -142,7 +208,13 @@ def validated_document_aliases(paper, document):
     saved = payload.get("aliases")
     if not isinstance(saved, list) or not saved or len(saved) > _MAX_ALIASES:
         return ()
-    return tuple(row for row in find_document_aliases(paper, document) if row in saved)
+    # Older snapshots store only the definition. Reproduce that exact proof
+    # first, then derive any new inflections from this paper's typed names.
+    # Never use number spellings supplied by the saved payload as evidence.
+    def definition(row):
+        return {key: row.get(key) for key in ("kind", "long", "short", "evidence")}
+    proofs = [definition(row) for row in saved if isinstance(row, dict)]
+    return tuple(row for row in find_document_aliases(paper, document) if definition(row) in proofs)
 
 
 def resolve_paper_entity(registry, aliases, kind, name):
@@ -157,14 +229,18 @@ def resolve_paper_entity(registry, aliases, kind, name):
             continue
         short, long = row["short"], row["long"]
         local = [short, long, long + " (" + short + ")", long + "（" + short + "）"]
-        if key not in {name_key(v) for v in local}:
+        inflections = row.get("number_spellings", ())
+        if key not in {name_key(v) for v in (*local, *inflections)}:
             continue
         target = registry.resolve(kind, long)
         # Registry checks known/default aliases and explicit administrative
         # decisions without registering the short spelling as a new entity.
         if not all(registry.permits_document_alias(kind, v, target["canonical_id"]) for v in local):
             break
-        return {**target, "local_aliases": local}
+        if all(registry.permits_document_alias(kind, v, target["canonical_id"]) for v in inflections):
+            local.extend(inflections)
+        if key in {name_key(v) for v in local}:
+            return {**target, "local_aliases": local}
     return registry.resolve(kind, name)
 
 

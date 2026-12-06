@@ -67,6 +67,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     },
     "ingestion": {
         "quality_mode": "basic",
+        "section_aware_extraction": False,
         "max_attempts": 3,
         "max_chunk_chars": 12000,
         "analysis_max_output_tokens": DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS,

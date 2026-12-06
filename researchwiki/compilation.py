@@ -33,7 +33,7 @@ from .parsing.registry import parse_for_paper, document_parser_identity
 from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.routing import catalog_headings, method_category_metadata, select_wiki_entities
 from .wiki import refine
-from .wiki.applications import current_details, render_studies
+from .wiki.applications import grouped_details, render_studies
 from .extraction.evidence import DETAIL_FIELDS, clean_reading_text
 from .wiki import synthesis as knowledge
 from .wiki.manager import (
@@ -565,7 +565,7 @@ class CompilationService:
                     ("模型提取的评价指标", paper.metrics),
                 ):
                     lines.extend(["## " + heading, "", *bullet_lines(values), ""])
-            details = list(current_details(source, spec))
+            details = grouped_details(source, spec)
             if details:
                 lines.extend(["## 分项阅读（待核验）", ""])
                 lines.extend("- " + DETAIL_FIELDS["paper"][row["field"]] + "：" + literal(row["text"]) +

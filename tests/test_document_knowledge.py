@@ -182,3 +182,48 @@ def test_alias_projection_keeps_one_method_page_and_original_relation(tmp_path):
             assert text[evidence["char_start"]:evidence["char_end"]] == evidence["evidence_text"]
     finally:
         db.close()
+
+
+def test_anchored_number_variants_replay_old_proofs_without_factual_mutation():
+    plural = "Bottom-Up graph convolutional Networks"
+    singular = "Bottom-Up Graph Convolutional Network"
+    abbreviation = "BU-GCN"
+    combined = singular + " (" + abbreviation + ")"
+    original = document("We introduce " + plural + " (BU-GCN) to encode the replies.")
+    paper = paper_with(plural, abbreviation, combined, singular+" v2", "Top-Down Graph Convolutional Network")
+    before = copy.deepcopy(factual_extraction_payload(paper))
+    current, = record_document_aliases(paper, original)
+    assert set(current["number_spellings"]) == {singular, combined}
+    snapshot = copy.deepcopy(current)
+    del snapshot["number_spellings"]
+    paper.extraction_meta[META_KEY]["aliases"] = [snapshot]
+    historical = validated_document_aliases(paper, original)
+    registry = EntityRegistry()
+    resolve = lambda n: resolve_paper_entity(registry, historical, "method", n)["canonical_id"]
+    assert resolve(singular) == resolve(combined) == resolve(plural) == resolve(abbreviation)
+    assert resolve(singular+" v2") != resolve(singular)
+    assert resolve("Top-Down Graph Convolutional Network") != resolve(singular)
+    assert resolve_paper_entity(registry, historical, "dataset", singular)["canonical_id"] != resolve(singular)
+    assert resolve_paper_entity(registry, [], "method", combined)["canonical_id"] != resolve(singular)
+    assert factual_extraction_payload(paper) == before and paper.extraction_meta[META_KEY]["aliases"] == [snapshot]
+    snapshot["evidence"]["quote"] = "tampered"
+    assert not validated_document_aliases(paper, original)
+
+
+def test_local_number_variants_respect_competing_expansions_and_manual_policy():
+    short = "GNN"
+    long = "Graph Neural Networks"
+    form = "Graph Neural Network (GNN)"
+    paper = paper_with(long, short, form)
+    assert not find_document_aliases(paper, document(long+" (GNN). Gaussian Noise Network (GNN)."))
+    aliases = find_document_aliases(paper, document("We use "+long+" (GNN)."))
+    policy = EntityRegistry([{"type":"method","name":"Unrelated Canonical Entity","aliases":[form]}])
+    assert resolve_paper_entity(policy, aliases, "method", form)["name"] == "Unrelated Canonical Entity"
+    assert resolve_paper_entity(policy, aliases, "method", short)["name"] == long
+    foreign = paper_with(long, short, form, "Graph Neural Network (GNE)")
+    assert "number_spellings" not in find_document_aliases(foreign, document(long+" (GNN)."))[0]
+    outside = document("We use "+long+".\nReferences\n"+long+" (GNN).")
+    assert not find_document_aliases(paper, outside)
+    # A terminal s in a model identifier is not a plural clinical/scientific noun.
+    opaque = paper_with("Sparse Layer Pruning", "SLP", "Sparse Layers Pruning (SLP)")
+    assert not find_document_aliases(opaque, document("Sparse Layer Pruning (SLP)."))[0].get("number_spellings")

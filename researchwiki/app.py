@@ -410,7 +410,8 @@ def ingest(
         mode = (quality_mode or ("standard" if llm_client is not None else config.quality_mode)).strip().lower()
         if mode not in {"basic", "standard", "high"}:
             raise ValueError("quality_mode must be basic, standard or high")
-        if focus and (focus not in {"method", "experiment", "overview"} or mode == "basic"):
+        from .extraction.paper_fusion import valid_focus
+        if focus and (not valid_focus(focus) or mode == "basic"):
             raise ValueError("Focused extraction requires a deep mode and a valid focus")
         duplicate = db.find_by_hash(file_hash)
         if duplicate and duplicate["status"] == "INDEXED" and not resume:
@@ -479,7 +480,8 @@ def ingest(
                 mark_stage("EXTRACT")
                 paper = supplement_paper(document, previous, llm, focus, language=config.wiki_language,
                                          checkpoint_dir=checkpoint_dir, options=extraction_options,
-                                         progress_callback=progress_callback)
+                                         progress_callback=progress_callback,
+                                         previous_bundle=ClaimsService(config).load(file_hash) if focus.startswith("gap:") else None)
             else:
                 if mode == "high":
                     mark_stage("ANALYZE")
@@ -521,7 +523,9 @@ def ingest(
         mark_stage("VERIFY_EVIDENCE")
         ClaimsService(config).prepare(file_hash, paper, document)
         article_status = {"status":"not_requested"}
-        if mode in {"standard","high"} and getattr(llm,"enabled",False) and callable(getattr(llm,"generate",None)):
+        if focus.startswith("gap:"):
+            article_status = {"status": "targeted_supplement"}
+        elif mode in {"standard","high"} and getattr(llm,"enabled",False) and callable(getattr(llm,"generate",None)):
             from .compilation import CompilationService
             try:
                 compiler = CompilationService(config, db)
@@ -654,6 +658,7 @@ def delete_source(config: Config, source_id: str, delete_raw: bool = True) -> Di
             config.root / "data" / "catalog" / (source_id + ".json"),
             config.root / "data" / "experiments" / (source_id + ".json"),
             config.root / "data" / "docling_structure" / (source_id + ".json"),
+            config.root / "data" / "reading_reviews" / (source_id + ".json"),
         ]
         if re.fullmatch(r"[a-f0-9]{64}", source_id):
             candidates.append(config.root / "data" / "ingest_checkpoints" / source_id)

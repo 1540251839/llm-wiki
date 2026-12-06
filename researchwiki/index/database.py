@@ -800,8 +800,9 @@ class Database:
         mode = quality_mode if quality_mode in {"basic", "standard", "high"} else "basic"
         if operation not in {"ingest", "enrich", "supplement"}:
             raise ValueError("operation must be ingest, enrich or supplement")
-        if focus not in {"", "method", "experiment", "overview"}:
-            raise ValueError("focus must be method, experiment or overview")
+        from ..extraction.paper_fusion import valid_focus
+        if focus and not valid_focus(focus):
+            raise ValueError("Invalid supplement focus")
         if operation == "supplement" and not focus:
             raise ValueError("supplement operation requires focus")
         active = self.conn.execute(

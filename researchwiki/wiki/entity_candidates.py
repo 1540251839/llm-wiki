@@ -194,11 +194,16 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
             normalized_names = {formatting_key(value) for value in [*names, display]}
             spec = {"id": canonical_id, "title": name, "type": page["type"], "aliases": names}
             source_spellings = {}
+            definitions = []
             contexts = []
             for sid in source_ids:
                 if sid not in local_definitions:
                     local_definitions[sid] = _local_definitions(config, sources[sid])
                 scoped = page_entity_spellings(spec, sid, local_definitions[sid], registry)
+                for definition in local_definitions[sid]:
+                    if (definition["kind"] == page["type"] and definition["long"] in scoped and definition["short"] in scoped):
+                        definitions.append({"source_id": sid, "short": definition["short"], "long": definition["long"],
+                                            "evidence": definition["evidence"]})
                 extra = [value for value in scoped if value not in names]
                 if extra:
                     source_spellings[sid] = extra
@@ -227,6 +232,8 @@ def entity_inventory(config: Config) -> List[Dict[str, Any]]:
                       "display_name": display, "aliases": names, "sources": source_ids,
                       "claims_count": len(claims), "supported_claims_count": supported,
                       "wiki_page_id": int(row["id"]), "path": portable_path}
+            if definitions:
+                entity["definitions"] = definitions
             if source_spellings:
                 entity["source_spellings"] = source_spellings
             entity["fingerprint"] = _digest([entity, hashlib.sha256(content.encode()).hexdigest(), contexts, manifest_claims])
@@ -305,6 +312,28 @@ def _compare_names(first: str, second: str) -> Tuple[float, List[Dict[str, str]]
     return score, reasons, list(dict.fromkeys(warnings))
 
 
+def definition_context(left, right):
+    """Compare only reproduced, source-scoped definitions, never model-suggested aliases."""
+    def expansion(text):
+        return " ".join(token for token in _tokens(text) if token not in {"an", "a", "the"})
+
+    def senses(entity):
+        return {(formatting_key(d["short"]), expansion(d["long"])) for d in entity.get("definitions", [])}
+
+    a, b = senses(left), senses(right)
+    for short, long in a:
+        if any(other_short == short and other_long != long for other_short, other_long in b):
+            return "ambiguous"
+    if a & b:
+        return "shared_definition"
+    for entries, other in ((a, right), (b, left)):
+        spellings = {formatting_key(value) for value in [other["name"], *other["aliases"]]}
+        expansions = {expansion(value) for value in spellings}
+        if any(long in expansions or short in spellings for short, long in entries):
+            return "defined"
+    return ""
+
+
 def _candidate_item(left: Dict[str, Any], right: Dict[str, Any], policy: Dict[str, Any],
                     include_rejected: bool = False) -> Optional[Dict[str, Any]]:
     if (left["canonical_id"] == right["canonical_id"] or left["type"] != right["type"]
@@ -318,6 +347,12 @@ def _candidate_item(left: Dict[str, Any], right: Dict[str, Any], policy: Dict[st
             if compared[0] > best[0]:
                 best = compared
     score, reasons, warnings = best
+    context = definition_context(left, right)
+    if context == "ambiguous":
+        warnings.append("不同来源为同一简称给出了不同全称；请分别查看论文中的定义，保留各自的指代。")
+    elif context:
+        score = max(score, .94)
+        reasons.append({"code": "source_definition", "message": "论文原文中可定位的全称与简称为这对候选提供了消歧依据。"})
     if score < .79:
         return None
     common_sources = set(left["sources"]) & set(right["sources"])

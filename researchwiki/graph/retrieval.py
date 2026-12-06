@@ -16,8 +16,8 @@ from ..retrieval.ranking import fuse_rankings, rank_evidence
 from ..verification.claims import ClaimsService, is_current_support
 from ..wiki.entities import load_entity_registry
 from .experiment_comparison import compare_measurements
-from .research import _claim_relations, _dataset_role, _manifest_pages
-from .roles import _affirmative_sentences, _term
+from .research import _claim_relations, _manifest_pages
+from .roles import _affirmative_sentences, _term, dataset_roles
 
 
 DATASET_ROLES = {
@@ -94,7 +94,7 @@ def _dataset_statement(statement, quote, aliases, role):
             continue
         for alias in aliases:
             exact = re.sub(_term(alias), "RW_TARGET", sentence, flags=re.I)
-            if exact != sentence and _dataset_role(exact, "RW_TARGET") == role:
+            if exact != sentence and role in dataset_roles(exact, "RW_TARGET"):
                 return True
     return False
 
