@@ -21,6 +21,19 @@
 
 基础导入默认只生成资料卡和原文索引。有出版方著录时，可在本机 `data/catalog/<PDF 的 SHA-256>.json` 放置 `source_hash`、`url`（出版记录 HTTPS 地址）、`title`、`authors`、`year` 和可选的 `doi`。系统同时核对文件身份与完整题名。可选的 `headings` 数组用于本库人工标引，例如 `{"type":"topic","name":"方面级情感分析","phrase":"aspect-based sentiment analysis"}`。重新编译时，基础资料卡只采用能在原文首页匹配到短语的标引词，供 Wiki 和社区导航使用。
 
+### 修正已导入论文的题名、作者和年份
+
+若资料卡把期刊名当作题名或把机构列成作者，可用 `rw refresh-bibliography` 离线核对。每篇论文的来源编号是原件的完整 SHA-256，可从论文 Wiki 地址的 `paper:` 后复制，地址栏中的 `%3A` 表示冒号。也可从 `GET /api/documents` 返回的 `items[].id` 获取。
+
+下例的 `SOURCE_ID_1` 和 `SOURCE_ID_2` 替换为要修正的论文编号。先运行第一行，对照 PDF 首页检查输出中的 `old` 和 `new`，再用第二行写入。
+
+```bash
+rw refresh-bibliography SOURCE_ID_1 SOURCE_ID_2
+rw refresh-bibliography SOURCE_ID_1 SOURCE_ID_2 --apply
+```
+
+应用后，主资料库和 Wiki 会同步更新，已有深读内容、原文证据和审核记录继续保留，模型调用为零。出版目录与首页署名有差异、仍待核对的论文，可暂时从命令参数中省略。如果书目值相同而 `changed` 为真，离线著录依据或缓存仍有更新。
+
 ## 3. 知识 Wiki 与科研图谱
 
 在知识 Wiki 中按 Paper、Method、Dataset、Topic 浏览。各篇论文的原文和审核记录独立保留，共享知识页按来源组织。方法、数据集及主题页可预览、确认知识更新和查看版本；只有用户主动调用知识综合才会请求大模型。

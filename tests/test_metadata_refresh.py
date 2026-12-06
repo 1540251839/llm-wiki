@@ -4,6 +4,7 @@ import json
 import pytest
 
 from researchwiki.app import initialize
+from researchwiki.cli import main
 from researchwiki.compilation import CompilationService
 from researchwiki.config import load_config
 from researchwiki.extraction.metadata_refresh import refresh_bibliography, _extraction_digest, _claim_invariants
@@ -395,3 +396,39 @@ def test_unknown_or_deleted_selection_is_rejected(tmp_path):
     assert refresh_bibliography(config)["source_count"] == 0
     with pytest.raises(ValueError, match="不存在或已删除"):
         refresh_bibliography(config, source_ids=[source_id])
+
+
+def test_cli_previews_and_applies_only_selected_sources(tmp_path, capsys):
+    config, first, _, _ = _fixture(tmp_path, human=True)
+    _, second, _, _ = _fixture(tmp_path, text="Title: Second Paper Title\nAuthors: Carol White\nYear: 2022\n")
+    _, protected, _, protected_cache = _fixture(tmp_path, text="Title: Disputed Byline\nAuthors: Dan Green\nYear: 2020\n")
+    before = _files(tmp_path)
+    protected_paper = _read_paper(config, protected)
+    command = ["--root", str(tmp_path), "refresh-bibliography", first, second]
+
+    main(command)
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["status"] == "preview" and preview["model_requests"] == 0
+    assert {row["source_id"] for row in preview["items"]} == {first, second}
+    assert preview["changed_count"] == 2 and _files(tmp_path) == before
+    main([*command, "--apply"])
+    applied = json.loads(capsys.readouterr().out)
+    assert applied["status"] == "applied" and applied["model_requests"] == 0
+    assert applied["items"] == preview["items"]
+    manifest = json.loads((config.wiki_root / "manifest.json").read_bytes())
+    wiki = {page["id"]: page["title"] for page in manifest["pages"]}
+    for row in applied["items"]:
+        sid = row["source_id"]
+        assert _read_paper(config, sid)["authors"] == row["new"]["authors"]
+        assert wiki["paper:" + sid] == row["new"]["title"]
+    assert _read_paper(config, protected) == protected_paper
+    assert protected_cache.read_bytes() == before[protected_cache.relative_to(tmp_path)]
+    main([*command, "--apply"])
+    assert json.loads(capsys.readouterr().out)["status"] == "unchanged"
+
+
+def test_cli_apply_requires_at_least_one_source(tmp_path):
+    with pytest.raises(SystemExit) as error:
+        main(["--root", str(tmp_path), "refresh-bibliography", "--apply"])
+    assert error.value.code == 2
+    assert not list(tmp_path.iterdir())

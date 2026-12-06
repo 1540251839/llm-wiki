@@ -33,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
     ingest_cmd.add_argument("--resume", action="store_true", help="re-run an existing/failed import")
     ingest_cmd.add_argument("--fresh", action="store_true", help="ignore old checkpoints and regenerate (may incur API fees)")
     ingest_cmd.add_argument("--quality", choices=("basic", "standard", "high"), default=None, help="basic=offline (default), standard=deep, high=two-pass deep")
+    bibliography_cmd = sub.add_parser("refresh-bibliography", help="recheck selected papers' titles, authors and years offline")
+    bibliography_cmd.add_argument("source_ids", nargs="+", metavar="SOURCE_ID", help="full SHA-256 of an imported source")
+    bibliography_cmd.add_argument("--apply", action="store_true", help="save the changes and refresh the Wiki (default: preview)")
     search_cmd = sub.add_parser("search", help="search indexed Wiki pages")
     search_cmd.add_argument("query")
     search_cmd.add_argument("--top-k", type=int, default=None)
@@ -120,6 +123,16 @@ def main(argv: Any = None) -> None:
                 print("Paper: " + str(result["paper_path"]))
                 for path in result["entity_paths"]:
                     print("Entity: " + path)
+        elif args.command == "refresh-bibliography":
+            from .extraction.metadata_refresh import refresh_bibliography
+
+            report = refresh_bibliography(config, args.source_ids, apply=args.apply)
+            summary = {key: report[key] for key in ("status", "source_count", "changed_count", "model_requests")}
+            summary["items"] = [
+                {key: item[key] for key in ("source_id", "old", "new", "changed")}
+                for item in report["items"]
+            ]
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
         elif args.command == "search":
             results = do_search(config, args.query, args.top_k)
             if not results:
