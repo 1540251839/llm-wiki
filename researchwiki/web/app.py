@@ -167,7 +167,8 @@ def _relative_name(root: Path, value: str) -> str:
         return ""
     path = Path(value)
     try:
-        return str(path.resolve().relative_to(root.resolve()))
+        # Public workspace references use a portable, URL-like separator.
+        return path.resolve().relative_to(root.resolve()).as_posix()
     except (OSError, ValueError):
         return path.name
 
