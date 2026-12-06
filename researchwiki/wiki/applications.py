@@ -2,7 +2,7 @@
 from collections import defaultdict
 from urllib.parse import urlencode
 
-from ..extraction.evidence import DETAIL_FIELDS
+from ..extraction.evidence import DETAIL_FIELDS, clean_reading_text
 from ..extraction.document_knowledge import resolve_paper_entity, name_key, page_entity_spellings
 from ..graph.roles import LABELS, claim_endpoints, claim_relations
 from ..parsing.registry import document_parser_identity
@@ -34,10 +34,11 @@ def current_details(source, spec, registry=None):
         if (not 0 <= start < end <= len(pages[page]) or pages[page][start:end] != span.get("quote")
                 or any(span.get(k) != v for k, v in identity.items())):
             continue
-        if isinstance(row.get("text"), str) and row["text"].strip():
+        text = clean_reading_text(row.get("text"))
+        if text:
             query = urlencode({"page": page, "start": start, "end": end, **identity})
             link = f"[原文第 {page} 页](/api/documents/{source.source_id}/evidence?{query})"
-            yield row, link
+            yield {**row, "text": text}, link
 
 
 def _roles(spec, registry):
@@ -71,12 +72,13 @@ def _roles(spec, registry):
 def render_studies(spec, registry, literal):
     kind = spec["type"]
     heading = {"method": "所属论文与应用场景", "dataset": "关联论文与用途记录", "topic": "相关论文"}[kind]
-    lines = ["## " + heading, ""]
+    lines = ["## " + heading, "", "以下按来源论文组织。带引用编号的已支持关系与待核验的阅读解读分别展示；原文位置匹配不等于语义审核通过。", ""]
     bindings = _roles(spec, registry)
     for src, _, role in spec["contributors"]:
         verified = bindings[src.source_id]
         labels = "、".join(f"{literal(label)} [{i}]" for label, i in verified.items())
-        lines.append("- [[" + src.paper.title + "]] · " + (labels or "关联记录（具体关系待核验）"))
+        lines.extend(["### [[" + src.paper.title + "]] · " + (labels or "相关文献 · 关系类型待核验"), ""])
+        details = []
         notes = list(current_details(src, spec, registry))
         legacy = {"method": ("role", "principle"), "dataset": ("role", "statistics"), "topic": ()}[kind]
         items = {"method": src.paper.methods, "dataset": src.paper.datasets, "topic": []}[kind]
@@ -84,21 +86,27 @@ def render_studies(spec, registry, literal):
         missing = {"role": "application" if kind == "method" else "usage",
                    "principle": "principle", "statistics": "size"}
         seen = set()
-        if kind != "topic" and src.paper.research_problem.strip():
-            lines.append("  - 论文任务（待核验）：" + literal(src.paper.research_problem.split("\n\n")[0]))
+        problem = clean_reading_text(src.paper.research_problem)
+        if kind != "topic" and problem:
+            details.append("- 研究任务：" + literal(problem.split("\n\n")[0]))
         for row, link in notes:
             label = DETAIL_FIELDS[kind][row["field"]]
-            lines.append("  - " + label + "（待核验）：" + literal(row["text"]) + " · " + link)
+            details.append("- " + label + "：" + literal(row["text"]) + " · " + link)
             seen.add(row["field"])
         for item in items:
             if resolve_paper_entity(registry, getattr(src, "entity_aliases", ()), kind, item.name)["canonical_id"] != spec["id"]:
                 continue
             for key in legacy:
                 field = missing[key]
-                value = getattr(item, key).strip()
+                value = clean_reading_text(getattr(item, key))
                 if value and field not in seen:
-                    lines.append("  - " + DETAIL_FIELDS[kind][field] + "（待核验）：" + literal(value))
+                    details.append("- " + DETAIL_FIELDS[kind][field] + "：" + literal(value))
                     seen.add(field)
+        role = clean_reading_text(role)
         if role and missing["role"] not in seen:
-            lines.append("  - 论文用途（待核验）：" + literal(role))
+            details.append("- 文献中的用途：" + literal(role))
+        if details:
+            lines.extend(["**阅读解读（待核验）**", "", *details, ""])
+        else:
+            lines.append("")
     return [*lines, ""]

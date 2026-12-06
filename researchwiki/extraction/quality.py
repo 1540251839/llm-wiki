@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 from ..models import ParsedDocument, StructuredPaper
 from ..parsing.quality import assess_document
+from .bibliography import is_journal_masthead
 
 
 class QualityGateError(RuntimeError):
@@ -26,6 +27,8 @@ def _issue(code: str, message: str, severity: str = "error") -> Dict[str, str]:
 
 def suspicious_title(title: str) -> bool:
     value = " ".join(str(title or "").strip().casefold().split())
+    if is_journal_masthead(value):
+        return True
     if not value or value in {"untitled paper", "untitled", "unknown", "none", "null", "n/a"}:
         return True
     if value.startswith(("contents lists available", "available online at", "journal homepage", "www.sciencedirect", "http://", "https://")):
@@ -36,7 +39,10 @@ def suspicious_title(title: str) -> bool:
 def assess_paper(paper: StructuredPaper) -> Dict[str, Any]:
     issues: List[Dict[str, str]] = []
     if suspicious_title(paper.title):
-        issues.append(_issue("suspicious_title", "抽取标题为空、占位符或期刊页眉，请核对原文标题后重新抽取。"))
+        # Keep old cached knowledge accessible while asking for a targeted metadata repair.
+        # New title selection rejects these exact mastheads before extraction is published.
+        issues.append(_issue("suspicious_title", "抽取标题为空、占位符或期刊页眉，请核对原文标题。",
+                             "warning" if is_journal_masthead(paper.title) else "error"))
     # Entity-only local/legacy extractions can be useful and are backwards
     # compatible. A topic alone is not a paper knowledge extraction.
     substantive = {

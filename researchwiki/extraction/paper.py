@@ -14,10 +14,10 @@ from ..config import DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS
 from ..llm.client import LLMClient, StructuredOutputError
 from ..models import EntityMention, Page, ParsedDocument, StructuredPaper, claim_relation_key, method_categories
 from ..parsing.registry import document_parser_identity, assert_paper_parser
-from .bibliography import extract_bibliography
+from .bibliography import extract_bibliography, is_journal_masthead
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
-from .evidence import claim_attributes, verified_details, verify_field_evidence
+from .evidence import claim_attributes, verified_details, verify_field_evidence, clean_reading_text
 from .document_knowledge import record_document_aliases
 from .prompts import (PAPER_ANALYSIS_SYSTEM, PAPER_EXTRACTION_SYSTEM, DEEP_EXTRACTION_SYSTEM,
                       paper_analysis_prompt, paper_extraction_prompt, extraction_language_rules)
@@ -168,6 +168,9 @@ def _entities(values: List[EntityMention]) -> List[EntityMention]:
         key = _key(value.name)
         if not key:
             continue
+        value = copy.deepcopy(value)
+        for name in ("description", "role", "principle", "statistics"):
+            setattr(value, name, clean_reading_text(getattr(value, name)))
         if key in indices:
             prior = result[indices[key]]
             for name in ("description", "role", "principle", "statistics"):
@@ -718,9 +721,13 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
         explicit = re.search(r"(?im)^\s*(?:title|题目|论文标题)\s*[:：]", document.text[:2000])
         marked = source_path.suffix.lower() in {".md", ".markdown"} and re.search(r"(?m)^#\s+\S", document.text[:2000])
         uncertain = uncertain or not (explicit or marked)
-    if uncertain and not suspicious_title(deep.title):
-        result.title = deep.title
     bibliography = extract_bibliography(document, source_path=source_path)
+    if (uncertain and source_path is not None and source_path.suffix.lower() == ".pdf"
+            and is_journal_masthead(baseline.title) and bibliography.get("title")
+            and not suspicious_title(bibliography["title"])):
+        result.title = bibliography["title"]
+    elif uncertain and not suspicious_title(deep.title):
+        result.title = deep.title
     result.authors = result.authors or list(bibliography["authors"])
     result.year = result.year if result.year is not None else bibliography["year"]
     result.abstract = result.abstract or deep.abstract

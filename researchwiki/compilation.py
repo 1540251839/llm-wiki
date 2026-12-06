@@ -34,7 +34,7 @@ from .wiki.entities import ENTITY_TYPES, load_entity_registry
 from .wiki.routing import catalog_headings, method_category_metadata, select_wiki_entities
 from .wiki import refine
 from .wiki.applications import current_details, render_studies
-from .extraction.evidence import DETAIL_FIELDS
+from .extraction.evidence import DETAIL_FIELDS, clean_reading_text
 from .wiki import synthesis as knowledge
 from .wiki.manager import (
     NOTE_END, NOTE_START, WikiManager, normalize_name, parse_frontmatter, slugify,
@@ -525,7 +525,7 @@ class CompilationService:
                 for item in items:
                     entity = source.resolve_entity(self.entities, kind, item.name)
                     if entity["canonical_id"] == spec["id"]:
-                        value = str(getattr(item, field, "") or "").strip()
+                        value = clean_reading_text(getattr(item, field, ""))
                         if value:
                             return literal(value) + "（抽取来源：" + literal(source.paper.title) + "，待核验）"
             return ""
