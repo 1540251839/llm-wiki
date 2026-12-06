@@ -307,3 +307,10 @@ dialog .dialog-card { border-radius: 12px; }
 .paper-region-float { padding: 12px; }
 .paper-region-float > strong { display: block; padding-right: 45px; margin-bottom: 8px; }
 .paper-region-float output { overflow-wrap: anywhere; line-height: 1.7; }
+
+/* Compact, explicit research question shortcuts, shown only after selecting Ask. */
+.paper-selection-prompts { display: flex; flex-wrap: wrap; gap: 6px; }
+.paper-selection-prompts[hidden] { display: none; }
+.paper-selection-prompts button { padding: 5px 8px; font-size: 11px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); background: var(--surface); text-align: left; }
+.paper-selection-prompts button:hover:not(:disabled) { color: var(--blue); border-color: var(--blue); }
+.paper-selection-prompts button:disabled { opacity: .45; cursor: default; }

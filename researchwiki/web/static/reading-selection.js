@@ -18,7 +18,7 @@ window.ReadingSelection = (() => {
       right:b.left+pages.clientLeft+pages.clientWidth, bottom:b.top+pages.clientTop+pages.clientHeight};
     const anchor = {left:p.left+x0*p.width, top:p.top+y0*p.height, right:p.left+x1*p.width, bottom:p.top+y1*p.height};
     if (anchor.right <= bounds.left || anchor.left >= bounds.right || anchor.bottom <= bounds.top || anchor.top >= bounds.bottom) return false;
-    host.style.width = Math.max(0, Math.min(compact ? 360 : 460, pages.clientWidth - 16)) + "px";
+    host.style.width = Math.max(0, Math.min(compact ? 300 : 460, pages.clientWidth - 16)) + "px";
     host.style.maxHeight = Math.max(0, pages.clientHeight - 16) + "px";
     const coords = position(bounds, anchor, host.offsetWidth, host.offsetHeight);
     host.style.left = (coords.left - o.left - original.clientLeft) + "px";
@@ -87,7 +87,7 @@ window.ReadingSelection = (() => {
       host.classList.remove("is-expanded");
       host.hidden=false;
       host.innerHTML=`<div class="paper-selection-toolbar" role="group" aria-label="选段操作">
-        <button type="button" data-action="translate">翻译</button><button type="button" data-action="explain">解释</button>
+        <button type="button" data-action="translate">翻译</button>
         <button type="button" data-ask>提问</button><button type="button" data-save disabled>笔记</button>
         <button type="button" data-copy>复制</button><button type="button" data-close aria-label="关闭选段工具">×</button>
         </div><div class="paper-selection-detail">
@@ -96,6 +96,12 @@ window.ReadingSelection = (() => {
         <p class="paper-selection-status" data-status aria-live="polite">正在核对原文位置…</p>
         <div class="paper-selection-answer"><output aria-live="polite"></output><div data-terms></div>
         <button type="button" class="text-button" data-answer-save hidden>保存解读笔记</button></div>
+        <div class="paper-selection-prompts" hidden aria-label="快捷提问">
+          <button type="button" data-quick-question="这段话是什么意思？">这段话是什么意思？</button>
+          <button type="button" data-quick-question="这里的核心原理是什么？">核心原理是什么？</button>
+          <button type="button" data-quick-question="为什么作者这样设计？">为什么这样设计？</button>
+          <button type="button" data-quick-question="这段内容在整个方法中有什么作用？">在方法中有什么作用？</button>
+        </div>
         <form class="paper-reading-actions"><input aria-label="选段提问" maxlength="800" required placeholder="围绕所选原文继续提问"><button type="submit" class="secondary">提问</button></form></div>`;
       host.querySelector("blockquote").textContent = value.quote;
       host.querySelector("[data-close]").onclick = close;
@@ -106,9 +112,15 @@ window.ReadingSelection = (() => {
         try { await navigator.clipboard.writeText(value.quote); toast("已复制原文"); }
         catch { if(ticket===current){ expand(); host.querySelector(".paper-selection-quote").open = true; toast("无法访问剪贴板，请手动复制原文"); } }
       };
-      host.querySelector("[data-ask]").onclick = () => { expand(); host.querySelector("form input").focus(); };
+      host.querySelector("[data-ask]").onclick = () => {
+        expand();
+        if(ticket!==current) return;
+        host.querySelector(".paper-selection-prompts").hidden = false;
+        host.querySelector("form input").focus();
+        reflow();
+      };
       const output=host.querySelector("output"), status=host.querySelector("[data-status]");
-      const controls=[...host.querySelectorAll("[data-action], [data-save], form button")];
+      const controls=[...host.querySelectorAll("[data-action], [data-save], [data-quick-question], form button")];
       let pending=false;
       const busy = on => { pending=on; controls.forEach(el=>el.disabled=on); };
       async function run(action, question="") {
@@ -138,6 +150,7 @@ window.ReadingSelection = (() => {
         }
       }
       host.querySelectorAll("[data-action]").forEach(el=>el.onclick=()=>run(el.dataset.action));
+      host.querySelectorAll("[data-quick-question]").forEach(el=>el.onclick=()=>run("ask",el.dataset.quickQuestion));
       host.querySelector("form").onsubmit=event=>{event.preventDefault();const field=event.target.querySelector("input");const q=field.value.trim();if(q&&!pending){field.value="";run("ask",q);}};
       host.querySelector(".paper-selection-quote").addEventListener("toggle",reflow);
       reflow();
