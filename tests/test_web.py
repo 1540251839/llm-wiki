@@ -1,4 +1,5 @@
 import hashlib
+import mimetypes
 import os
 import tempfile
 import time
@@ -52,6 +53,19 @@ class ResearchWikiWebTest(unittest.TestCase):
                     return document
             time.sleep(0.02)
         raise AssertionError(f"document did not reach {expected}: {document}")
+
+    def test_pdfjs_modules_use_javascript_mime_type(self):
+        # Reproduce the incorrect OS mapping without depending on the host OS.
+        mimetypes.init()
+        with patch.dict(mimetypes.types_map, {".mjs": "text/plain"}), \
+                tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, NO_KEYS, clear=False):
+            with TestClient(create_app(Path(directory))) as client:
+                for filename in ("pdf.min.mjs", "pdf.worker.min.mjs"):
+                    with self.subTest(filename=filename):
+                        response = client.get(f"/assets/vendor/pdfjs/{filename}")
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.headers["content-type"].split(";")[0], "text/javascript")
+                        self.assertTrue(response.content)
 
     def test_health_static_assets_and_failed_upload_are_persisted(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, NO_KEYS, clear=False):
