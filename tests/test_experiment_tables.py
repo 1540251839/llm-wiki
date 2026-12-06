@@ -1,5 +1,8 @@
 import hashlib
 from copy import deepcopy
+from pathlib import Path
+
+import pytest
 
 import pymupdf as pdf
 from fastapi.testclient import TestClient
@@ -55,6 +58,44 @@ def test_multilevel_cell_provenance_and_cache(tmp_path):
     ref = a[1]["evidence_refs"][0]
     assert ref["bbox"] == table["rows"][ref["row"]][ref["column"]]["bbox"]
     assert extract_tables(tmp_path,path,source) == data
+
+
+def test_table_cache_closes_handle_before_replace_and_cleans_failed_publication(tmp_path, monkeypatch):
+    from researchwiki.extraction import experiments
+
+    path = tmp_path / "paper.pdf"
+    source = make_pdf(path)
+    target = cache_path(tmp_path, source)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"old invalid cache")
+    open_temporary = experiments.tempfile.NamedTemporaryFile
+    replace = experiments.os.replace
+    handles = []
+    def track(*args, **kwargs):
+        handle = open_temporary(*args, **kwargs)
+        handles.append(handle)
+        return handle
+
+    def fail_if_open(src, dst):
+        assert handles and handles[-1].closed
+        assert Path(src) == Path(handles[-1].name) and Path(dst) == target
+        raise PermissionError("simulated publication failure")
+
+    monkeypatch.setattr(experiments.tempfile, "NamedTemporaryFile", track)
+    monkeypatch.setattr(experiments.os, "replace", fail_if_open)
+    with pytest.raises(PermissionError, match="simulated publication failure"):
+        extract_tables(tmp_path, path, source)
+    assert target.read_bytes() == b"old invalid cache"
+    assert list(target.parent.iterdir()) == [target]
+
+    def checked_replace(src, dst):
+        assert handles[-1].closed
+        return replace(src, dst)
+    monkeypatch.setattr(experiments.os, "replace", checked_replace)
+    result = extract_tables(tmp_path, path, source)
+    assert result["available"] and len(result["records"]) == 8
+    assert list(target.parent.iterdir()) == [target]
+    assert extract_tables(tmp_path, path, source) == result
 
 
 def test_unreliable_table_shows_page_without_verified_numbers(tmp_path):

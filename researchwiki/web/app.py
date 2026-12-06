@@ -167,7 +167,8 @@ def _relative_name(root: Path, value: str) -> str:
         return ""
     path = Path(value)
     try:
-        return str(path.resolve().relative_to(root.resolve()))
+        # Public workspace references use a portable, URL-like separator.
+        return path.resolve().relative_to(root.resolve()).as_posix()
     except (OSError, ValueError):
         return path.name
 
@@ -638,6 +639,11 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
             requested_mode = quality_mode.strip().lower() or str((previous_job or {}).get("quality_mode") or config.quality_mode)
             if requested_mode not in {"basic", "standard", "high"}:
                 raise HTTPException(status_code=400, detail="quality_mode must be basic, standard or high")
+            if requested_mode == "basic" and ((previous_job or {}).get("focus") or
+                    (previous_job or {}).get("operation") in {"enrich", "supplement"}):
+                raise HTTPException(status_code=409, detail="A deep enrichment task cannot be retried as basic ingestion")
+            if requested_mode != "basic" and not LLMClient(config.llm).enabled:
+                raise HTTPException(status_code=409, detail="深度重试需要配置模型 API Key；未完成导入的资料可以选择快速重试。")
             job = db.retry_ingest_job(int(previous_job["id"]), requested_mode, force_refresh=refresh) if previous_job else None
             if job is None:
                 job = db.enqueue_ingest_job(
@@ -750,6 +756,11 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
             raise HTTPException(status_code=400, detail="Set confirm=true to force recomputation")
         db = Database(config.db_path)
         try:
+            prior = db.get_ingest_job(job_id)
+            if prior and prior["status"] in {"FAILED", "CANCELLED", "PAUSED"} and (
+                prior.get("quality_mode") != "basic" and not LLMClient(config.llm).enabled
+            ):
+                raise HTTPException(status_code=409, detail="深度重试需要配置模型 API Key。")
             job = db.retry_ingest_job(job_id, force_refresh=refresh)
             if not job:
                 raise HTTPException(status_code=409, detail="Only failed, cancelled, or paused jobs can be retried")

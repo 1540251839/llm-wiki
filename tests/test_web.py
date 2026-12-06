@@ -89,9 +89,20 @@ class ResearchWikiWebTest(unittest.TestCase):
                 )
                 self.assertEqual(duplicate.json()["action"], "retry_required")
 
+                job_id = document["job"]["id"]
                 retry = client.post(f"/api/documents/{paper_id}/retry")
+                self.assertEqual(retry.status_code, 409)
+                self.assertIn("API Key", retry.json()["detail"])
+                self.assertEqual(client.post(f"/api/jobs/{job_id}/retry").status_code, 409)
+                unchanged = client.get(f"/api/documents/{paper_id}").json()
+                self.assertEqual(unchanged["status"], "FAILED")
+                self.assertEqual(unchanged["job"]["attempts"], document["job"]["attempts"])
+
+                retry = client.post(f"/api/documents/{paper_id}/retry?quality_mode=basic")
                 self.assertEqual(retry.status_code, 202)
-                self._wait_status(client, paper_id, "FAILED")
+                recovered = self._wait_status(client, paper_id, "INDEXED")
+                self.assertTrue(recovered["original_text_indexed"])
+                self.assertEqual(recovered["job"]["quality_mode"], "basic")
 
                 bad = client.post(
                     "/api/documents",
