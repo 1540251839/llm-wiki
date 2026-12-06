@@ -269,3 +269,8 @@ dialog .dialog-card { border-radius: 12px; }
   #view-ask .ask-history { height: auto; max-height: none; grid-column: 1 / -1; position: static; }
   #view-ask #ask-history-list { max-height: 280px; }
 }
+
+@media (min-width: 1101px) and (max-width: 1200px) {
+  #view-ask .ask-layout { grid-template-columns: 210px minmax(0, 1fr) minmax(220px, .55fr); }
+  #view-ask.ask-history-collapsed .ask-layout { grid-template-columns: 72px minmax(0, 1fr) minmax(220px, .55fr); }
+}
