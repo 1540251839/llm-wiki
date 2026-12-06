@@ -113,7 +113,7 @@ window.ReadingSelection = (() => {
       const busy = on => { pending=on; controls.forEach(el=>el.disabled=on); };
       async function run(action, question="") {
         if (pending || ticket !== current) return;
-        if (action !== "locate") { expand(); output.textContent="正在解读选区…"; }
+        if (action !== "locate") { expand(); if(ticket!==current) return; output.textContent="正在解读选区…"; }
         busy(true);
         try {
           const result=await send(root+"/reading/selection","POST",{page:value.page,quote:value.quote,rect:value.rect,action,question,history:history.slice(-4)});

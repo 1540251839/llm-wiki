@@ -4,7 +4,14 @@ window.ReadingRegion = (() => {
     const pages=original.querySelector(".paper-pdf-pages"), host=original.querySelector(".paper-region-reading");
     let armed=false, drag=null, revision=0, currentPage=1, anchor=null;
     const events = new AbortController(), signal = events.signal;
-    function close() { ++revision; host.hidden=true; anchor=null; host.classList.remove("paper-region-float"); host.removeAttribute("style"); }
+    function close() {
+      ++revision; host.hidden=true; anchor=null; host.classList.remove("paper-region-float"); host.removeAttribute("style");
+      if (drag) {
+        const {node,mark,pointer}=drag; drag=null; mark.remove();
+        if (node.hasPointerCapture?.(pointer)) node.releasePointerCapture(pointer);
+      }
+      if (armed) arm(false);
+    }
     function reflow() { if(anchor && !host.hidden && !window.ReadingSelection.place(original,pages,host,anchor)) close(); }
     const root="/api/documents/"+encodeURIComponent(sid);
     function arm(on) {
@@ -61,13 +68,13 @@ window.ReadingRegion = (() => {
       event.preventDefault(); const mark=document.createElement("div");mark.className="region-drag";node.append(mark);
       const bounds=node.getBoundingClientRect();drag={node,mark,bounds,start:point(event,bounds),pointer:event.pointerId};
       node.setPointerCapture(event.pointerId);
-    });
+    },{signal});
     pages.addEventListener("pointermove",event=>{
       if(!drag || event.pointerId!==drag.pointer) return;
       const [x,y]=point(event,drag.bounds),[a,b]=drag.start;
       Object.assign(drag.mark.style,{left:Math.min(x,a)*100+"%",top:Math.min(y,b)*100+"%",width:Math.abs(x-a)*100+"%",height:Math.abs(y-b)*100+"%"});
-    });
-    pages.addEventListener("pointercancel",()=>{drag?.mark.remove(); drag=null;arm(false);});
+    },{signal});
+    pages.addEventListener("pointercancel",()=>{drag?.mark.remove(); drag=null;arm(false);},{signal});
     pages.addEventListener("pointerup",event=>{
       if(!drag || event.pointerId!==drag.pointer) return;
       event.preventDefault();
@@ -75,7 +82,7 @@ window.ReadingRegion = (() => {
       drag.mark.remove();drag=null;arm(false);
       if(Math.abs(x-a)<.006 || Math.abs(y-b)<.006) return toast("请拖出一个较大的矩形");
       preview(page,[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)]);
-    });
+    },{signal});
     marks.onclick=async()=>{
       const page=currentPage, id=show(`<strong>第 ${page} 页笔记标注</strong><div data-marks>正在核对标注…</div>`);
       const box=host.querySelector("[data-marks]");
@@ -100,7 +107,7 @@ window.ReadingRegion = (() => {
     };
     pages.addEventListener("scroll",reflow,{passive:true,signal});
     window.addEventListener("resize",reflow,{signal});
-    document.addEventListener("keydown",event=>{if(event.key==="Escape" && !document.querySelector("dialog[open]")) { if(armed){drag?.mark.remove();drag=null;arm(false);} if(anchor)close(); }},{signal});
+    document.addEventListener("keydown",event=>{if(event.key==="Escape" && !document.querySelector("dialog[open]") && (armed || anchor)) close();},{signal});
     document.addEventListener("pointerdown",event=>{if(anchor && !host.hidden && !host.contains(event.target)) close();},{signal});
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(reflow) : null;
     resize?.observe(host); resize?.observe(pages);
