@@ -77,8 +77,7 @@ def render_studies(spec, registry, literal):
     for src, _, role in spec["contributors"]:
         verified = bindings[src.source_id]
         labels = "、".join(f"{literal(label)} [{i}]" for label, i in verified.items())
-        lines.extend(["### [[" + src.paper.title + "]]", "",
-                      ("已支持关系：" + labels) if labels else "相关文献 · 关系类型待核验", ""])
+        lines.extend(["### [[" + src.paper.title + "]] · " + (labels or "相关文献 · 关系类型待核验"), ""])
         details = []
         notes = list(current_details(src, spec, registry))
         legacy = {"method": ("role", "principle"), "dataset": ("role", "statistics"), "topic": ()}[kind]

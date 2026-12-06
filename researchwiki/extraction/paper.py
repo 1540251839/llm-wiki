@@ -14,7 +14,7 @@ from ..config import DEFAULT_ANALYSIS_MAX_OUTPUT_TOKENS
 from ..llm.client import LLMClient, StructuredOutputError
 from ..models import EntityMention, Page, ParsedDocument, StructuredPaper, claim_relation_key, method_categories
 from ..parsing.registry import document_parser_identity, assert_paper_parser
-from .bibliography import extract_bibliography
+from .bibliography import extract_bibliography, is_journal_masthead
 from .checkpoints import ChunkCheckpoints, digest, safe_response_meta
 from .quality import ensure_document_quality, ensure_paper_quality, suspicious_title
 from .evidence import claim_attributes, verified_details, verify_field_evidence, clean_reading_text
@@ -722,7 +722,9 @@ def enrich_paper(document: ParsedDocument, baseline: StructuredPaper, llm: LLMCl
         marked = source_path.suffix.lower() in {".md", ".markdown"} and re.search(r"(?m)^#\s+\S", document.text[:2000])
         uncertain = uncertain or not (explicit or marked)
     bibliography = extract_bibliography(document, source_path=source_path)
-    if uncertain and bibliography.get("title") and not suspicious_title(bibliography["title"]):
+    if (uncertain and source_path is not None and source_path.suffix.lower() == ".pdf"
+            and is_journal_masthead(baseline.title) and bibliography.get("title")
+            and not suspicious_title(bibliography["title"])):
         result.title = bibliography["title"]
     elif uncertain and not suspicious_title(deep.title):
         result.title = deep.title
