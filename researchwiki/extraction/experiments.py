@@ -255,12 +255,18 @@ def _extract_tables(root, path, source_id):
                "records": [record for table in tables for record in records_for_table(table)]}
     target = cache_path(root, source_id)
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as pending:
-        try:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, delete=False) as pending:
+            temporary = Path(pending.name)
             json.dump({"payload": payload, "digest": _checksum(payload)}, pending, ensure_ascii=False, allow_nan=False)
             pending.flush()
-            checked_pdf(path, source_id)
-            os.replace(pending.name, target)
-        finally:
-            Path(pending.name).unlink(missing_ok=True)
+            os.fsync(pending.fileno())
+        # Windows refuses rename/unlink while our own file handle is open.
+        # Close first, then re-check the immutable original before publication.
+        checked_pdf(path, source_id)
+        os.replace(temporary, target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     return payload

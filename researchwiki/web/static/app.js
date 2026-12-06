@@ -401,6 +401,12 @@ async function openDocument(id) {
     const idle = !["PENDING", "RUNNING"].includes(job.status);
     const basicOnly = !extraction.extraction_mode || extraction.extraction_mode === "basic";
     const canEnrich = item.status === "INDEXED" && state.modelConfigured && idle;
+    const retryBasic = item.retryable && !job.focus && !["enrich", "supplement"].includes(job.operation);
+    // Preserve the failed mode. Never turn an offline import into a paid retry.
+    const retryMode = ["basic", "standard", "high"].includes(job.quality_mode) ? job.quality_mode : "basic";
+    const retryPrimary = retryBasic && (!state.modelConfigured || retryMode === "basic") ? "basic" : retryMode;
+    const retryAllowed = item.retryable && idle && (retryPrimary === "basic" ? retryBasic : state.modelConfigured);
+    const retryLabels = {basic:"快速重试（离线）", standard:"标准重试", high:"高质量重试"};
     root.innerHTML = `
       <div class="document-reading-entry">
         ${paperPage ? `<button class="primary" type="button" id="read-paper">论文精读</button><small>打开这篇论文的 Paper Wiki：${item.file_type === "pdf" ? "左侧原文 PDF，右侧结构化解读" : "结构化解读与核对后的原文片段"}。与 Wiki 中的同一页面内容一致。</small>` : '<small>这篇资料还没有 Paper Wiki，导入并编译完成后即可精读。</small>'}
@@ -437,11 +443,13 @@ async function openDocument(id) {
       ${reviews.length ? `<div class="detail-section"><h3>待审核</h3><div class="review-list">${reviews.map((review) => `<div class="review-item"><div><span class="badge ${review.severity === "error" ? "error" : "warning"}">${escapeHTML(review.kind)}</span><p>${escapeHTML(review.message)}</p></div><button class="row-action" data-resolve-review="${review.id}">标为已处理</button></div>`).join("")}</div></div>` : ""}
       <div class="dialog-actions">
         ${item.raw_name ? `<a class="secondary" target="_blank" rel="noopener" href="/api/documents/${encodeURIComponent(item.id)}/file">查看原始资料 ↗</a>` : ""}
-        ${item.retryable ? '<button class="primary" id="retry-document">标准重试</button>' : ""}
+        ${retryAllowed ? `<button class="primary" id="retry-document" data-retry-mode="${retryPrimary}">${retryLabels[retryPrimary]}</button>` : ""}
+        ${item.retryable && !state.modelConfigured && retryMode !== "basic" ? '<small>深度重试需要先配置模型密钥；快速重试仅处理基础资料与原文索引。</small>' : ""}
         <details class="more-actions"><summary class="secondary">更多操作</summary><div class="more-actions-menu">
           ${!basicOnly && canEnrich ? '<button class="secondary" id="enrich-document">继续深度分析（复用断点）</button>' : ""}
           ${item.original_text_indexed && state.modelConfigured && idle ? `<button class="secondary" data-supplement-focus="method">只补方法</button><button class="secondary" data-supplement-focus="experiment">只补实验</button><button class="secondary" data-supplement-focus="overview">只补研究概览</button><button class="secondary" id="reextract-document">重新完整抽取（标准）</button><button class="secondary" id="reextract-document-high">重新完整抽取（高质量）</button>` : ""}
-          ${item.retryable ? '<button class="secondary" id="retry-document-high">高质量重试</button>' : ""}
+          ${item.retryable && idle && retryBasic && retryPrimary !== "basic" ? '<button class="secondary" data-retry-mode="basic">快速重试（离线）</button>' : ""}
+          ${item.retryable && idle && state.modelConfigured ? ["standard","high"].filter(mode=>mode!==retryPrimary).map(mode=>`<button class="secondary" data-retry-mode="${mode}">${retryLabels[mode]}</button>`).join("") : ""}
           <button class="secondary" type="button" id="document-compilation">知识编译管理</button>
           <button class="danger" id="delete-document">移到回收区</button>
         </div></details>
@@ -484,20 +492,19 @@ async function openDocument(id) {
       }catch(error){toast(`补充失败：${error.message}`);}
       finally{control.disabled=false;control.textContent=old;}
     }));
-    $("#retry-document")?.addEventListener("click", async () => {
+    $$("[data-retry-mode]", root).forEach(button=>button.addEventListener("click", async () => {
+      const mode = button.dataset.retryMode;
+      if (!["basic","standard","high"].includes(mode)) return;
+      if (mode !== "basic" && !state.modelConfigured) { toast("请先在系统设置中配置模型密钥"); return; }
+      button.disabled = true;
       try {
-        await api(`/api/documents/${encodeURIComponent(id)}/retry?quality_mode=standard`, { method: "POST" });
-        toast("已重新加入队列，将复用有效分块断点");
+        await api(`/api/documents/${encodeURIComponent(id)}/retry?quality_mode=${mode}`, { method: "POST" });
+        toast(mode === "basic" ? "已加入快速重试队列，不调用回答模型" : "已重新加入深度解读队列，将复用有效断点");
         startPolling(id);
+        await openDocument(id);
       } catch (error) { toast(error.message); }
-    });
-    $("#retry-document-high")?.addEventListener("click", async () => {
-      try {
-        await api(`/api/documents/${encodeURIComponent(id)}/retry?quality_mode=high`, { method: "POST" });
-        toast("高质量模式逐块先分析再抽取，步骤更多；将复用有效断点");
-        startPolling(id);
-      } catch (error) { toast(error.message); }
-    });
+      finally { button.disabled = false; }
+    }));
     $$('[data-resolve-review]', root).forEach((button) => button.addEventListener("click", async () => {
       try {
         await api(`/api/reviews/${button.dataset.resolveReview}/resolve`, { method: "POST" });

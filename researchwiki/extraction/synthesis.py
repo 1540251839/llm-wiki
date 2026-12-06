@@ -297,17 +297,18 @@ def synthesize_topic(config: Config, title: str, llm: Optional[LLMClient] = None
     }
     folder = config.root / "data" / "syntheses"
     folder.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=str(folder), delete=False) as out:
-        temporary = Path(out.name)
-        try:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=str(folder), delete=False) as out:
+            temporary = Path(out.name)
             json.dump(result, out, ensure_ascii=False, indent=2)
             out.write("\n")
             out.flush()
             os.fsync(out.fileno())
-        except Exception:
+        os.replace(temporary, folder / (topic_key(title) + ".json"))
+    finally:
+        if temporary is not None:
             temporary.unlink(missing_ok=True)
-            raise
-    os.replace(temporary, folder / (topic_key(title) + ".json"))
     return result
 
 
