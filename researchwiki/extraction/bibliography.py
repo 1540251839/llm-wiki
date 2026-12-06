@@ -27,10 +27,25 @@ def _compact(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Deliberately narrow exact masthead matching: a genuine title beginning with
+# "Information Fusion ..." is not a journal header.
+_JOURNAL_MASTHEADS = (
+    "information fusion", "information sciences", "artificial intelligence",
+    "knowledge-based systems", "expert systems with applications",
+    "pattern recognition", "neural networks",
+)
+
+def is_journal_masthead(text: str) -> bool:
+    value = _compact(str(text or "")).casefold().strip(" .·")
+    return any(value == name or re.fullmatch(
+        re.escape(name) + r"\s+\d+\s*(?:\(\d{4}\))?(?:\s+\d+(?:[-–]\d+)?)?", value)
+        for name in _JOURNAL_MASTHEADS)
+
+
 def _is_title(text: str) -> bool:
     value = _compact(text)
     furniture = re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", "", value)
-    return (8 <= len(value) <= 300 and not _FURNITURE.search(furniture)
+    return (8 <= len(value) <= 300 and not is_journal_masthead(value) and not _FURNITURE.search(furniture)
             and not _AFFILIATION.search(value) and not re.search(r"[@©]|^\d+\s", value)
             and not re.fullmatch(r"[\d\s,.:;()/_-]+", value)
             and not re.match(r"^(?:abstract|introduction|keywords|摘要|关键词)\b", value, re.I))
@@ -88,7 +103,7 @@ def _pdf_header(path: Optional[Path]) -> Dict[str, Any]:
 
 def _layout_title(header: Dict[str, Any]) -> tuple[str, list[Dict[str, Any]]]:
     candidates = [row for row in header.get("lines", [])
-                  if not _FURNITURE.search(row["text"]) and not _AFFILIATION.search(row["text"])
+                  if not is_journal_masthead(row["text"]) and not _FURNITURE.search(row["text"]) and not _AFFILIATION.search(row["text"])
                   and not re.match(r"^(?:abstract|摘要|keywords|关键词)$", row["text"], re.I)
                   and len(row["text"]) >= 5]
     if not candidates:
@@ -213,6 +228,11 @@ def extract_bibliography(document: Any, source_path: Optional[Path] = None) -> D
     marked = re.search(r"(?m)^\s*#\s+(.+)$", front)
     if not title and marked and _is_title(marked.group(1)):
         title, title_rule = _compact(marked.group(1)), "markdown_title"
+    # PDF metadata is a candidate only when its full wording can be located
+    # in the front matter; never trust arbitrary creator metadata.
+    meta = _compact(header.get("metadata_title", ""))
+    if not title and _is_title(meta) and meta in _compact(front) and _span(document, meta):
+        title, title_rule = meta, "pdf_metadata_matched_front_matter"
     # Fallback text path joins all title lines up to a recognizable author line.
     if not title:
         rows = [line.strip() for line in front.splitlines() if line.strip()]
@@ -221,7 +241,7 @@ def extract_bibliography(document: Any, source_path: Optional[Path] = None) -> D
             if chosen and (_names(line) or _AFFILIATION.search(line) or re.match(r"(?i)authors?\s*[:：]|作者\s*[:：]", line)
                            or (re.fullmatch(r"[A-Za-z]+", line) and not line.isupper())):
                 break
-            if _FURNITURE.search(line) or _AFFILIATION.search(line):
+            if is_journal_masthead(line) or _FURNITURE.search(line) or _AFFILIATION.search(line):
                 if chosen:
                     break
                 continue

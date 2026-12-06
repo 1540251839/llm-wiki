@@ -43,8 +43,8 @@ The desired schema is:
   "abstract_zh": "faithful Simplified Chinese rendering of the source abstract, or empty string",
   "research_problem": "string",
   "methodology": "string",
-  "methods": [{"name": "original canonical method name", "name_zh": "short Chinese equivalent", "description": "definition from the paper", "role": "application", "principle": "explicit mechanism"}],
-  "datasets": [{"name": "original dataset name", "name_zh": "short Chinese equivalent if helpful", "description": "string", "role": "experiment usage or mention", "usage_status": "mentioned|training|validation|testing|benchmark", "statistics": "explicit source numbers only"}],
+  "methods": [{"name": "original canonical method name", "name_zh": "short Chinese equivalent", "description": "definition from the paper", "role": "", "principle": ""}],
+  "datasets": [{"name": "original dataset name", "name_zh": "short Chinese equivalent if helpful", "description": "string", "role": "", "usage_status": "mentioned|training|validation|testing|benchmark", "statistics": "explicit source numbers only"}],
   "experiment_info": "datasets, setup, baselines and metrics as explicitly stated",
   "metrics": ["string"],
   "contributions": ["string"],
@@ -99,6 +99,7 @@ write {"kind":"dataset","entity":"DemoSet","field":"annotation","text":"每条�
 "quote":"We annotate each post independently with three annotators for DemoSet."}.
 Given "As a baseline we use Method A.", record an application of Method A in this study, never its
 invention or an improvement. Never copy these examples as input. Keep variants and conditions explicit.
+Never copy schema keys, field labels, or example placeholders as field values. Empty strings or omission are preferable to bare labels such as application, principle, role or explicit mechanism. Describe the actual entity-specific usage and mechanism, not their category names.
 Skip details already conveyed by another item and omit absent fields. Do not invent entities or require
 one item per field. These reading notes are additional to the existing original-language claims.
 """
@@ -156,7 +157,10 @@ def extraction_language_rules(language: str = "zh-CN") -> str:
 OUTPUT LANGUAGE POLICY — SIMPLIFIED CHINESE FIRST:
 - Write generated interpretation in clear Simplified Chinese: research_problem,
   methodology, experiment_info, contributions, findings, limitations, and the
-  description/role/principle/statistics of methods and datasets.
+  description/role/principle/statistics of methods and datasets, and every
+  knowledge_details.text. Explain in Chinese, retain original technical names,
+  symbols and numbers. An English evidence quote does not replace the Chinese
+  explanation. If unsupported, leave the field empty.
 - Preserve the exact original paper title, author names, year, abstract,
   author-supplied keywords, dataset/method names, model acronyms, DOI and
   evidence quotations. Do not silently replace original names with translations.

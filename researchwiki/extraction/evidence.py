@@ -88,6 +88,25 @@ def claim_attributes(raw, entities, quote, document, chunk):
     return attrs
 
 
+# Match standalone placeholders only, not valid sentences containing these words.
+_READING_PLACEHOLDERS = frozenset({
+    "application", "explicit mechanism", "principle", "role", "description",
+    "statistics", "definition", "mechanism", "workflow", "scenario", "usage",
+    "experiment usage or mention", "explicit source numbers only",
+    "definition from the paper", "string", "unknown", "none", "null", "n/a",
+    "not specified", "not provided", "待补充", "暂无", "未知", "未提供",
+    "具体应用", "基本原理", "方法定义", "实验用途", "研究问题",
+})
+
+def clean_reading_text(value):
+    """Filter whole placeholder paragraphs, preserving actual explanatory prose."""
+    if not isinstance(value, str):
+        return ""
+    return "\n\n".join(part.strip() for part in re.split(r"\n\s*\n", value)
+                       if part.strip() and " ".join(part.strip().casefold().strip(" .:：。").split())
+                       not in _READING_PLACEHOLDERS)
+
+
 def verified_details(document, rows, chunk):
     """Accept only attributes with a quote in the actual input to this worker."""
     if not isinstance(rows, list):
@@ -101,7 +120,8 @@ def verified_details(document, rows, chunk):
         if not isinstance(kind, str) or not isinstance(field, str) or field not in DETAIL_FIELDS.get(kind, {}):
             continue
         text, name, quote = row.get("text"), row.get("entity", ""), row.get("quote")
-        if not isinstance(text, str) or not text.strip() or not isinstance(quote, str):
+        text = clean_reading_text(text)
+        if not text or not isinstance(quote, str):
             continue
         if kind != "paper" and (not isinstance(name, str) or not name.strip()):
             continue

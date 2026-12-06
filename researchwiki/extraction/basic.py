@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from ..models import EntityMention, ParsedDocument, StructuredPaper
-from .bibliography import extract_bibliography
+from .bibliography import extract_bibliography, is_journal_masthead
 from .catalog import catalog_bibliography
 
 
@@ -28,7 +28,7 @@ KNOWN_DATASETS: Dict[str, str] = {
     "MMHS150K": r"\bMMHS[- ]?150K\b",
 }
 _JOURNAL_HEADERS = (
-    "contents lists available", "information sciences", "artificial intelligence",
+    "contents lists available",
     "journal homepage", "available online", "elsevier", "springer", "copyright",
     "a r t i c l e", "a b s t r a c t", "keywords", "key words",
     "proceedings of", "published as a conference paper", "arxiv:", "doi:", "http:", "https:", "www.",
@@ -51,7 +51,7 @@ def _plausible_title(value: str) -> bool:
     if len(name) < 8 or len(name) > 230:
         return False
     lower = name.casefold()
-    if any(lower.startswith(prefix) for prefix in _JOURNAL_HEADERS):
+    if is_journal_masthead(name) or any(lower.startswith(prefix) for prefix in _JOURNAL_HEADERS):
         return False
     if re.search(r"(?:@|www\.|https?://|doi[:/]|[^\s]@[^\s])", name, re.I):
         return False
@@ -92,7 +92,8 @@ def _title_from_lines(head: str, source_path: Optional[Path]) -> str:
         if heading and _plausible_title(heading.group(1)):
             return _compact(heading.group(1))
     metadata_title = _pdf_title(source_path)
-    if metadata_title:
+    front = re.split(r"(?im)^\s*(?:abstract|摘\s*要)\b", head[:3500], maxsplit=1)[0]
+    if metadata_title and metadata_title in _compact(front):
         return metadata_title
     lines = [_compact(line) for line in head[:6000].splitlines()]
     candidates = []
