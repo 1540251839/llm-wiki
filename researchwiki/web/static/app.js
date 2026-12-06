@@ -1278,12 +1278,13 @@ function paperReaderMarkup(page, header, notes, trailer) {
           <a class="secondary paper-original-open" target="_blank" rel="noopener" hidden>新窗口打开 ↗</a>
         </div>
       </div>
-      <div class="paper-local-reading" hidden></div>
+      <div class="paper-local-reading paper-selection-float" hidden></div>
       <div class="paper-local-reading paper-region-reading" hidden></div>
       <div class="paper-evidence-focus" aria-live="polite" hidden></div>
       <div class="paper-pdf-pages"><div class="empty-state">正在核对论文原件…</div></div>
     </section>
     <div class="paper-knowledge">
+      <div class="paper-selection-dock" hidden></div>
       ${header}
       <div class="paper-state" aria-live="polite"></div>
       <section id="wiki-knowledge-review" hidden aria-live="polite"></section>
@@ -1310,7 +1311,7 @@ function bindPaperReader(root, page, request, initialEvidence) {
   const indicator = $(".paper-page-indicator", root), openLink = $(".paper-original-open", root);
   const title = page.display_title || page.title;
   const pageRef = {stable_id: page.stable_id, type: "paper", title: page.title, display_title: title};
-  let reading = null, viewer = null, focusRequest = 0, readingReady;
+  let reading = null, viewer = null, local = null, region = null, focusRequest = 0, readingReady;
   const live = () => request === state.wiki.detailRequest && root.contains(reader);
   const comparing = () => reader.dataset.mode === "compare";
   const pdfReady = () => reading?.original === "verified" && reading.file_type === "pdf";
@@ -1337,12 +1338,13 @@ function bindPaperReader(root, page, request, initialEvidence) {
   function startViewer() {
     if (viewer || !pdfReady() || !comparing()) return;
     if (!window.PaperReader) { pages.innerHTML = '<div class="empty-state">PDF 阅读器未加载。</div>'; return; }
-    const region = window.ReadingRegion.bind(original, sid, () => viewer);
-    const local = window.ReadingSelection.bind(original, sid, pageRef, title);
+    local = window.ReadingSelection.bind(original, sid, pageRef, title, $(".paper-selection-dock", root));
+    region = window.ReadingRegion.bind(original, sid, () => viewer, () => local.close());
     viewer = window.PaperReader.mount(pages, reading.file_url, {
       initialPage: reading.library?.last_page || 1,
       onPage: (number, total) => { indicator.textContent = `原文 · 第 ${number} / ${total} 页`; local.progress(number,total); region.page(number); },
       onSelect: value => { region.close(); local.pick(value); },
+      onDestroy: () => { local.destroy(); region.destroy(); },
 
     });
     state.wiki.paperViewer = viewer;
@@ -1354,7 +1356,7 @@ function bindPaperReader(root, page, request, initialEvidence) {
       writeViewRoute(location.hash, {replace: true});
     }
     reader.dataset.mode = mode;
-    if (mode !== "compare") { ++focusRequest; viewer?.clearHighlight(); }
+    if (mode !== "compare") { ++focusRequest; viewer?.clearHighlight(); local?.close(); region?.close(); }
     $$("[data-paper-mode]", root).forEach(button => button.setAttribute("aria-pressed", String(button.dataset.paperMode === mode)));
     setPaperShell(mode === "compare");
     if (mode === "compare") startViewer();

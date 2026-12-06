@@ -1,20 +1,25 @@
 window.ReadingRegion = (() => {
-  function bind(original, sid, viewer) {
+  function bind(original, sid, viewer, closeSelection = () => {}) {
     const drawBtn=original.querySelector("[data-region-draw]"), marks=original.querySelector("[data-reader-marks]");
     const pages=original.querySelector(".paper-pdf-pages"), host=original.querySelector(".paper-region-reading");
-    let armed=false, drag=null, revision=0, currentPage=1;
+    let armed=false, drag=null, revision=0, currentPage=1, anchor=null;
+    const events = new AbortController(), signal = events.signal;
+    function close() { ++revision; host.hidden=true; anchor=null; host.classList.remove("paper-region-float"); host.removeAttribute("style"); }
+    function reflow() { if(anchor && !host.hidden && !window.ReadingSelection.place(original,pages,host,anchor)) close(); }
     const root="/api/documents/"+encodeURIComponent(sid);
     function arm(on) {
+      if (on) { closeSelection(); close(); window.getSelection()?.removeAllRanges(); }
       armed=on; pages.classList.toggle("is-selecting-region",on);
       drawBtn.setAttribute("aria-pressed",String(on));
       drawBtn.textContent=on ? "取消框选" : "框选图表 / 公式";
     }
-    function show(html) {
-      ++revision;
-      original.querySelector(".paper-local-reading").hidden=true;
+    function show(html, position = null) {
+      close(); closeSelection(); anchor=position;
+      host.classList.toggle("paper-region-float", Boolean(anchor));
       host.hidden=false;
       host.innerHTML='<button type="button" class="text-button paper-focus-close" data-close>收起</button>'+html;
-      host.querySelector("[data-close]").onclick=()=>{++revision;host.hidden=true;};
+      host.querySelector("[data-close]").onclick=close;
+      reflow();
       return revision;
     }
     function point(event, bounds) {
@@ -25,7 +30,7 @@ window.ReadingRegion = (() => {
       const id=show(`<strong>第 ${page} 页区域</strong><div class="region-content"><img alt="所选 PDF 原文区域" hidden>
         <div><select aria-label="选区类型"><option value="figure">插图 / 模型架构</option><option value="table">实验表格</option><option value="formula">公式</option></select>
         <input aria-label="图表提问" maxlength="800" placeholder="想了解哪一部分？"><button type="button" class="secondary" data-text>按原文文字解读</button>
-        <button type="button" class="secondary" data-vision hidden>发送选区给视觉模型</button></div></div><output aria-live="polite">正在核对选区…</output>`);
+        <button type="button" class="secondary" data-vision hidden>发送选区给视觉模型</button></div></div><output aria-live="polite">正在核对选区…</output>`, {page,rect});
       const output=host.querySelector("output");
       let request=0;
       async function load(action) {
@@ -42,7 +47,7 @@ window.ReadingRegion = (() => {
           if(result.answer) output.textContent=(result.basis==="image" ? "视觉模型解读\n" : result.basis==="text" ? "依据框内及附近原文\n" : "")+result.answer;
           else output.textContent=result.selected_text || result.nearby_text || "此区域暂无可读取文字";
         } catch(error) { if(id===revision && seq===request) output.textContent=error.message; }
-        finally {if(id===revision && seq===request) buttons.forEach(b=>b.disabled=false);}
+        finally {if(id===revision && seq===request) {buttons.forEach(b=>b.disabled=false); reflow();}}
       }
       host.querySelector("[data-text]").onclick=()=>load("explain");
       host.querySelector("[data-vision]").onclick=()=>load("vision");
@@ -65,6 +70,7 @@ window.ReadingRegion = (() => {
     pages.addEventListener("pointercancel",()=>{drag?.mark.remove(); drag=null;arm(false);});
     pages.addEventListener("pointerup",event=>{
       if(!drag || event.pointerId!==drag.pointer) return;
+      event.preventDefault();
       const [x,y]=point(event,drag.bounds),[a,b]=drag.start,page=Number(drag.node.dataset.page);
       drag.mark.remove();drag=null;arm(false);
       if(Math.abs(x-a)<.006 || Math.abs(y-b)<.006) return toast("请拖出一个较大的矩形");
@@ -92,7 +98,13 @@ window.ReadingRegion = (() => {
         }
       } catch(error) {if(id===revision)box.textContent=error.message;}
     };
-    return {page:number=>{currentPage=number;}, close:()=>{++revision;host.hidden=true;}};
+    pages.addEventListener("scroll",reflow,{passive:true,signal});
+    window.addEventListener("resize",reflow,{signal});
+    document.addEventListener("keydown",event=>{if(event.key==="Escape" && !document.querySelector("dialog[open]")) { if(armed){drag?.mark.remove();drag=null;arm(false);} if(anchor)close(); }},{signal});
+    document.addEventListener("pointerdown",event=>{if(anchor && !host.hidden && !host.contains(event.target)) close();},{signal});
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(reflow) : null;
+    resize?.observe(host); resize?.observe(pages);
+    return {page:number=>{currentPage=number;}, close, destroy(){close();events.abort();resize?.disconnect();}};
   }
   return {bind};
 })();

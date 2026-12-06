@@ -12,7 +12,7 @@ window.PaperReader = (() => {
     return library;
   }
 
-  function mount(host, url, {onPage, onSelect, initialPage = 1} = {}) {
+  function mount(host, url, {onPage, onSelect, onDestroy, initialPage = 1} = {}) {
     let task = null, doc = null, destroyed = false, zoom = 1, width = 0, current = 1;
     let observer = null, resizeTimer = null, highlightTicket = 0;
     const slots = [], sizes = [];
@@ -100,7 +100,8 @@ window.PaperReader = (() => {
       }
     }
 
-    function pickText() {
+    function pickText(event) {
+      if (event?.defaultPrevented || host.classList.contains("is-selecting-region")) return;
       const selection = window.getSelection();
       if (!selection?.rangeCount || selection.isCollapsed) return;
       const range = selection.getRangeAt(0);
@@ -214,6 +215,7 @@ window.PaperReader = (() => {
       }),
       destroy() {
         destroyed = true;
+        onDestroy?.();
         clearHighlight();
         clearTimeout(resizeTimer);
         observer?.disconnect();
