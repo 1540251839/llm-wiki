@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import mimetypes
 import shutil
 import subprocess
 from pathlib import Path
@@ -28,6 +29,35 @@ def _pdf(path: Path) -> Path:
 def _ingest(config, path: Path) -> str:
     assert ingest(config, path, quality_mode="basic")["status"] == "indexed"
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_pdfjs_static_media_types_do_not_depend_on_os(tmp_path, monkeypatch):
+    # Reproduce the Windows registry error on every CI OS. The browser
+    # must get executable module MIME types even if platform guessing is wrong.
+    mimetypes.init()
+    monkeypatch.setitem(mimetypes.types_map, ".mjs", "text/plain")
+    monkeypatch.setitem(mimetypes.types_map, ".wasm", "application/octet-stream")
+    assert mimetypes.guess_type("pdf.min.mjs")[0] == "text/plain"
+    assets = {
+        "vendor/pdfjs/pdf.min.mjs": "text/javascript",
+        "vendor/pdfjs/pdf.worker.min.mjs": "text/javascript",
+        "vendor/pdfjs/wasm/openjpeg.wasm": "application/wasm",
+        "paper-reader.js": "text/javascript",
+        "workbench.css": "text/css",
+    }
+    with TestClient(create_app(tmp_path)) as client:
+        for path, expected in assets.items():
+            url = "/assets/" + path
+            response = client.get(url)
+            assert response.status_code == 200 and len(response.content) > 100
+            assert response.headers["content-type"].split(";")[0] == expected
+            assert response.headers["x-content-type-options"] == "nosniff"
+            head = client.head(url)
+            assert head.status_code == 200 and not head.content
+            assert head.headers["content-type"].split(";")[0] == expected
+            assert head.headers["x-content-type-options"] == "nosniff"
+            assert client.get(url, headers={"If-None-Match": response.headers["etag"]}).status_code == 304
+        assert client.get("/assets/vendor/pdfjs/not-installed.mjs").status_code == 404
 
 
 def test_reading_state_follows_identity_depth_and_original(tmp_path, monkeypatch):

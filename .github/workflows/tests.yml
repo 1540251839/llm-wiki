@@ -37,8 +37,14 @@ jobs:
           python-version: '3.11'
       - name: Install native Python dependencies
         run: python -m pip install -e '.[dev]'
-      - name: Reproduce Windows PDF publication and offline retry
-        run: python -m pytest -q tests/test_docling_structure.py::test_sidecar_web_publication_recovery_and_delete tests/test_experiment_tables.py::test_table_cache_closes_handle_before_replace_and_cleans_failed_publication tests/test_experiment_tables.py::test_normal_import_manual_supplement_region_and_deletion tests/test_web.py::ResearchWikiWebTest::test_health_static_assets_and_failed_upload_are_persisted
+      - name: Reproduce Windows PDF publication, offline retry and static MIME types
+        run: python -m pytest -q tests/test_docling_structure.py::test_sidecar_web_publication_recovery_and_delete tests/test_experiment_tables.py::test_table_cache_closes_handle_before_replace_and_cleans_failed_publication tests/test_experiment_tables.py::test_normal_import_manual_supplement_region_and_deletion tests/test_web.py::ResearchWikiWebTest::test_health_static_assets_and_failed_upload_are_persisted tests/test_paper_reader.py::test_pdfjs_static_media_types_do_not_depend_on_os
+      - name: Install test-only Chromium browser
+        run: |
+          python -m pip install playwright
+          python -m playwright install chromium
+      - name: Render actual PDF in native Windows Chromium
+        run: python tools/pdf_reader_smoke.py
 
   docker-smoke:
     runs-on: ubuntu-latest
