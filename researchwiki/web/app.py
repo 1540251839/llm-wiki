@@ -16,7 +16,7 @@ from typing import Annotated, Any, Dict, Iterator, List, Optional, Union
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, Request
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
+from .static_assets import WorkbenchStaticFiles
 from pydantic import BaseModel, Field, SecretStr
 
 from ..verification.claims import is_current_support
@@ -423,7 +423,7 @@ def create_app(root: Union[str, Path] = ".", *, docker_bridge_peer: Optional[str
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
     if STATIC_ROOT.exists():
-        app.mount("/assets", StaticFiles(directory=str(STATIC_ROOT)), name="assets")
+        app.mount("/assets", WorkbenchStaticFiles(directory=str(STATIC_ROOT)), name="assets")
 
     def health_payload() -> Dict[str, Any]:
         llm = LLMClient(config.llm)

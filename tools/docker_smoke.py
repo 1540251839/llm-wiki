@@ -84,8 +84,16 @@ def seed(client):
     library = health(client)
     assert not client.json("/health")["llm"]["configured"]
     assert "ResearchWiki" in client.request("/").decode("utf-8")
-    for asset in ("app.js", "workbench.css", "vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"):
-        assert len(client.request("/assets/" + asset)) > 100
+    for asset, media in (
+        ("app.js", "text/javascript"), ("workbench.css", "text/css"),
+        ("vendor/pdfjs/pdf.min.mjs", "text/javascript"),
+        ("vendor/pdfjs/pdf.worker.min.mjs", "text/javascript"),
+        ("vendor/pdfjs/wasm/openjpeg.wasm", "application/wasm"),
+    ):
+        with client.opener.open(client.base + "/assets/" + asset, timeout=10) as response:
+            assert response.status == 200 and len(response.read()) > 100
+            assert response.headers.get_content_type() == media, asset
+            assert response.headers["X-Content-Type-Options"] == "nosniff", asset
     client.request("/health", headers={"Host": "evil.example"}, status=403)
     key = {"api_key": FAKE_KEY}
     path = "/api/settings/deepseek-key"
